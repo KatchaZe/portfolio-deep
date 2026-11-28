@@ -379,9 +379,11 @@ def _resolve_consensus(ff, t, fmp_key, estimates):
     for r in res.refusals:
         if r.source.startswith("import") and r.reason != "not in the import file" and not fmp_path:
             ff.flags.append(f"consensus import not used: {r.reason}")
-    for d in res.disagreements:
-        ff.flags.append(f"consensus ต่างกันเกิน {DISAGREE_PCT:.0%}: {d['text']} "
-                        "— ใช้ค่า FMP ตามเดิม ไม่ได้แทนที่")
+    if res.disagreements:
+        d = res.disagreements
+        more = f" และอีก {len(d) - 2} จุด" if len(d) > 2 else ""
+        ff.flags.append(f"consensus ต่างกันเกิน {DISAGREE_PCT:.0%} ใน {len(d)} จุด: "
+                        f"{'; '.join(x['text'] for x in d[:2])}{more} — ใช้ค่า FMP ตามเดิม ไม่ได้แทนที่")
     rec = res.record
     ff.consensus_sources = {
         "chosen": rec.source if rec else None,

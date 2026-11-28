@@ -107,11 +107,21 @@ class Resolver(unittest.TestCase):
             d = ff.consensus_sources["disagreements"]
             self.assertEqual([(x["fy_end"], x["field"]) for x in d], [("2027-09-02", field)])
             self.assertEqual(d[0]["chosen"], "fmp")
-            warn = [f for f in ff.flags if f.startswith("consensus ต่างกันเกิน 5%")]
+            warn = [f for f in ff.flags if f.startswith("consensus ต่างกันเกิน 5% ใน 1 จุด")]
             self.assertEqual(len(warn), 1, ff.flags)
             self.assertIn("ไม่ได้แทนที่", warn[0])
         ff = self.run_mu(fmp_rows(1.04, "revenue"))                     # 4% apart: quiet
         self.assertEqual(ff.consensus_sources["disagreements"], [])
+
+    def test_many_disagreements_are_one_flag(self):
+        self.write(mu(years=[dict(y, revenue=dict(y["revenue"], mean=y["revenue"]["mean"] * 1.2,
+                                                  low=None, high=None)) for y in MU["years"]]))
+        ff = self.run_mu(fmp_rows())
+        self.assertEqual(len(ff.consensus_sources["disagreements"]), 4)
+        warn = [f for f in ff.flags if f.startswith("consensus ต่างกันเกิน")]
+        self.assertEqual(len(warn), 1, ff.flags)
+        self.assertIn("ใน 4 จุด", warn[0])
+        self.assertIn("และอีก 2 จุด", warn[0])
 
     def test_the_path_under_a_disagreement_is_fmps_own(self):
         self.write(MU)
