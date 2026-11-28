@@ -149,3 +149,10 @@ INDUSTRY_MIX = {
 
 # Build stamp — bump together with DASH_BUILD in static/js/app.js (frontend/deploy guard).
 BUILD = "2026-11-29a"
+
+# --- consensus import (prototype, branch data-sources) ------------------------------
+# Off unless CONSENSUS_IMPORT=1: a Claude task or the user writes connector consensus
+# to this file (sources/consensus_import), and the refresh uses it when FMP has none.
+CONSENSUS_IMPORT_ENABLED = os.environ.get("CONSENSUS_IMPORT", "") == "1"
+CONSENSUS_IMPORT_PATH = os.path.join(CACHE_DIR, "consensus_import.json")
+CONSENSUS_IMPORT_MAX_AGE_DAYS = 7
