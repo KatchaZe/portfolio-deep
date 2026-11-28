@@ -98,6 +98,9 @@ class FinancialFacts:
     # the day the consensus path / forward EPS were last read LIVE (a last-good reuse
     # keeps the original date, so it can never be extended past its 30 days)
     consensus_as_of: Optional[str] = None
+    # which provider the consensus came from, field by field, and where FMP and the
+    # import file disagree by more than 5% (pipeline.fundamentals._estimate_path)
+    consensus_sources: dict = field(default_factory=dict)
     forward_eps_as_of: Optional[str] = None
     peer_median_growth: Optional[float] = None   # median revenue growth of the sector cohort
     terminal_roic_sector: Optional[float] = None  # Damodaran industry ROIC — perpetuity ceiling

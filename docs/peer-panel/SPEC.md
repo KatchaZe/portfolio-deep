@@ -534,3 +534,9 @@ as 3, so MU's P is 3.0 from MoS +52% to -12%; the MoS 0 cap (R78) now stops BUY 
 margin axis (price fixed) P can dip where the uncertainty band narrows (MUC 3.25 -> 2.25 -> 3.25); for a fixed
 band P is non-increasing in price, and the +-50% sweep finds 0 rises.
 
+R83 Consensus order (2026-11-29): FMP analyst-estimates, then the consensus import file (consensus_import.json in the
+store's Drive folder, docs/consensus_import_schema.md), then Yahoo, Alpha Vantage and last-good. The file fills a ticker
+only when FMP is refused or empty, and only when fresh (<= 7 days), explicitly unitised and aligned with the 10-K year.
+When both answer, a fiscal year's revenue, EBIT or EPS more than DISAGREE_PCT (5%) apart is one flag per ticker and a
+card badge; FMP's numbers stay. facts.consensus_sources records the chosen source, per-field sources and refusals.
+
