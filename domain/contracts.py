@@ -115,6 +115,7 @@ CLOCK = {
     "forward_eps": FORWARD, "forward_eps_raw": FORWARD, "forward_eps_low": FORWARD,
     "forward_eps_high": FORWARD, "forward_eps_spread_pct": FORWARD,
     "forward_eps_n": FORWARD, "forward_eps_sources": FORWARD,
+    "consensus_sources": FORWARD,
     "growth_lt": FORWARD, "fwd_growth_near": FORWARD, "fwd_growth_far": FORWARD,
     "fwd_growth_y1": FORWARD, "rev_growth_path": FORWARD,
     "peer_median_growth": FORWARD, "terminal_roic_sector": FORWARD,
@@ -165,6 +166,8 @@ UNIT = {
     "forward_eps": PER_SHARE, "forward_eps_raw": PER_SHARE, "forward_eps_low": PER_SHARE,
     "forward_eps_high": PER_SHARE, "eps_annuals_dated": PER_SHARE,
     "eps_quarters": PER_SHARE, "forward_eps_sources": PER_SHARE,
+    # provenance record: the providers' own numbers as read, never FX-converted or scored
+    "consensus_sources": TEXT,
     # dimensionless
     "beta": RATIO, "beta_unlevered_industry": RATIO, "beta_industry": TEXT,
     "industry": TEXT, "country": TEXT, "damodaran_industry": TEXT, "industry_basis": TEXT,

@@ -11,8 +11,10 @@ Scenarios:
   typical  SEC current, Yahoo up (price, consensus, beat/miss history, long chart)
   worst    SEC stale (statements fallback), Yahoo down (no price, no history),
            FMP /earnings empty (quarterly-estimates backfill)
+  free     typical, on a plan that refuses analyst-estimates for the ticker (402)
+  free-nocache  the same with FMP_REFUSAL_CACHE=0: the refusal re-sent every refresh
 Each runs cold (empty caches), then warm (the same day's second refresh), then
-warm with a new SEC filing listed today.
+warm with a new SEC filing listed today. `saved` is free-nocache minus free.
 
     python -m tools.fmp_budget          # table
     python -m tools.fmp_budget --json   # the measurement, for tests/test_fmp_budget.py
@@ -41,6 +43,9 @@ STEP_OF = {"fetch": "statements fallback", "fetch_profile": "profile",
            "fetch_estimates": "estimates", "fetch_estimates_quarter": "quarterly estimates",
            "fetch_peers": "peer list", "fetch_history": "price history"}
 RUNS = ("cold", "warm", "new filing")
+SCENARIOS = ("typical", "worst", "free", "free-nocache")
+REFUSAL_402 = ("Premium Query Parameter: 'Special Endpoint : This value set for 'symbol' is not "
+               "available under your current subscription please visit our subscription page")
 
 
 def _fix(name):
@@ -56,8 +61,9 @@ def _bars(n=1300):
 
 
 class _R:
-    def __init__(self, body):
-        self.status_code, self._body, self.text = 200, body, json.dumps(body)[:300]
+    def __init__(self, body, status=200):
+        self.status_code, self._body = status, body
+        self.text = body if isinstance(body, str) else json.dumps(body)[:300]
 
     def json(self):
         return self._body
@@ -90,6 +96,8 @@ class FakeFmp:
     def get(self, url, params=None, timeout=None):
         ep = url[len(config.FMP_BASE) + 1:]
         self.sent.append(_STEP.get())
+        if self.scenario.startswith("free") and ep == "analyst-estimates":
+            return _R(REFUSAL_402, 402)
         return _R(self.body.get((ep, (params or {}).get("period")), []))
 
 
@@ -127,7 +135,7 @@ def _patched(obj, **attrs):
 
 def _sources(scenario, filed):
     """Every non-FMP input of the refresh, fixed by the scenario."""
-    up = scenario == "typical"
+    up = scenario != "worst"
     cf = _fix("sec_companyfacts")
     qs = _fix("yahoo_quotesummary") if up else {"_error": "blocked"}
     dates, closes = _bars()
@@ -172,13 +180,16 @@ def _refresh_one(scenario, filed, budget):
 def measure():
     """{scenario: {run: {step: calls}}} on the real code paths."""
     out = {}
-    for scenario in ("typical", "worst"):
+    for scenario in SCENARIOS:
         tmp = tempfile.mkdtemp(prefix="fmp_budget_")
         fake = FakeFmp(scenario)
         old_filed = (dt.date.today() - dt.timedelta(days=40)).isoformat()
         out[scenario] = {}
         with contextlib.ExitStack() as st:
-            st.enter_context(_patched(config, CACHE_DIR=tmp))
+            st.enter_context(_patched(config, CACHE_DIR=tmp,
+                                      FMP_REFUSAL_CACHE=scenario != "free-nocache"))
+            st.enter_context(_patched(fmp_cache, REFUSALS=fmp_cache.Refusals(
+                os.path.join(tmp, "fmp_refusals.json"))))
             st.enter_context(_patched(fmp, _session_cached=fake,
                                       LEDGER=fmp.Ledger(os.path.join(tmp, "ledger.json")),
                                       **{n: _attributed(n, getattr(fmp, n)) for n in STEP_OF
@@ -223,6 +234,13 @@ def main():
     print(f"{'TOTAL':22}" + "".join(f"{sum(m[sc][r].values()):>15}" for sc, r in cols))
     print(f"{'up-front part':22}" + "".join(f"{upfront(m[sc][r]):>15}" for sc, r in cols))
     print(f"\nbatch.FMP_CALLS_PER_TICKER = {batch.FMP_CALLS_PER_TICKER}")
+    for run, n in saved(m).items():
+        print(f"plan-refusal cache saves {n} call(s) per refused ticker on a {run} refresh")
+
+
+def saved(m):
+    """Calls per ticker the refusal cache does not send, by run (free-nocache - free)."""
+    return {r: sum(m["free-nocache"][r].values()) - sum(m["free"][r].values()) for r in RUNS}
 
 
 if __name__ == "__main__":

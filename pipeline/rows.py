@@ -117,6 +117,7 @@ def valuation_row(t, f, v, mom, v2, *, rev_surprises, has_new_schema, fmp_on):
         "forward_eps_high": f.get("forward_eps_high"),
         "forward_eps_spread_pct": f.get("forward_eps_spread_pct"),
         "forward_eps_n": f.get("forward_eps_n"), "forward_eps_sources": f.get("forward_eps_sources"),
+        "consensus_sources": f.get("consensus_sources") or None,
         "eq_verdict": v.get("eq_verdict"),
         "cost_of_equity": v.get("cost_of_equity"),
         "eva": v.get("eva"),

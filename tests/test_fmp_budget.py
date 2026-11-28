@@ -177,6 +177,14 @@ class Measured(unittest.TestCase):
         self.assertEqual(self.m["typical"]["new filing"], {"earnings": 1, "estimates": 1})
         self.assertEqual(self.m["worst"]["new filing"].get("statements fallback"), 8)
 
+    def test_a_refused_ticker_costs_its_402_once(self):
+        """The free plan refuses analyst-estimates outside its sample list; before the
+        refusal cache that 402 was bought again on every refresh (2026-11-21: 250/250)."""
+        self.assertEqual(self.m["free"]["warm"], {"earnings": 1})
+        self.assertEqual(self.m["free"]["new filing"], {"earnings": 1})
+        self.assertEqual(self.m["free-nocache"]["warm"], {"earnings": 1, "estimates": 1})
+        self.assertEqual(fmp_budget.saved(self.m), {"cold": 0, "warm": 1, "new filing": 1})
+
 
 class Badge(Isolated):
     def refuse(self):

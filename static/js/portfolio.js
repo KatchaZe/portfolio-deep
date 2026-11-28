@@ -22,10 +22,17 @@ function quotaText(q){
     +(q.per_ticker?` (${q.per_ticker} ครั้ง/หุ้น`+(q.reserved?`, กันไว้ ${q.reserved}`:'')+')':'')
     +(q.warn?' · ⚠ ใกล้ครบโควตา: เพิ่มหุ้นน้อยลงหรือ refresh ทีหลัง':'');
 }
+// the FMP plan-refusal cache and skipped sources, after the quota figures
+function sourceNoteText(q){
+  const parts=[];
+  if(q.plan_refusals)parts.push(`แพ็กเกจ FMP ไม่ครอบคลุม ${q.plan_refusals} รายการ (จำไว้ ${q.plan_refusal_days} วัน ไม่ส่งซ้ำ) · วันนี้ประหยัด ${q.plan_saved_today||0} ครั้ง`);
+  (q.source_notes||[]).forEach(n=>parts.push(n));
+  return parts.length?' · '+parts.join(' · '):'';
+}
 function renderQuota(q){
   if(!q)return; const el=document.getElementById('quota');
   el.className='quota'+(q.warn?' warn':'');
-  el.textContent=quotaText(q);
+  el.textContent=quotaText(q)+sourceNoteText(q);
 }
 
 function renderPortfolio(d){

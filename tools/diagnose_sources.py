@@ -7,6 +7,10 @@ is broken (Yahoo blocked? FMP endpoint empty? SEC missing eps? pairing failed?).
 
 Usage (uses your real env keys, ~5 FMP calls):
     python -m tools.diagnose_sources NVDA
+
+Section [0] prints one status line per source first (Yahoo crumb and quoteSummary with
+the real HTTP status, FMP estimates and any remembered plan refusal, the consensus
+import file, Stooq), so a blocked source shows its reason before any detail.
 """
 import os
 import sys
@@ -26,10 +30,62 @@ def peek(label, rows):
     print(f"  {label:38} n={n}   latest={first}")
 
 
+def source_status(t, key):
+    """[(source, status line)] for ticker `t`; every failure is caught and named."""
+    import datetime as dt
+    from pipeline import fmp_cache
+    from sources import consensus_import as ci, stooq
+    out = []
+    try:
+        s, crumb, why = yahoo._session(__import__("requests"))
+        out.append(("yahoo crumb", "ok" if crumb else why))
+    except Exception as e:
+        out.append(("yahoo crumb", f"error {e}"))
+    try:
+        yq = yahoo.fetch_consensus(t, retries=1)
+        out.append(("yahoo quoteSummary", yahoo.LAST_STATUS.get(t) or yq.get("_error", "?")))
+    except Exception as e:
+        out.append(("yahoo quoteSummary", f"error {e}"))
+    if key:
+        held = fmp_cache.REFUSALS.for_ticker(fmp.key_id(key), t)
+        if held:
+            out += [("fmp " + e["endpoint"], f"refused HTTP {e['status']} ({e['reason']}), "
+                     f"not re-sent until {e['until']}") for e in held]
+        else:
+            try:
+                r = fmp._send(fmp._http(), f"{fmp.BASE}/analyst-estimates",
+                              {"symbol": t, "period": "annual", "limit": 5, "apikey": key}, 20)
+                rows = len(r.json()) if r is not None and r.status_code == 200 else 0
+                out.append(("fmp analyst-estimates (annual)",
+                            "no answer (network or daily limit)" if r is None else
+                            f"HTTP {r.status_code}, {rows} rows" if not fmp.plan_refusal(r) else
+                            f"refused HTTP {r.status_code}: {fmp.plan_refusal(r)}"))
+            except Exception as e:
+                out.append(("fmp analyst-estimates (annual)", f"error {e}"))
+    else:
+        out.append(("fmp", "no FMP_API_KEY"))
+    src = ci.source(config.CONSENSUS_IMPORT_PATH, config.CONSENSUS_IMPORT_NAME, dt.date.today()) \
+        if config.CONSENSUS_IMPORT_ENABLED else None
+    got = src.get(t) if src else None
+    out.append(("consensus import", "off (CONSENSUS_IMPORT=0)" if not config.CONSENSUS_IMPORT_ENABLED
+                else f"no {config.CONSENSUS_IMPORT_NAME} on Drive or disk" if src is None
+                else getattr(got, "reason", None) or f"{got.source} as of {got.as_of}, {len(got.years)} years"))
+    try:
+        n = len(stooq.fetch_chart(t)["closes"])
+        out.append(("stooq", f"ok, {n} closes"))
+    except Exception as e:
+        out.append(("stooq", str(e)))
+    return out
+
+
 def main():
     t = (sys.argv[1] if len(sys.argv) > 1 else "NVDA").upper()
     key = config.FMP_API_KEY
     print(f"=== diagnose {t} | FMP key set: {bool(key)} | Finnhub: {bool(config.FINNHUB_API_KEY)} | AV: {bool(config.ALPHAVANTAGE_API_KEY)}\n")
+    print("[0] per-source status")
+    for name, line in source_status(t, key):
+        print(f"  {name:34} {line}")
+    print()
 
     # 1) Yahoo quoteSummary (primary EPS-surprise source)
     yq = yahoo.fetch_consensus(t)

@@ -29,6 +29,33 @@ function consensusBadge(x){
   const tok=n>=2?(x.forward_eps_spread_pct!=null&&x.forward_eps_spread_pct>25?'--bear':'--bull'):'--muted';
   return ` ${chip('EPS×'+n,tok,esc(tip))}`;
 }
+// where the consensus came from, field by field (FMP primary, import file fallback /
+// cross-check), plus a warning chip when FMP and the import file are >5% apart
+function srcName(p){
+  const s=String(p||'');
+  if(!s)return '–';
+  const m=s.match(/^consensus-blend\((.*)\)$/);
+  if(m)return m[1].split('+').map(srcName).join('+');
+  if(s==='import')return 'Bigdata (นำเข้า)';
+  if(/^import:/.test(s))return /bigdata/i.test(s)?'Bigdata (นำเข้า)':s.replace(/^import:/,'')+' (นำเข้า)';
+  if(/fmp/.test(s))return 'FMP';
+  if(/yahoo/.test(s))return 'Yahoo';
+  if(/alphavantage|alpha vantage/i.test(s))return 'Alpha Vantage';
+  if(/last-good/.test(s))return 'ค่ารอบก่อน';
+  return s;
+}
+function consensusSourceChip(x){
+  const c=x.consensus_sources; if(!c||!c.fields)return '';
+  const f=c.fields, main=`รายได้ ${srcName(f.revenue)} · EPS ${srcName(f.eps)}`;
+  const lines=[`รายได้: ${f.revenue||'–'}`,`EPS: ${f.eps||'–'}`,`EBIT: ${f.ebit||'–'}`];
+  if(c.cross_check)lines.push(`ตรวจซ้ำกับ ${c.cross_check}`);
+  (c.refusals||[]).forEach(r=>lines.push(`${r.source} ไม่ได้ใช้: ${r.reason}`));
+  const tok=/^import:/.test(String(f.revenue||''))?'--warn':'--muted';
+  let out=` ${chip(`consensus: ${esc(main)}`,tok,esc(lines.join(' · ')))}`;
+  const d=c.disagreements||[];
+  if(d.length)out+=` ${chip(`FMP ≠ ไฟล์นำเข้า ${d.length} จุด (>5%)`,'--bear',esc('ใช้ค่า FMP ไม่ได้แทนที่ · '+d.map(z=>z.text).join(' · ')))}`;
+  return out;
+}
 // the fair value's growth comes from history, not from an analyst path (Yahoo / FMP missing)
 function noConsensusBadge(x){
   const k=x.key_metrics||{}; if(!k.no_consensus||x.anchor_value==null)return '';
@@ -42,7 +69,7 @@ function fvOutlierBadge(x){
 function anchorCell(x){
   const m=methodShort(x.anchor_method);
   const altLine=fairValueAlternatives(x,m);
-  if(x.anchor_value!=null)return `${fixed(x.anchor_value)}${consensusBadge(x)}${noConsensusBadge(x)}${fvOutlierBadge(x)}<div class="note">${m}</div>${altLine}`;
+  if(x.anchor_value!=null)return `${fixed(x.anchor_value)}${consensusBadge(x)}${consensusSourceChip(x)}${noConsensusBadge(x)}${fvOutlierBadge(x)}<div class="note">${m}</div>${altLine}`;
   if(x.rev_implied_cagr!=null)return `<b style="color:color-mix(in srgb,var(--violet) 80%,var(--ink))">RevDCF</b>${consensusBadge(x)}<div class="note">implies ${x.rev_implied_cagr}% CAGR</div>${altLine}`;
   return MUTED_DASH+altLine;
 }
@@ -199,7 +226,7 @@ function priceVsValueGauge(x){
   const ratio=x.price&&base?x.price/base:null;
   return `<div class="value">
       <div><div class="cap">Margin of safety</div><div class="mosbig ${upcls(mos)}" title="(Fair value − ราคา) / Fair value${mos!=null?' = '+sgn(mos,1):''}">${mos==null?'–':mos<-100?'&lt; −100%':sgn(mos,1)}</div>${uncertaintyNote(x)}</div>
-      <div class="fvbox"><div class="cap">Fair value · ${esc(meth)}</div><b>${usd(base)}</b>${consensusBadge(x)}${fvOutlierBadge(x)}
+      <div class="fvbox"><div class="cap">Fair value · ${esc(meth)}</div><b>${usd(base)}</b>${consensusBadge(x)}${consensusSourceChip(x)}${fvOutlierBadge(x)}
         <div class="note" title="upside = (FV − ราคา)/ราคา · net = หลังค่าเทรด ~0.2% + ภาษี capital gains ที่ตั้งไว้ (0%) — ตัดสินใจด้วย net เสมอ (Damodaran S6)">upside ${sgn(x.upside_pct)} · net ${sgn(x.net_upside_pct)}${mos!=null&&mos<-100&&ratio?` · ราคา ${nf(ratio,1)}× FV`:''}</div>${impliedReturnNote(x)}</div></div>
     <div class="scale" role="img" aria-label="${esc(`ราคา ${usd(x.price)} เทียบช่วงมูลค่า Bear ${usd(bear)} ถึง Bull ${usd(bull)} และ Fair value ${usd(base)}`)}">
       <div class="tr"></div><div class="band" style="left:${at(lo)}%;width:${Math.max(.8,at(up)-at(lo))}%"></div>

@@ -142,7 +142,20 @@ def _quota(s):
             "per_ticker": batch.FMP_CALLS_PER_TICKER,
             # calls, and how many full ticker refreshes they pay for (worst case each)
             "headroom_calls": left,
-            "headroom_tickers": left // batch.FMP_CALLS_PER_TICKER}
+            "headroom_tickers": left // batch.FMP_CALLS_PER_TICKER,
+            **_source_notes()}
+
+
+def _source_notes():
+    """The FMP plan-refusal cache (calls not sent today, refusals held) and sources the
+    refresh skips for want of a key, for the quota badge."""
+    from pipeline import fmp_cache
+    from sources import fmp, stooq
+    refusals = fmp._refusals() if config.FMP_API_KEY else None
+    return {"plan_saved_today": fmp.LEDGER.saved(),
+            "plan_refusals": refusals.count(fmp.key_id(config.FMP_API_KEY)) if refusals else 0,
+            "plan_refusal_days": fmp_cache.REFUSAL_TTL_DAYS,
+            "source_notes": [n for n in (stooq.status(),) if n]}
 
 
 def _holding_tickers():
