@@ -515,3 +515,22 @@ when |ln(FV / median)| > ln(FV_OUTLIER_RATIO = 1.5) and >= 2 methods lie beyond 
 R76 Young Monte Carlo and the rating gate. The young story MC's margin runs from at most model - sampled span to at
 least model + sampled span (young_dcf MC_MARGIN_SPAN_*). A FCFF or young anchor whose uncertainty is Unrated (no
 scenarios) is NOT RATED. E109.
+
+## Resolutions 2026-11-29a (round K; verifier v_cyc4 K1, K2, m1-m6; scored)
+R77 First peak on the TTM (amends R74). Rule (c) passes when a later fiscal year OR today's TTM margin is at or above
+the normal margin. The TTM plays no other part in the class. E110.
+R78 BUY needs MoS >= 0 (amends R66). MOS_CAPS = ((-0.50, HOLD), (-0.25, HOLD / Accumulate), (0.0, HOLD /
+Accumulate)): MoS below 0 caps at HOLD / Accumulate. Lines strictly rise and ceilings never fall. E111.
+R79 Young needs a loss year (amends the router). YOUNG when TTM operating income <= 0 AND (the newest fiscal year's
+margin <= 0, or no fiscal year, or own 5-year median <= 0 / fewer than 3 years). Otherwise STANDARD: the FCFF DCF
+starts at today's margin and reverts to the own 5-year median. The anchor's earnings-path / young fallback when
+the DCF has no equity value is unchanged. E112.
+R80 Cyclical cost of debt and young path (amends R72-R73). The synthetic rating's interest coverage reads EBIT held
+to the peak line. A cyclical valued by the young-company model has today's and the target margin held to the peak
+line (failure risk and distress floor kept). E113, E114.
+R81 Consensus hold scaled (amends R74). margin_hold = peak_weight x min(consensus years, 2), fractional. E115.
+R82 Documented, not changed (m6): with no consensus P is capped at 3.0 and High uncertainty reads MoS in [-15%, +15%]
+as 3, so MU's P is 3.0 from MoS +52% to -12%; the MoS 0 cap (R78) now stops BUY inside that flat stretch. Along the
+margin axis (price fixed) P can dip where the uncertainty band narrows (MUC 3.25 -> 2.25 -> 3.25); for a fixed
+band P is non-increasing in price, and the +-50% sweep finds 0 rises.
+

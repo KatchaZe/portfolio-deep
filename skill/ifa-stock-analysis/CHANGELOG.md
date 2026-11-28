@@ -1,3 +1,13 @@
+# v9.0 build 2026-11-29a (engine copy rebuilt: round K)
+- A first peak whose fiscal year is not filed yet is cyclical on its TTM (rule c reads the
+  TTM as a recovery): synthetic VFP $34.33 -> $6.28. APPS is the one cached filer that moves.
+- BUY needs a fair value at or above the price (MoS >= 0); below, HOLD / Accumulate at most.
+- A TTM operating loss alone no longer means young: the newest fiscal year must be a loss
+  too (or no positive 5-year median). GILD: young $8.64 NOT RATED -> FCFF DCF $35.08.
+- Cyclicals: Kd's interest coverage reads EBIT held to the peak line; the young-company path
+  of a cyclical holds its margins to the same line; the consensus margin hold scales with
+  the peak weight.
+
 # v9.0 build 2026-11-28c (engine copy rebuilt: cyclical round 4, one fair value)
 - One fair value for a cyclical at a peak: the DCF starts at today's margin held to 1.5x
   normal, and the card, scenarios, Monte Carlo, P, the MoS cap, the reverse DCF and the

@@ -81,6 +81,8 @@ def test_E112_ttm_loss_with_a_profitable_newest_year_is_standard():
     check(ct is CT.CompanyType.YOUNG, "TTM loss and a newest-FY loss -> young")
     ct, _, _ = CT.classify("Drugs (Biotechnology)", -0.08e9, 31e9, [])
     check(ct is CT.CompanyType.YOUNG, "TTM loss and no fiscal year -> young")
+    ct, _, _ = CT.classify("Healthcare Products", -0.08e9, 2e9, [0.04, 0.04, -0.03, -0.13, -0.42])
+    check(ct is CT.CompanyType.YOUNG, "HIMS shape: newest FY 4% but a -3% 5-year median: young")
     rev = _raw("NVDA")["revenue"]
     v = _value("NVDA", operating_income=-0.002 * rev)
     check(v.company_type == "standard" and v.anchor_method == "FCFF DCF",

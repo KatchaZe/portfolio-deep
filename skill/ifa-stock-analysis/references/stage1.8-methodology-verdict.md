@@ -11,11 +11,14 @@ TYPE = FINANCIAL  if industry is a bank, insurer, reinsurer, broker or consumer 
                   basic chemicals, autos, homebuilding, airlines, shipping, trucking, farming)
                   AND >= 5 years of operating margins AND their median > 0
                   (checked BEFORE the loss test: a steel maker in a loss year is cyclical)
-                  OR, on the firm's own last 5 FISCAL years (today's margin plays no part), ALL of:
+                  OR, on the firm's own last 5 FISCAL years, ALL of:
                   a revenue fall >= 15% with the margin falling that year; a margin < -2% or a range
-                  > 30 points; a later fiscal year back at or above its 10-year median (median >= 5%).
-                  MU passes; NVDA, INTC, REGN (a fall that never came back) do not.
-       YOUNG      if operating income <= 0
+                  > 30 points; a later fiscal year OR today's TTM back at or above its 10-year
+                  median (median >= 5%; the TTM counts so a first peak not yet filed is caught).
+                  MU, APPS pass; NVDA, INTC, REGN (a fall that never came back) do not.
+       YOUNG      if TTM operating income <= 0 AND the newest fiscal year is an operating loss
+                  (or the firm has no positive 5-year median margin). A TTM loss after a
+                  profitable year (GILD) is STANDARD: the DCF reverts to its own 5-year median.
        STANDARD   otherwise
 
 FINANCIAL → Excess-return model (`scripts/value.py`)
@@ -45,7 +48,10 @@ CYCLICAL → same FCFF DCF, starting at today's margin held to the peak line (1.
             proportion (peak weight), so nothing jumps at the line. Bear / Bull margin = 25th /
             75th percentile of the window (Bear floor 2%); the Monte Carlo of every cyclical
             runs from the window's trough to the Bull margin. A bigger peak never raises the
-            value or the score. Cross-checks (never the FV): revenue to its log-linear trend,
+            value or the score; Kd's interest coverage also reads the capped EBIT. A cyclical
+            whose own-cycle DCF leaves no equity and whose EPS is not positive goes to the young
+            model with both its margins held to the peak line. With consensus, today's margin is
+            held for peak weight x 2 years. Cross-checks (never the FV): revenue to its log-linear trend,
             and average EBIT on trend revenue, labelled Bear only below the FV. PEG / FVP on
             normalized EPS.
             Reverse DCF: price implies a margin on today's revenue < today / 1.5 →
@@ -56,7 +62,8 @@ Scenarios → Bear / Bull shift growth only when that moves the value their way 
             and cycle checks, with 2 methods beyond 1.5x on the same side → flag
             "ค่าหลักต่างจากวิธีเทียบอื่นมาก ตรวจสมมติฐาน" (display only). A DCF row with no
             scenario range is NOT RATED.
-Rating cap → MoS = (FV − price) / FV below −25% caps at HOLD / Accumulate, below −50% at
+Rating cap → MoS = (FV − price) / FV below 0 caps at HOLD / Accumulate (BUY needs MoS >= 0),
+            below −25% caps at HOLD / Accumulate, below −50% at
             HOLD, one notch per step ("MoS ต่ำกว่า −50% จำกัดคำแนะนำไม่เกิน HOLD: MoS −50.3%").
 YOUNG    → Stage 1.7 Forward Intrinsic DCF (failure-adjusted) + Stage 1.6 reverse DCF
 

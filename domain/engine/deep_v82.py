@@ -12,7 +12,7 @@ from domain import pead as pead_mod
 from domain import trend as trend_mod
 from domain import fv_outlier as fv_outlier_mod
 from domain.company_type import (CYCLE_PEAK_MARGIN_X, NORMAL_MIN_YEARS, NORMAL_YEARS, CompanyType,
-                                 classify, peak_line, revenue_trend)
+                                 classify, own_normal_margin, peak_line, revenue_trend)
 from . import fcff_dcf, young_dcf
 from . import scenarios as scenarios_mod
 from . import financial as financial_mod
@@ -2280,17 +2280,12 @@ def _lease_ebit_addback(f, cap, rf):
     return cap.lease * (cap.kd_pre if cap.kd_pre else rf + DEFAULT_KD_SPREAD)
 
 
-NORMAL_MARGIN_YEARS, NORMAL_MARGIN_MIN_YEARS = 5, 3
-
-
 def _normal_margin(f):
     """Median operating margin of the last five fiscal years (one-time add-backs
     applied, _margin_history), or None with fewer than three. Damodaran sets the
     target margin from the firm's sustainable margin, not one year: on TTM alone the
     2026 managed-care trough was valued forever (ELV 2.8% vs a 5.2% median)."""
-    import statistics
-    hist = [m for m in _margin_history(f)[:NORMAL_MARGIN_YEARS] if m is not None]
-    return statistics.median(hist) if len(hist) >= NORMAL_MARGIN_MIN_YEARS else None
+    return own_normal_margin(_margin_history(f))
 
 
 def _dcf_target_margin(f, m_now):

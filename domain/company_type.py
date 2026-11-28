@@ -229,15 +229,30 @@ def classify(industry, operating_income, revenue, margin_history=None, revenue_d
         # E112: a TTM loss alone is not a young company. GILD had eight profitable
         # fiscal years (latest 36.5%) and a -0.2% TTM, and the young model (a generic
         # target margin, 90% survival) replaced its own history. Young needs the
-        # newest fiscal year to be an operating loss too; otherwise the FCFF DCF starts
-        # at today's margin and reverts to the firm's own 5-year median.
+        # newest fiscal year to be an operating loss too, or no positive own normal
+        # margin to revert to (HIMS: newest FY 4%, 5-year median -3%); otherwise the
+        # FCFF DCF starts at today's margin and reverts to the firm's own 5-year median.
         latest = (margin_history or [None])[0]
-        if latest is None or latest <= 0:
+        own = own_normal_margin(margin_history)
+        if latest is None or latest <= 0 or own is None or own <= 0:
             return CompanyType.YOUNG, "no operating profit yet: young-company DCF", None
         return CompanyType.STANDARD, (f"operating company with a TTM operating loss: the "
                                       f"newest fiscal year earned {latest*100:.1f}%, so "
                                       f"FCFF DCF reverting to its own normal margin"), None
     return CompanyType.STANDARD, "operating company: FCFF DCF", None
+
+
+# A standard firm's own normal margin: the median of its last OWN_NORMAL_YEARS fiscal
+# years, with at least OWN_NORMAL_MIN_YEARS (the DCF's target floor and E112's router)
+OWN_NORMAL_YEARS, OWN_NORMAL_MIN_YEARS = 5, 3
+
+
+def own_normal_margin(margin_history):
+    """Median operating margin of the newest OWN_NORMAL_YEARS fiscal years (newest
+    first), or None with fewer than OWN_NORMAL_MIN_YEARS."""
+    import statistics
+    hist = [m for m in (margin_history or [])[:OWN_NORMAL_YEARS] if m is not None]
+    return statistics.median(hist) if len(hist) >= OWN_NORMAL_MIN_YEARS else None
 
 
 def normalized_margin(margin_history, years=NORMAL_YEARS):
