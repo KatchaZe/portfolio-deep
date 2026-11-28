@@ -2,7 +2,8 @@
 
     FINANCIAL  banks, insurers, brokers: excess-return model on book equity; WACC,
                invested capital and FCFF are not meaningful (deposits are raw material)
-    YOUNG      no operating profit yet: forward young-company DCF with failure risk
+    YOUNG      no operating profit yet (TTM and the newest fiscal year): forward
+               young-company DCF with failure risk
     CYCLICAL   commodity and heavy-cycle industries, or a firm whose own last five
                years show a revenue fall with a margin swing (firm_cycle_test): FCFF
                DCF on today's revenue, starting at today's margin held to the peak line
@@ -41,18 +42,25 @@ CYCLICAL_INDUSTRIES = frozenset({
 MIN_MARGIN_YEARS = 5           # a "normal" margin needs at least one cycle of history
 
 # Firm-level cyclical test (user decision 2026-11-26, design "ก. revised"; rule (c)
-# replaced 2026-11-28, E107). A firm outside CYCLICAL_INDUSTRIES is cyclical when all
-# three hold on its own FISCAL years (today's TTM margin plays no part):
+# replaced 2026-11-28, E107; TTM recovery 2026-11-29, E110). A firm outside
+# CYCLICAL_INDUSTRIES is cyclical when all three hold on its own fiscal years (the
+# TTM counts only as a recovery in (c)):
 #   (a) revenue fell >= CYCLE_REVENUE_DROP year on year, with the margin falling the
 #       same year, at least once in the last CYCLE_LOOKBACK_YEARS fiscal years: demand
 #       that turns, not a grower's pause;
 #   (b) an operating loss year (below CYCLE_LOSS_MARGIN), or an operating-margin range
 #       above CYCLE_MARGIN_RANGE, in the same years: the swing reaches the margin;
-#   (c) the margin recovered after that fall: a later fiscal year reached the normal
-#       margin. A fall that never turned is a decline or a turnaround (INTC, REGN,
-#       STAA: 0.2-0.8x their normal today), and normalizing it would value the recovery
-#       nobody has seen; without (c) the 614-filer scan made 8 of them cyclical (E107).
-# Today's margin no longer decides the class (E107): the old rule (c) "above 1.5x normal" made
+#   (c) the margin recovered after that fall: a later fiscal year, or today's TTM,
+#       reached the normal margin. A fall that never turned is a decline or a
+#       turnaround (INTC, REGN, STAA: 0.2-0.8x their normal today), and normalizing it
+#       would value the recovery nobody has seen; without (c) the 614-filer scan made 8
+#       of them cyclical (E107). The TTM counts as a recovery (E110): a first peak
+#       whose fiscal year is not filed yet (VFP: FY 5% / 7% after the drop, normal
+#       8.5%, TTM 24%) was standard and valued on its peak ($34.33) until the filing
+#       made it cyclical ($8.14). At the normal margin the two models agree (the
+#       cyclical reverts from today's margin to the normal, i.e. barely moves), so the
+#       class change there is continuous in value, and above the line the cap holds.
+# Today's margin no longer decides the class above the normal (E107): the old rule (c) "above 1.5x normal" made
 # MU standard at 41.0% (FV $1,532, BUY) and cyclical at 44.8% (FV $444, HOLD), so a
 # falling peak tripled the value. Above the peak line (CYCLE_PEAK_MARGIN_X x normal,
 # Cycle.at_peak) the line only caps the margin the DCF starts at and the returns
@@ -141,15 +149,19 @@ def revenue_trend(revenue_dated):
 
 def firm_cycle_test(revenue_dated, margin_history, current_margin, normal):
     """(passes, Thai reason): rules (a)-(c) above on the newest CYCLE_LOOKBACK_YEARS.
-    `current_margin` is kept for the reason text only: it never decides the class."""
+    `current_margin` (TTM) counts only as a recovery in (c) (E110)."""
     rev = sorted(revenue_dated or [], reverse=True)[:CYCLE_LOOKBACK_YEARS + 1]
     mh = list(margin_history or [])
     # margin_history is aligned with the fiscal years newest first, like `rev`
     drops = [(d0, r0 / r1 - 1, i) for i, ((d0, r0), (_, r1)) in enumerate(zip(rev, rev[1:]))
              if r1 and r1 > 0 and i + 1 < len(mh) and mh[i] is not None and mh[i + 1] is not None
              and mh[i] < mh[i + 1] and r0 / r1 - 1 <= -CYCLE_REVENUE_DROP]
-    # (c) the margin came back: a later fiscal year at or above the normal margin
-    turned = [x for x in drops if normal and any(m is not None and m >= normal for m in mh[:x[2]])]
+    # (c) the margin came back: a later fiscal year, or today's TTM (which follows
+    # every fiscal year), at or above the normal margin (K1: a first peak shows in the
+    # TTM a year before its fiscal year is filed)
+    ttm_back = bool(normal and current_margin is not None and current_margin >= normal)
+    turned = [x for x in drops if normal and (ttm_back or any(
+        m is not None and m >= normal for m in mh[:x[2]]))]
     drop = min(turned, key=lambda x: x[1]) if turned else None
     recent = [m for m in mh[:CYCLE_LOOKBACK_YEARS] if m is not None]
     if not (drop and recent and normal
@@ -211,8 +223,20 @@ def classify(industry, operating_income, revenue, margin_history=None, revenue_d
     if cyc is not None:
         return CompanyType.CYCLICAL, (f"{cyc.reason}: ใช้ margin มัธยฐาน "
                                       f"{cyc.margin_years} ปีงบเป็น margin ปกติ"), cyc
-    if operating_income is None or operating_income <= 0 or not revenue:
+    if operating_income is None or not revenue:
         return CompanyType.YOUNG, "no operating profit yet: young-company DCF", None
+    if operating_income <= 0:
+        # E112: a TTM loss alone is not a young company. GILD had eight profitable
+        # fiscal years (latest 36.5%) and a -0.2% TTM, and the young model (a generic
+        # target margin, 90% survival) replaced its own history. Young needs the
+        # newest fiscal year to be an operating loss too; otherwise the FCFF DCF starts
+        # at today's margin and reverts to the firm's own 5-year median.
+        latest = (margin_history or [None])[0]
+        if latest is None or latest <= 0:
+            return CompanyType.YOUNG, "no operating profit yet: young-company DCF", None
+        return CompanyType.STANDARD, (f"operating company with a TTM operating loss: the "
+                                      f"newest fiscal year earned {latest*100:.1f}%, so "
+                                      f"FCFF DCF reverting to its own normal margin"), None
     return CompanyType.STANDARD, "operating company: FCFF DCF", None
 
 

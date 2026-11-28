@@ -1293,6 +1293,72 @@ for _name, _attrs, _mod in (
         flag("HIGH", f"{_name} cannot fire: its mutant produced no violation")
 
 
+hdr("A25", "first peak on its TTM, BUY needs MoS >= 0, TTM loss alone is not young, young cyclical held to the line (E110-E115)")
+from tests import test_round_k as _A25  # noqa: E402
+from domain.engine import young_dcf as _A25_Y  # noqa: E402
+
+
+def _a25():
+    bad = []
+    oi = _A24._raw("VFP")["operating_income"]
+    fv = [_A24._value("VFP", operating_income=oi * x).anchor_value for x in (0.75, 1.0, 2.0)]
+    if not _A25._non_increasing(fv):
+        bad.append(("VFP first peak buys value", fv))
+    if E.recommendation(4.5, mos=-0.001) == "BUY":
+        bad.append(("BUY at MoS -0.1%",))
+    rev = _A24._raw("NVDA")["revenue"]
+    v = _A24._value("NVDA", operating_income=-0.002 * rev)
+    if v.company_type != "standard":
+        bad.append(("TTM loss with a profitable newest FY routed", v.company_type))
+    r = _A24._raw("SYN")
+    yv = [_A24._value("SYN", total_debt=r["total_debt"] * 50, operating_income=r["operating_income"] * x).anchor_value
+          for x in (0.6, 1.0, 2.0)]
+    if not _A25._non_increasing(yv):
+        bad.append(("young cyclical value rises with the peak", yv))
+    return bad
+
+
+_hit = _a25()
+print(f"  A25: {len(_hit)} violation(s): VFP, MoS 0 step, router, young cyclical")
+if _hit:
+    flag("HIGH", f"A25 round-k guard: {_hit[:2]}")
+_a25_ftest, _a25_classify, _a25_yeval = _A24_CT.firm_cycle_test, E.classify, _A25_Y.evaluate
+
+
+def _a25_fy_only(rev, mh, m, normal):
+    return _a25_ftest(rev, mh, min(m, 0.999 * normal) if (m is not None and normal) else m, normal)
+
+
+def _a25_old_router(industry, oi, revenue, *a, **k):
+    out = _a25_classify(industry, oi, revenue, *a, **k)
+    if oi is not None and oi <= 0 and out[0] is _A24_CT.CompanyType.STANDARD:
+        return _A24_CT.CompanyType.YOUNG, "mutant", None
+    return out
+
+
+def _a25_uncapped(*a, **k):
+    k.pop("margin_cap", None)
+    return _a25_yeval(*a, **k)
+
+
+for _name, _attrs, _mod in (
+        ("A25 X1 rule (c) fiscal years only", {"firm_cycle_test": _a25_fy_only}, _A24_CT),
+        ("A25 X2 no MoS 0 step", {"MOS_CAPS": E.MOS_CAPS[:2]}, E),
+        ("A25 X3 TTM loss alone is young", {"classify": _a25_old_router}, E),
+        ("A25 X4 young cyclical uncapped", {"evaluate": _a25_uncapped}, _A25_Y)):
+    saved = {k: getattr(_mod, k) for k in _attrs}
+    for k, v in _attrs.items():
+        setattr(_mod, k, v)
+    try:
+        _hit = _a25()
+    finally:
+        for k, v in saved.items():
+            setattr(_mod, k, v)
+    print(f"  mutation for {_name}: {len(_hit)} violation(s) found, e.g. {str(_hit[:1])[:160]}")
+    if not _hit:
+        flag("HIGH", f"{_name} cannot fire: its mutant produced no violation")
+
+
 print("\n" + "=" * 78)
 print(f"SUMMARY: {len(FOUND)} findings")
 for sev, m in FOUND:

@@ -163,8 +163,15 @@ def test_ref_thresholds_equal_the_code():
          *(f"{k}×{pc(w)}%" for k, w in E.WEIGHTS.items()))
     # E105-E107: one FV at a peak, returns on the same line, class off today's margin
     _has("rating", "บริษัทวัฏจักรมี FV เดียว")
-    _has("cycle", "ไม่ใช้ margin วันนี้", "margin กลับถึงระดับปกติ", "peak weight", "ไม่มีจุดกระโดดที่เส้นพีค",
+    _has("cycle", "margin วันนี้ใช้เฉพาะข้อ ค", "margin กลับถึงระดับปกติ", "peak weight", "ไม่มีจุดกระโดดที่เส้นพีค",
          "วัดบน EBIT ที่ margin ไม่เกินเส้นพีคเดียวกัน")
+    # E110-E115
+    assert E.recommendation(4.5, mos=E.MOS_CAP_BUY - 0.001) == "HOLD / Accumulate"
+    _has("rating", "BUY ต้องมี MoS ≥ 0")
+    _has("cycle", "margin TTM วันนี้ถึงระดับปกติแล้ว", "peak weight × 2 ปี",
+         "interest coverage ของ Kd ก็วัดบน EBIT ที่เส้นพีค", "young-company DCF ที่ margin ไม่เกินเส้นพีค")
+    _has("anchor", "ปีงบล่าสุดขาดทุน", "GILD")
+    _has("company-type", "TTM ขาดทุนแต่ปีงบล่าสุดมีกำไร")
     from domain import fv_outlier as FO
     _has("fv-outlier", f"{FO.FV_OUTLIER_RATIO}× (FV_OUTLIER_RATIO)", f"เกิน {FO.FV_OUTLIER_MAX_LOO:.2f}",
          f"อย่างน้อย {FO.FV_OUTLIER_MIN_METHODS} วิธี", FO.FV_OUTLIER_FLAG)

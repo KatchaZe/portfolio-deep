@@ -137,8 +137,11 @@ def test_E107_class_does_not_read_todays_margin():
     check(CT.classify("Semiconductor", 0.2 * rev, rev, m, revd)[0] is CT.CompanyType.CYCLICAL,
           "MU at 20% today (under its normal) is still CYCLICAL")
     never = [m[i] if i >= 3 else min(m[i], 0.20) for i in range(len(m))]
-    check(CT.classify("Semiconductor", oi, rev, never, revd)[0] is CT.CompanyType.STANDARD,
-          "(c) a fall whose margin never came back to normal: STANDARD (a decline, not a cycle)")
+    check(CT.classify("Semiconductor", 0.15 * rev, rev, never, revd)[0] is CT.CompanyType.STANDARD,
+          "(c) a fall whose margin never came back to normal, in a fiscal year or the TTM: STANDARD "
+          "(a decline, not a cycle)")
+    check(CT.classify("Semiconductor", oi, rev, never, revd)[0] is CT.CompanyType.CYCLICAL,
+          "(c) the same fiscal years with today's TTM back above normal: CYCLICAL (a first peak, E110)")
 
 
 def test_E107_no_step_at_the_peak_line():

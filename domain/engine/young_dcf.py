@@ -259,9 +259,12 @@ def _held_to_industry(s2c, label, industry):
 def evaluate(f, *, g_stable, wacc, roic_term, invested_capital, debt_eff, tax,
              target_margin, target_margin_label, annual_dilution, fcff,
              growth_fallback, target_margin_anchored=False, wacc_stable=None,
-             tax_terminal=None, industry_s2c=None, growth_rows=None, minority_interest=0.0):
+             tax_terminal=None, industry_s2c=None, growth_rows=None, minority_interest=0.0,
+             margin_cap=None):
     """Value a pre-profit company from a FinancialFacts. Returns a dict ready to
     hang off the Valuation, or None when the inputs cannot support a valuation.
+    `margin_cap` holds both today's and the target margin at or below it (a cyclical's
+    peak line, E114), so a bigger peak never raises the value.
 
     `promote` in the result says whether this number earned the right to become the
     row's anchor: only when the Monte Carlo band is tight enough to mean something
@@ -292,6 +295,8 @@ def evaluate(f, *, g_stable, wacc, roic_term, invested_capital, debt_eff, tax,
         g_src += f" {g_raw*100:.0f}% clamped to {g_high*100:.0f}%"
 
     cur_margin = (f.operating_income / f.revenue) if f.operating_income is not None else -0.10
+    if margin_cap is not None:
+        cur_margin, target_margin = min(cur_margin, margin_cap), min(target_margin, margin_cap)
     p_surv, p_why = survival_probability(f.cash, f.cfo, fcff, f.revenue)
     # liquidation floor: operations worth nothing, cash net of debt is what is left.
     # Noncontrolling interest is a claim ahead of the common equity, like debt.

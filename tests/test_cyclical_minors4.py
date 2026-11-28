@@ -52,8 +52,8 @@ def test_m1_apps_no_rating_without_a_range():
     anc = type("A", (), {"method": "FCFF DCF", "ydcf": {}, "dcf": {"terminal_share_pct": 60}})()
     check(any("no value range" in w for w in E.not_rated_reasons(unc, anc, _facts("APPS_approx"))),
           "an FCFF anchor without scenarios is NOT RATED, not scored on the Unrated bands")
-    check(v.company_type == "standard", "APPS on approximate facts: standard (its margin has not come "
-          "back to normal in a fiscal year since the drop, E107)", v.company_type)
+    check(v.company_type == "cyclical", "APPS on approximate facts: cyclical (its TTM 11.5% is back "
+          "above its 6.5% normal, E110, though no fiscal year is yet)", v.company_type)
 
 
 if __name__ == "__main__":

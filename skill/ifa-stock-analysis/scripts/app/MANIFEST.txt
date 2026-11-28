@@ -3,16 +3,16 @@ change the app, then run  python -m tools.build_skill
 
 cd1730568bb6  config.py
 da39a3ee5e6b  domain/__init__.py
-bcd69797edeb  domain/company_type.py
+23601fd3ea4d  domain/company_type.py
 24eb3be23cae  domain/contracts.py
 20a18e546d7c  domain/engine/__init__.py
 362d46c1e3bc  domain/engine/contract.py
-9209dae3fafd  domain/engine/deep_v82.py
+7a0f8b03319c  domain/engine/deep_v82.py
 9478f3a59870  domain/engine/fcff_dcf.py
 8a275e6d13ca  domain/engine/financial.py
 a91866c82047  domain/engine/scenarios.py
 03a67cccf8d5  domain/engine/uncertainty.py
-bb4e2278db5e  domain/engine/young_dcf.py
+c2d35feac218  domain/engine/young_dcf.py
 e880dce1d183  domain/facts.py
 7d90b146089b  domain/fv_outlier.py
 f818387f5cf0  domain/one_time.py

@@ -1158,9 +1158,17 @@ def not_rated_reasons(unc, anc, f):
 # other pillars say, one notch per step (E95, E99). The Price pillar bottoms at 1.0, so
 # strong D/E/E alone carried MU (MoS -150%) to HOLD / Accumulate; a single -50% step
 # then dropped BUY straight to HOLD on a 0.3% price move.
+# E111 (2026-11-29): a BUY also needs the fair value at or above the price. Wide
+# uncertainty bands read MoS down to -15% / -20% as "fair", so a consensus-carrying
+# peak cyclical (MUC, MoS -9.7%) and a standard firm (LLY, MoS -27% at 1c1054e) were
+# BUY above their own fair value.
+MOS_CAP_BUY = 0.0                   # MoS below this: at most HOLD / Accumulate
 MOS_CAP_ACCUMULATE = -0.25          # MoS below this: at most HOLD / Accumulate
 MOS_CAP_HOLD = -0.50                # MoS below this: at most HOLD
-MOS_CAPS = ((MOS_CAP_HOLD, "HOLD"), (MOS_CAP_ACCUMULATE, "HOLD / Accumulate"))
+# deepest step first; lines rise and ceilings never fall, so a lower MoS never caps
+# a rating higher (tests/test_round_k.py)
+MOS_CAPS = ((MOS_CAP_HOLD, "HOLD"), (MOS_CAP_ACCUMULATE, "HOLD / Accumulate"),
+            (MOS_CAP_BUY, "HOLD / Accumulate"))
 _RECO_RANK = {"SELL / AVOID": 0, "HOLD": 1, "HOLD / Accumulate": 2, "BUY": 3}
 
 
@@ -1172,6 +1180,8 @@ def mos_cap(mos):
 
 
 def mos_cap_flag(line, ceiling):
+    if line == 0:
+        return f"MoS ติดลบ (มูลค่ายุติธรรมต่ำกว่าราคา) จำกัดคำแนะนำไม่เกิน {ceiling}"
     return f"MoS ต่ำกว่า −{abs(line)*100:.0f}% จำกัดคำแนะนำไม่เกิน {ceiling}"
 
 
@@ -1566,14 +1576,17 @@ def _capital(f, rf, notes, ctype=CompanyType.STANDARD):
     # count is in the wrong unit.
     mcap = getattr(f, "market_cap", None) or (
         (f.price * f.shares_diluted) if (f.price and f.shares_diluted) else None)
+    # E113: the synthetic rating's interest coverage reads the same peak-line EBIT as
+    # the returns: on raw EBIT a bigger peak lowered a levered cyclical's Kd and WACC
+    # and raised its fair value above the line (APPS x1.25 -> x3.0: WACC 12.5% -> 10.6%)
     w, ke, kd_pre, wacc_note = wacc_true(rf, beta, mcap, debt_eff or None, f.cash, tax,
-                                         f.interest_expense, f.operating_income, crp=crp)
+                                         f.interest_expense, oi_r, crp=crp)
     if ("default spread" in wacc_note and debt_eff) or "no debt/weights" in wacc_note:
         _add_flag(f, "WACC: " + wacc_note)              # every degraded-WACC path
     # terminal WACC: same capital structure and Kd, Ke at a stable-growth beta
     beta_t = terminal_beta(beta)
     w_term, ke_term, _, _ = wacc_true(rf, beta, mcap, debt_eff or None, f.cash, tax,
-                                      f.interest_expense, f.operating_income,
+                                      f.interest_expense, oi_r,
                                       beta_override=beta_t, crp=crp)
     if abs(beta_t - beta) > 0.4:
         _add_flag(f, (f"terminal beta {beta:.2f} -> {beta_t:.2f} (stable-phase risk fade) - "
@@ -2323,10 +2336,12 @@ def _dcf_inputs(f, cap, gr, ctype, rf):
         _add_flag(f, (f"cyclical: operating margin {m_now*100:.1f}% reverts to its "
                       f"normalized {target*100:.1f}% over {years}y"))
     else:
-        if m_now <= 0:
+        norm = _normal_margin(f)
+        # a profitable firm with a TTM loss (E112, classify) reverts to its own 5-year
+        # median below; with no such median there is nothing to revert to
+        if m_now <= 0 and (norm is None or norm <= 0):
             return None
         target, t_label = _dcf_target_margin(f, m_now)
-        norm = _normal_margin(f)
         if norm is not None and norm + m_adj > target:
             hi = max(TERMINAL_MARGIN_CAP, 2 * f.industry_margin) if (
                 getattr(f, "industry_margin", None) or 0) > 0 else None
@@ -2349,10 +2364,11 @@ def _dcf_inputs(f, cap, gr, ctype, rf):
               shares=_quote_shares(f, cap), margin_years=years, fade_start_cap=GROWTH_CAP,
               release_capital=cyc is None,
               # E93: a cyclical's consensus years run at its start margin, then it
-              # reverts; only above its normal, where holding is not reverting (E107)
-              margin_hold=(min(len(consensus_growth_path(f)), CYCLE_CONSENSUS_YEARS)
-                           if (cyc is not None and g_basis == "consensus" and m_now > target)
-                           else 0),
+              # reverts; scaled by the same peak weight as the consensus blend (E115),
+              # so the hold is worth nothing at the normal and its full years at the
+              # line (it was all-or-nothing just above the normal: +$14 on MUC at 1.2x)
+              margin_hold=(weight * min(len(consensus_growth_path(f)), CYCLE_CONSENSUS_YEARS)
+                           if (cyc is not None and g_basis == "consensus") else 0),
               high_years=high_years, total_years=total_years)
     sources = {"growth": g_src, "sales_to_capital": s2c_src, "margin_target": t_label,
                "lease_interest_added": round(addback, 0) if addback else None,
@@ -2368,7 +2384,9 @@ def _dcf_inputs(f, cap, gr, ctype, rf):
             "peak_line_pct": round(peak_line(cyc) * 100, 2),
             "start_margin_pct": round(kw["margin_now"] * 100, 2),
             "growth_pct": _pct(g_path[-1], 2), "growth_source": g_src,
-            "consensus_years": kw["margin_hold"],
+            "consensus_years": (min(len(consensus_growth_path(f)), CYCLE_CONSENSUS_YEARS)
+                                if kw["margin_hold"] > 0 else 0),
+            "margin_hold_years": round(kw["margin_hold"], 2),
             "bear_margin_pct": round(cyc.low_margin * 100, 2),
             "bull_margin_pct": round(cyc.high_margin * 100, 2),
             "mc_margin_pct": [round(cyc.trough_margin * 100, 2), round(cyc.high_margin * 100, 2)]}
@@ -2393,7 +2411,8 @@ def _fcff_dcf(f, cap, gr, pi, ctype, rf):
     if (kw["high_years"], kw["total_years"]) != MOAT_PERIODS["narrow"]:
         base = fcff_dcf.value(**dict(kw, high_years=MOAT_PERIODS["narrow"][0],
                                      total_years=MOAT_PERIODS["narrow"][1]))
-        sources["value_at_5_5"] = round(base["per_share"], 2) if base else None
+        # per_share is None when equity <= 0 (VTRS): no value, not a crash (E112)
+        sources["value_at_5_5"] = (base or {}).get("per_share")
     if (out.get("terminal_share_pct") or 0) > DCF_TERMINAL_HEAVY:
         _add_flag(f, (f"FCFF DCF: {out['terminal_share_pct']}% of value is terminal - "
                       f"the fair value rests on the stable-phase assumptions"))
@@ -2532,6 +2551,12 @@ def _young_company_anchor(f, cap, fcff, gr, dil_rate, pi):
     """Pre-profit: the young-company DCF anchors only when its band qualifies;
     otherwise the reverse DCF stands alone. Returns (method, value, ydcf)."""
     ydcf = None
+    # E114: a cyclical reaches this model only when its own-cycle DCF has no equity
+    # value and its EPS is not positive (APPS). The young model keeps its failure risk
+    # and distress floor, but its margins are held to the peak line like the cyclical
+    # DCF's start (E105): uncapped, its value rose with the peak (APPS x1.0 -> x1.5:
+    # $1.03 -> $4.84)
+    cyc = cycle_of(f)
     try:
         ydcf = young_dcf.evaluate(
             f, g_stable=gr.g_stable, minority_interest=_nci(f), wacc=cap.wacc,
@@ -2541,7 +2566,8 @@ def _young_company_anchor(f, cap, fcff, gr, dil_rate, pi):
             growth_fallback=f.growth_lt, target_margin_anchored=pi.tm_anchored,
             wacc_stable=max(cap.wacc_term, gr.g_stable + 0.01), tax_terminal=_MARGINAL_TAX,
             industry_s2c=getattr(f, "industry_sales_to_capital", None),
-            growth_rows=ntm_rebase(f, f.rev_growth_path or []))
+            growth_rows=ntm_rebase(f, f.rev_growth_path or []),
+            margin_cap=peak_line(cyc) if cyc is not None else None)
     except Exception as e:          # a young-company model must never kill a row
         _add_flag(f, f"young-company DCF unavailable ({type(e).__name__})")
     if ydcf and ydcf.get("promote"):

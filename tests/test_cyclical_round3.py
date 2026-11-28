@@ -92,7 +92,9 @@ def test_E99_stepped_cap_constants_and_boundaries():
     check(not hasattr(E, "MOS_HOLD_CAP"), "the one-step constant is gone")
     for c in (4.2, 3.5):
         top = E.recommendation(c)
-        check(E.recommendation(c, mos=-0.249) == top, f"{c} at -24.9%: {top}")
+        below0 = "HOLD / Accumulate" if top == "BUY" else top       # E111: BUY needs MoS >= 0
+        check(E.recommendation(c, mos=-0.249) == below0, f"{c} at -24.9%: {below0}")
+        check(E.recommendation(c, mos=0.001) == top, f"{c} at +0.1%: {top}")
         check(E.recommendation(c, mos=-0.251) == "HOLD / Accumulate", f"{c} at -25.1%: Accumulate")
         check(E.recommendation(c, mos=-0.499) == "HOLD / Accumulate", f"{c} at -49.9%: Accumulate")
         check(E.recommendation(c, mos=-0.501) == "HOLD", f"{c} at -50.1%: HOLD")
