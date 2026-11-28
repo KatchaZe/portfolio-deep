@@ -92,6 +92,7 @@ def analyze(ticker, rf, fmp_key="", rf_live=True, roc_table=None, quota_left=Non
     fmp_calls += calls
     fmp_calls += _surprise_backfill(ff, t, fmp_key)
     _blend_forward_eps(ff, t, estimates, prev)
+    _finish_consensus_sources(ff)
     _plan_refusal_flags(ff, t, fmp_key)
     _own_pe_percentile(ff, t)
     finish.finish(ff, t, rf, roc_table, filing_mix=lambda: _auto_revenue_mix(ff, t, cik))
@@ -296,10 +297,12 @@ def _earnings_surprises(ff, t, fmp_key):
 
 
 def _estimate_path(ff, t, fmp_key, prev=None, filed=None):
-    """Consensus revenue path: FMP analyst-estimates, else Yahoo's revenue estimates,
-    else Alpha Vantage EARNINGS_ESTIMATES, else the last live path no older than 30
-    days (flagged). Returns (raw FMP estimates, FMP calls); the raw FMP response is
-    reused as a forward-EPS candidate."""
+    """Consensus revenue path. The resolver asks FMP analyst-estimates, then the
+    consensus import file (Bigdata.com via a Claude task); the file fills the path only
+    when FMP has none, and is otherwise the cross-check whose >5% differences are
+    flagged. Then Yahoo's revenue estimates, Alpha Vantage EARNINGS_ESTIMATES, and the
+    last live path no older than 30 days (flagged). Returns (raw FMP estimates, FMP
+    calls); the raw FMP response is reused as a forward-EPS candidate."""
     estimates, calls = None, 0
     if fmp_key:
         try:
@@ -317,8 +320,10 @@ def _estimate_path(ff, t, fmp_key, prev=None, filed=None):
                     ff.set(k, path[k], "fmp/estimates")
         except Exception as e:
             log.warning("%s FMP estimates failed: %s", t, e)
-    if config.CONSENSUS_IMPORT_ENABLED and ff.provenance.get("rev_growth_path") != "fmp/estimates":
-        _import_path(ff, t)
+    res = _resolve_consensus(ff, t, fmp_key, estimates)
+    if ff.provenance.get("rev_growth_path") != "fmp/estimates" and res.record \
+            and res.record.source.startswith("import:"):
+        _import_path(ff, res.record)
     _yahoo_growth_fallback(ff)
     if not ff.rev_growth_path:
         _alphavantage_path(ff, t)
@@ -327,6 +332,105 @@ def _estimate_path(ff, t, fmp_key, prev=None, filed=None):
     else:
         _last_good_path(ff, prev)
     return estimates, calls
+
+
+def _fmp_consensus(ff, t, fmp_key, estimates):
+    """FMP's answer as a ConsensusRecord, or the Refusal that says why there is none."""
+    from sources.consensus_source import Refusal, fmp_record
+    if not fmp_key:
+        return Refusal("fmp", "no FMP_API_KEY")
+    refusals = fmp._refusals()
+    for e in (refusals.for_ticker(fmp.key_id(fmp_key), t) if refusals else []):
+        if e["endpoint"] == "analyst-estimates (annual)":
+            return Refusal("fmp", f"แพ็กเกจปัจจุบันไม่ครอบคลุม analyst-estimates ({e['reason']})")
+    rec = fmp_record(t, estimates, store_mod.today(), ff.currency or "USD")
+    return rec or Refusal("fmp", "no analyst-estimates rows")
+
+
+def _import_source():
+    from sources import consensus_import as ci
+    if not config.CONSENSUS_IMPORT_ENABLED:
+        return None
+    try:
+        return ci.source(config.CONSENSUS_IMPORT_PATH, config.CONSENSUS_IMPORT_NAME,
+                         _app_today(), config.CONSENSUS_IMPORT_MAX_AGE_DAYS)
+    except Exception as e:                   # a Drive or disk problem is not a refresh failure
+        log.warning("consensus import unavailable: %s", e)
+        return None
+
+
+def _resolve_consensus(ff, t, fmp_key, estimates):
+    """resolve([FMP, import file]) for `t`, recorded in ff.consensus_sources. FMP is
+    never checked against the filer here (its path code is unchanged); the file is."""
+    from sources import consensus_import as ci
+    from sources.consensus_source import DISAGREE_PCT, Fixed, resolve, tag
+    imp = _import_source()
+    srcs = [Fixed("fmp", _fmp_consensus(ff, t, fmp_key, estimates))] + ([imp] if imp else [])
+    usd = not ff.provenance.get("fx")
+    anchor = (ff.revenue_annuals or [None])[0] if usd else None
+
+    def check(r):
+        if r.source == "fmp":
+            return None
+        return ci.check_against_filings(r, ff.fiscal_year, anchor, ff.price,
+                                        "USD" if usd else r.currency)
+    res = resolve(srcs, t, ff.fiscal_year, check=check)
+    fmp_path = ff.provenance.get("rev_growth_path") == "fmp/estimates"
+    for r in res.refusals:
+        if r.source.startswith("import") and r.reason != "not in the import file" and not fmp_path:
+            ff.flags.append(f"consensus import not used: {r.reason}")
+    for d in res.disagreements:
+        ff.flags.append(f"consensus ต่างกันเกิน {DISAGREE_PCT:.0%}: {d['text']} "
+                        "— ใช้ค่า FMP ตามเดิม ไม่ได้แทนที่")
+    rec = res.record
+    ff.consensus_sources = {
+        "chosen": rec.source if rec else None,
+        "as_of": rec.as_of if rec else None,
+        "label": (ci.label(rec) if rec and rec.source.startswith("import:")
+                  else f"FMP ({rec.as_of})" if rec else None),
+        "years": [{"fy_end": y.fy_end, "source": tag(rec),
+                   **{f: getattr(y, f).mean if getattr(y, f) else None
+                      for f in ("revenue", "ebit", "eps")}}
+                  for y in (rec.years if rec else ())],
+        "cross_check": next((tag(o) for o in res.others), None),
+        "disagreements": res.disagreements,
+        "refusals": [{"source": r.source, "reason": r.reason} for r in res.refusals],
+    }
+    return res
+
+
+def _import_path(ff, record):
+    """Consensus revenue path from the import file when FMP gave none. It outranks
+    Yahoo's path, and says so when it replaces one."""
+    from sources import consensus_import as ci
+    from sources.consensus_source import revenue_path, tag
+    anchor = (ff.revenue_annuals or [None])[0]
+    path = revenue_path(record, ff.fiscal_year, anchor)
+    if not path:
+        return
+    tg = tag(record)
+    old, old_src = ff.rev_growth_path, ff.provenance.get("rev_growth_path")
+    if old:
+        ff.flags.append(f"consensus import replaced the {old_src} revenue path: year 1 "
+                        f"{old[0][0]:+.1%} -> {path[0][0]:+.1%}")
+    ff.flags.append(ci.label(record))
+    ff.set("rev_growth_path", path, tg)
+    ff.set("fwd_growth_y1", path[0][0], tg)
+    ff.set("n_analysts", path[0][1], tg)
+    if len(path) > 1:
+        ff.set("fwd_growth_near", path[1][0], tg)
+        ff.set("n_analysts_y2", path[1][1], tg)
+
+
+def _finish_consensus_sources(ff):
+    """Per-field provenance once the path and the forward-EPS blend are settled: the
+    revenue path and forward EPS name what the engine actually used; EBIT names the
+    chosen record (the engine does not read consensus EBIT)."""
+    cs = ff.consensus_sources or {}
+    ebit = next((y["source"] for y in cs.get("years") or [] if y.get("ebit") is not None), None)
+    cs["fields"] = {"revenue": ff.provenance.get("rev_growth_path"),
+                    "eps": ff.provenance.get("forward_eps"), "ebit": ebit}
+    ff.consensus_sources = cs
 
 
 # tools/consensus_check 2026-10-25: AV's growth matched Yahoo's to the 4th decimal on
@@ -381,45 +485,6 @@ def _last_good_path(ff, prev):
     ff.flags.append(f"consensus sources all failed - using the last live revenue path "
                     f"from {src} read {as_of} ({lastgood.age_days(as_of, today)} days old, "
                     f"kept up to {lastgood.MAX_AGE_DAYS})")
-
-
-def _import_resolution(ff, t):
-    """The consensus import file's answer for `t`, checked against the filer."""
-    from sources import consensus_import as ci
-    from sources.consensus_source import resolve
-    src = ci.FileImportSource(config.CONSENSUS_IMPORT_PATH, _app_today(),
-                              config.CONSENSUS_IMPORT_MAX_AGE_DAYS)
-    anchor = (ff.revenue_annuals or [None])[0] if not ff.provenance.get("fx") else None
-    return resolve([src], t, ff.fiscal_year, check=lambda r: ci.check_against_filings(
-        r, ff.fiscal_year, anchor, ff.price, "USD" if not ff.provenance.get("fx") else r.currency))
-
-
-def _import_path(ff, t):
-    """Consensus revenue path from the import file when FMP gave none. It outranks
-    Yahoo's path, and says so when it replaces one; a refusal is flagged with its
-    reason unless the file simply does not carry the ticker."""
-    from sources.consensus_source import revenue_path
-    res = _import_resolution(ff, t)
-    for r in res.refusals:
-        if r.reason != "not in the import file":
-            ff.flags.append(f"consensus import not used: {r.reason}")
-    if not res.record:
-        return
-    anchor = (ff.revenue_annuals or [None])[0]
-    path = revenue_path(res.record, ff.fiscal_year, anchor)
-    if not path:
-        return
-    tag = f"{res.record.source} ({res.record.as_of})"
-    old, old_src = ff.rev_growth_path, ff.provenance.get("rev_growth_path")
-    if old:
-        ff.flags.append(f"consensus import replaced the {old_src} revenue path: year 1 "
-                        f"{old[0][0]:+.1%} -> {path[0][0]:+.1%}")
-    ff.set("rev_growth_path", path, tag)
-    ff.set("fwd_growth_y1", path[0][0], tag)
-    ff.set("n_analysts", path[0][1], tag)
-    if len(path) > 1:
-        ff.set("fwd_growth_near", path[1][0], tag)
-        ff.set("n_analysts_y2", path[1][1], tag)
 
 
 def _yahoo_growth_fallback(ff):
@@ -486,14 +551,14 @@ def _blend_forward_eps(ff, t, fmp_estimates, prev=None):
         fe = fmp.parse_ntm_eps(fmp_estimates, _app_today())   # NTM, the basis the others are put on
         if fe:
             candidates["fmp"] = fe
-    if config.CONSENSUS_IMPORT_ENABLED:
-        imp = _import_resolution(ff, t)
-        if imp.record:
-            from pipeline.consensus import ntm_eps
-            from sources.consensus_source import eps_rows
-            ie = ntm_eps(eps_rows(imp.record), _app_today())
-            if ie:
-                candidates["import"] = ie
+    cs = ff.consensus_sources or {}
+    if "fmp" not in candidates and str(cs.get("chosen") or "").startswith("import:"):
+        # the import file stands in for FMP, never beside it
+        from pipeline.consensus import ntm_eps
+        ie = ntm_eps([(y["fy_end"], y["eps"]) for y in cs.get("years") or []
+                      if y.get("eps") is not None], _app_today())
+        if ie:
+            candidates["import"] = ie
     if config.FINNHUB_API_KEY:
         try:
             fh_fwd = finnhub.parse_eps_estimate(finnhub.fetch_eps_estimate(t, config.FINNHUB_API_KEY))

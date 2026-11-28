@@ -148,7 +148,7 @@ class Resolve(unittest.TestCase):
         res = resolve([_Fixed("import", self.rec), _Fixed("yahoo", other)], "MU", "2026-09-03")
         self.assertIs(res.record, self.rec)
         self.assertEqual(len(res.disagreements), 1)
-        self.assertIn("yahoo revenue 2027-09-02", res.disagreements[0])
+        self.assertIn("yahoo revenue 2027-09-02", res.disagreements[0]["text"])
 
     def test_check_refusal_moves_on_to_the_next_source(self):
         res = resolve([_Fixed("import", self.rec)], "MU", "2026-09-03",

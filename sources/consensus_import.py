@@ -30,6 +30,9 @@ Two layers of refusal, each with a reason:
 import datetime as dt
 import json
 import math
+import os
+import threading
+import time
 
 from sources.consensus_source import (ConsensusRecord, ConsensusYear, Estimate, PriceTarget,
                                       Refusal, future_years)
@@ -197,3 +200,51 @@ class FileImportSource:
         if t not in self.good:
             return Refusal(self.name, "not in the import file")
         return self.good[t]
+
+
+# --------------------------------------------------------------------------- #
+#  The file on Drive                                                           #
+# --------------------------------------------------------------------------- #
+PULL_MIN_SECS = 600          # a refresh of 41 names reads the file once, not 82 times
+_state = {"pulled_at": None, "source": None, "key": None}
+_lock = threading.Lock()
+
+
+def sync_from_drive(path, name, clock=time.time):
+    """Copy the Drive file `name` (in the store's folder, where the scheduled task writes
+    it) to `path`, at most every PULL_MIN_SECS. Drive's copy wins: the app never writes
+    this file. No Drive, or no file there, leaves `path` as it is."""
+    with _lock:
+        if _state["pulled_at"] is not None and clock() - _state["pulled_at"] < PULL_MIN_SECS:
+            return
+        _state["pulled_at"] = clock()
+    from sources import gdrive_store
+    doc = gdrive_store.drive_pull_json(name)
+    if doc is None:
+        return
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = f"{path}.{os.getpid()}.tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(doc, fh)
+    os.replace(tmp, path)
+
+
+def source(path, name, today, max_age=MAX_AGE_DAYS):
+    """The FileImportSource for `today`, or None when no import file exists. Parsed once
+    per file version and day."""
+    sync_from_drive(path, name)
+    try:
+        key = (path, os.path.getmtime(path), today, max_age)
+    except OSError:
+        return None
+    with _lock:
+        if _state["key"] != key:
+            _state["source"], _state["key"] = FileImportSource(path, today, max_age), key
+        return _state["source"]
+
+
+def label(record):
+    """'consensus จาก Bigdata (นำเข้า 2026-11-29)': who wrote it and when it was read."""
+    src = record.source.split(":", 1)[-1]
+    who = "Bigdata" if "bigdata" in src.lower() else src
+    return f"consensus จาก {who} (นำเข้า {record.as_of})"

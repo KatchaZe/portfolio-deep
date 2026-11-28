@@ -66,10 +66,15 @@ class Resolution:
     record: Optional[ConsensusRecord]
     provenance: dict = field(default_factory=dict)      # field -> source
     refusals: list = field(default_factory=list)        # [Refusal]
-    disagreements: list = field(default_factory=list)   # human-readable notes
+    disagreements: list = field(default_factory=list)   # compare() dicts
+    others: list = field(default_factory=list)          # later records that passed
 
 
-DISAGREE_PCT = 0.05     # next-year revenue or EPS apart by more than this is reported
+# FMP and the import file apart by more than this on a fiscal year's revenue, EBIT or
+# EPS is shown as a warning; neither number replaces the other.
+DISAGREE_PCT = 0.05
+FIELDS = ("revenue", "ebit", "eps")
+SAME_YEAR_DAYS = 10      # FMP dates a 52/53-week year by its period end, a file may round
 
 
 def future_years(record, latest_fy):
@@ -77,20 +82,36 @@ def future_years(record, latest_fy):
     return [y for y in record.years if not latest_fy or y.fy_end > str(latest_fy)[:10]]
 
 
-def _apart(a, b):
-    return a and b and abs(a - b) / abs(b) > DISAGREE_PCT
+def tag(record):
+    return f"{record.source} ({record.as_of})"
 
 
-def _compare(chosen, other, latest_fy):
-    c, o = future_years(chosen, latest_fy), future_years(other, latest_fy)
-    if not c or not o or c[0].fy_end != o[0].fy_end:
-        return None
-    for name in ("revenue", "eps"):
-        a, b = getattr(o[0], name), getattr(c[0], name)
-        if a and b and _apart(a.mean, b.mean):
-            return (f"{other.source} {name} {c[0].fy_end} {a.mean:,.4g} vs "
-                    f"{chosen.source} {b.mean:,.4g} ({(a.mean / b.mean - 1) * 100:+.1f}%)")
-    return None
+def _same_year(a, b):
+    import datetime as dt
+    da, db = dt.date.fromisoformat(a.fy_end), dt.date.fromisoformat(b.fy_end)
+    return abs((da - db).days) <= SAME_YEAR_DAYS
+
+
+def compare(chosen, other, latest_fy):
+    """Every (fiscal year, field) where `other` is more than DISAGREE_PCT away from
+    `chosen`, over the unreported years both carry."""
+    out = []
+    for c in future_years(chosen, latest_fy):
+        o = next((y for y in future_years(other, latest_fy) if _same_year(c, y)), None)
+        if o is None:
+            continue
+        for name in FIELDS:
+            a, b = getattr(c, name), getattr(o, name)
+            if not (a and b and a.mean):
+                continue
+            pct = (b.mean / a.mean - 1) * 100
+            if abs(b.mean - a.mean) / abs(a.mean) > DISAGREE_PCT:
+                out.append({"fy_end": c.fy_end, "field": name, "pct": round(pct, 1),
+                            "chosen": chosen.source, "chosen_value": a.mean,
+                            "other": other.source, "other_value": b.mean,
+                            "text": (f"{other.source} {name} {c.fy_end} {b.mean:,.4g} vs "
+                                     f"{chosen.source} {a.mean:,.4g} ({pct:+.1f}%)")})
+    return out
 
 
 def resolve(sources, ticker, latest_fy=None, check=None):
@@ -118,12 +139,45 @@ def resolve(sources, ticker, latest_fy=None, check=None):
         return out
     out.record = answered[0]
     for f in ("rev_growth_path", "forward_eps", "n_analysts", "price_target"):
-        out.provenance[f] = f"{out.record.source} ({out.record.as_of})"
+        out.provenance[f] = tag(out.record)
     for other in answered[1:]:
-        note = _compare(out.record, other, latest_fy)
-        if note:
-            out.disagreements.append(note)
+        out.disagreements.extend(compare(out.record, other, latest_fy))
+    out.others = answered[1:]
     return out
+
+
+def _fmp_estimate(row, mean, low, high, n):
+    from sources.fmp import _num
+    m = _num(row, mean)
+    if m is None:
+        return None
+    return Estimate(float(m), _num(row, low), _num(row, high),
+                    int(_num(row, *n) or 0) if _num(row, *n) is not None else None)
+
+
+def fmp_record(ticker, estimates, as_of, currency="USD"):
+    """FMP analyst-estimates (annual) rows as a ConsensusRecord, or None without rows."""
+    years = []
+    for e in sorted((e for e in estimates or [] if isinstance(e, dict) and e.get("date")),
+                    key=lambda e: e["date"]):
+        rev = _fmp_estimate(e, "revenueAvg", "revenueLow", "revenueHigh",
+                            ("numAnalystsRevenue", "numberAnalystsEstimatedRevenue",
+                             "numberAnalystEstimatedRevenue"))
+        years.append(ConsensusYear(
+            str(e["date"])[:10], rev if rev and rev.mean > 0 else None,
+            _fmp_estimate(e, "ebitAvg", "ebitLow", "ebitHigh", ("numAnalystsRevenue",)),
+            _fmp_estimate(e, "epsAvg", "epsLow", "epsHigh", ("numAnalystsEps",))))
+    return ConsensusRecord(ticker, as_of, "fmp", currency, tuple(years)) if years else None
+
+
+class Fixed:
+    """A ConsensusSource over an answer already in hand (FMP's cached estimates)."""
+
+    def __init__(self, name, answer):
+        self.name, self.answer = name, answer
+
+    def get(self, ticker):
+        return self.answer
 
 
 def revenue_path(record, latest_fy, latest_revenue):
