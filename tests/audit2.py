@@ -1359,6 +1359,60 @@ for _name, _attrs, _mod in (
         flag("HIGH", f"{_name} cannot fire: its mutant produced no violation")
 
 
+hdr("A26", "data sources: FMP primary, import fills only a refused ticker, >5% flagged, stale refused, 402 not re-sent, HTML crumb rejected")
+import config as _A26_CFG  # noqa: E402
+import io as _io  # noqa: E402
+import unittest as _ut  # noqa: E402
+from pipeline import fmp_cache as _A26_FC, fundamentals as _A26_FU  # noqa: E402
+from sources import consensus_source as _A26_CS, yahoo as _A26_Y  # noqa: E402
+from tests import test_consensus_resolver as _A26_R, test_fmp_refusals as _A26_F, test_yahoo_crumb as _A26_YT  # noqa: E402
+
+_A26_CASES = (
+    (_A26_R.Resolver, ("test_fmp_wins_over_a_matching_import_and_the_file_is_the_cross_check",
+                       "test_a_disagreement_over_5pct_is_flagged_and_fmp_is_kept",
+                       "test_the_import_fills_when_fmp_is_refused_and_says_so",
+                       "test_a_stale_import_is_not_used_and_the_flag_says_stale")),
+    (_A26_F.RefusalCache, ("test_a_402_is_sent_once_within_7_days_and_counted_as_saved",
+                           "test_a_new_api_key_starts_clean")),
+    (_A26_YT.CrumbAndStatus, ("test_an_html_crumb_is_never_used_and_a_fresh_session_retries_once",
+                              "test_a_429_backs_off_records_the_status_and_cools_down")))
+
+
+def _a26():
+    suite = _ut.TestSuite([cls(n) for cls, names in _A26_CASES for n in names])
+    res = _ut.TextTestRunner(stream=_io.StringIO(), verbosity=0).run(suite)
+    return [(t.id().rsplit(".", 1)[-1],) for t, _ in res.failures + res.errors]
+
+
+_hit = _a26()
+print(f"  A26: {len(_hit)} violation(s) over {sum(len(n) for _c, n in _A26_CASES)} data-source invariants")
+if _hit:
+    flag("HIGH", f"A26 data-source guard: {_hit[:2]}")
+_a26_fmp = _A26_FU._fmp_consensus
+
+
+def _a26_fmp_refused(ff, t, key, est):
+    return _A26_CS.Refusal("fmp", "mutant")
+
+
+for _name, _attrs, _mod in (
+        ("A26 X1 disagreement threshold off", {"DISAGREE_PCT": 10.0}, _A26_CS),
+        ("A26 X2 FMP always refused", {"_fmp_consensus": _a26_fmp_refused}, _A26_FU),
+        ("A26 X3 no staleness limit", {"CONSENSUS_IMPORT_MAX_AGE_DAYS": 365}, _A26_CFG),
+        ("A26 X4 refusal cache never blocks", {"blocks": lambda self, *a: False}, _A26_FC.Refusals),
+        ("A26 X5 any crumb accepted", {"parse_crumb": lambda r: ((getattr(r, "text", "") or "x").strip(), None)}, _A26_Y)):
+    saved = {k: getattr(_mod, k) for k in _attrs}
+    for k, v in _attrs.items():
+        setattr(_mod, k, v)
+    try:
+        _hit = _a26()
+    finally:
+        for k, v in saved.items():
+            setattr(_mod, k, v)
+    print(f"  mutation for {_name}: {len(_hit)} violation(s) found, e.g. {str(_hit[:1])[:160]}")
+    if not _hit:
+        flag("HIGH", f"{_name} cannot fire: its mutant produced no violation")
+
 print("\n" + "=" * 78)
 print(f"SUMMARY: {len(FOUND)} findings")
 for sev, m in FOUND:

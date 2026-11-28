@@ -103,8 +103,11 @@ class RefusalCache(unittest.TestCase):
 
     def test_a_new_api_key_starts_clean(self):
         fmp.fetch_estimates("MU", "k1")
+        fmp.fetch_estimates("LLY", "k1")
         fmp.fetch_estimates("MU", "k2")
+        fmp.fetch_estimates("LLY", "k2")        # not today's probe: k2 holds no refusal
         self.assertEqual([s[2] for s in self.sent_for("MU")], ["k1", "k2"])
+        self.assertEqual([s[2] for s in self.sent_for("LLY")], ["k1", "k2"])
 
     def test_a_new_fmp_plan_on_the_same_key_starts_clean(self):
         fmp.fetch_estimates("MU", "k1")

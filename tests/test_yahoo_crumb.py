@@ -73,8 +73,8 @@ class CrumbAndStatus(unittest.TestCase):
     def test_an_html_crumb_is_never_used_and_a_fresh_session_retries_once(self):
         y = Yahoo([_R(200, "<!doctype html><html>consent</html>", "text/html; charset=utf-8"),
                    _R(200, "AbC.dEf/123")], [_R(200, body=QS)])
-        self.assertEqual(yahoo.fetch_consensus("MU", requests_mod=y), QS)
-        self.assertEqual(y.sessions, 2)
+        self.assertEqual(yahoo.fetch_consensus("MU", requests_mod=y, retries=1), QS)
+        self.assertEqual(y.sessions, 2)                      # inside one round
         self.assertEqual([p["crumb"] for p in y.qs_calls()], ["AbC.dEf/123"])
 
     def test_a_429_text_is_not_a_crumb(self):
