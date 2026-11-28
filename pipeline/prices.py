@@ -117,7 +117,8 @@ def fetch_daily_series(ticker, rng="3mo", interval="1d"):
             yahoo_short = d
     if yahoo_short:
         return yahoo_short
-    raise RuntimeError(f"no price data for {ticker} (yahoo+stooq)")
+    skipped = stooq.status()
+    raise RuntimeError(f"no price data for {ticker} (yahoo+stooq{'; ' + skipped if skipped else ''})")
 
 
 # --------------------------------------------------------------------------- #

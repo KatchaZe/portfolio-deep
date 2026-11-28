@@ -122,7 +122,9 @@ def _apply_yahoo(ff, yahoo_qs):
     # surface a degraded Yahoo response (datacenter IPs are often blocked)
     res = (yahoo_qs.get("quoteSummary") or {}).get("result")
     if yahoo_qs.get("_error") or not res:
-        ff.flags.append("yahoo unavailable — consensus (fwd EPS) / momentum may be degraded")
+        why = f" ({yahoo_qs['_error']})" if yahoo_qs.get("_error") else ""
+        ff.flags.append(f"yahoo unavailable{why} — consensus (fwd EPS) / momentum may be degraded")
+        ff.provenance["yahoo"] = yahoo_qs.get("_error") or "empty quoteSummary result"
     y = yahoo.parse_consensus(yahoo_qs)
     es = yahoo.parse_earnings_history(yahoo_qs)
     if es:

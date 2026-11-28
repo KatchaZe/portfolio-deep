@@ -146,26 +146,102 @@ def parse_revenue_estimate(qs_json):
 _UA = {"User-Agent": "Mozilla/5.0"}
 _fx_cache = {}
 
+CRUMB_MAX_CHARS = 64        # a crumb is a short token; a page or an error text is not one
+COOLDOWN_429_S = 60         # after a 429 no quoteSummary goes out for this long
+RETRY_AFTER_CAP_S = 30      # the most a Retry-After header is honoured
+BACKOFF_429_S = 5.0         # wait before the next round after a 429 without Retry-After
 
-def _session(requests_mod):
+# Injectable for tests: the clock and the sleep the 429 backoff uses.
+_clock = time.time
+_sleep = time.sleep
+_cooldown = {"until": 0.0, "status": None}
+# ticker -> the last quoteSummary outcome ("ok" or "Yahoo 429 Too Many Requests"),
+# read by normalize for the flag and by tools/diagnose_sources.
+LAST_STATUS = {}
+
+
+def http_status(r):
+    """'Yahoo 429 Too Many Requests': the real status and its reason phrase."""
+    import http.client
+    code = getattr(r, "status_code", None)
+    why = getattr(r, "reason", None) or http.client.responses.get(code, "")
+    return f"Yahoo {code} {why}".strip()
+
+
+def parse_crumb(r):
+    """(crumb, None) when `r` is a real getcrumb answer, else (None, why). Yahoo answers a
+    blocked IP with 429 "Too Many Requests" or an HTML page; either one stored as the
+    crumb made every quoteSummary of the process fail with 401."""
+    if getattr(r, "status_code", None) != 200:
+        return None, http_status(r)
+    ctype = str((getattr(r, "headers", None) or {}).get("content-type", "")).lower()
+    body = (getattr(r, "text", "") or "").strip()
+    if "html" in ctype or body.startswith("<"):
+        return None, "Yahoo crumb answered with an HTML page"
+    if not body or len(body) > CRUMB_MAX_CHARS or any(c.isspace() or c in "<>{}\"'" for c in body):
+        return None, f"Yahoo crumb is not a token ({len(body)} chars)"
+    return body, None
+
+
+def _new_session(requests_mod):
+    """A requests session, or curl_cffi's Chrome-fingerprint one when YAHOO_IMPERSONATE=1
+    and the package is installed (tests inject `requests_mod` and always get theirs)."""
+    import requests as _r
+    import config
+    if config.YAHOO_IMPERSONATE and requests_mod is _r:
+        try:
+            from curl_cffi import requests as cr
+            return cr.Session(impersonate="chrome")
+        except Exception as e:                 # not installed, or an old wheel
+            import logging
+            logging.getLogger("portfolio.yahoo").warning("curl_cffi unavailable: %s", e)
     s = requests_mod.Session()
     s.headers.update(_UA)
-    for u in ("https://fc.yahoo.com", "https://finance.yahoo.com"):
+    return s
+
+
+def _session(requests_mod):
+    """(session, crumb, why). The cookie warm-up and getcrumb run twice at most: the
+    second time on a fresh session, since a bad crumb is usually a bad cookie. A 429
+    stops at once and starts the cooldown; `why` names the failure when no crumb came."""
+    why = "no attempt"
+    for _ in range(2):
+        s = _new_session(requests_mod)
+        for u in ("https://fc.yahoo.com", "https://finance.yahoo.com"):
+            try:
+                s.get(u, timeout=8)
+            except Exception:
+                pass
         try:
-            s.get(u, timeout=8)
-        except Exception:
-            pass
-    crumb = ""
+            r = s.get("https://query2.finance.yahoo.com/v1/test/getcrumb", timeout=8)
+        except Exception as e:
+            why = f"Yahoo crumb request failed: {str(e)[:80]}"
+            continue
+        crumb, why = parse_crumb(r)
+        if crumb:
+            return s, crumb, None
+        if r.status_code == 429:
+            _start_cooldown(r)
+            break
+    return s, "", why
+
+
+def _start_cooldown(r):
+    _cooldown["until"] = max(_cooldown["until"], _clock() + COOLDOWN_429_S)
+    _cooldown["status"] = http_status(r)
+
+
+def _retry_after(r):
     try:
-        crumb = s.get("https://query2.finance.yahoo.com/v1/test/getcrumb", timeout=8).text.strip()
-    except Exception:
-        pass
-    return s, crumb
+        return min(float((getattr(r, "headers", None) or {}).get("retry-after")), RETRY_AFTER_CAP_S)
+    except (TypeError, ValueError):
+        return None
 
 
 # Cache (session, crumb) per process: the warm-up costs 2 requests + a crumb, too
 # much per attempt per ticker. requests.Session is thread-safe for concurrent GETs
-# (urllib3 pool), so the parallel refresh can share it.
+# (urllib3 pool), so the parallel refresh can share it. A failed handshake is not
+# cached: the next caller tries again.
 _sess_lock = threading.Lock()
 _sess_cached = None
 
@@ -173,7 +249,7 @@ _sess_cached = None
 def _get_session(requests_mod, force_new=False):
     global _sess_cached
     with _sess_lock:
-        if _sess_cached is None or force_new:
+        if _sess_cached is None or force_new or not _sess_cached[1]:
             _sess_cached = _session(requests_mod)
         return _sess_cached
 
@@ -189,38 +265,61 @@ def _qs_ok(j):
         return False
 
 
+def _failed(ticker, why):
+    LAST_STATUS[ticker] = why
+    return {"_error": why}
+
+
 def fetch_consensus(ticker, requests_mod=None, timeout=15, retries=3, backoff=1.5,
                     modules=_QS_MODULES):
     """quoteSummary with retry + host rotation. Yahoo blocks/empties responses
     intermittently (esp. from datacenter IPs); we try query2 then query1, re-warm
-    the session each round, and back off between rounds. Returns the last response
-    (possibly an error dict) if every attempt is degraded — callers/normalize
-    already flag a missing result block."""
+    the session each round, and back off between rounds. A 429 waits Retry-After (or
+    BACKOFF_429_S) and then stops every quoteSummary for COOLDOWN_429_S, so a blocked
+    refresh does not send 25 tickers x 3 rounds into the limiter. On failure the
+    answer is {"_error": "<real status and reason>"}, also kept in LAST_STATUS."""
     import requests as _r
     injected = requests_mod is not None and requests_mod is not _r   # tests inject fakes
     requests_mod = requests_mod or _r
-    last = {"_error": "no attempt"}
+    if _clock() < _cooldown["until"]:
+        return _failed(ticker, f"{_cooldown['status']} (cooling down, not sent)")
+    last = "no attempt"
     for attempt in range(1, retries + 1):
         # reuse the cached session on the first attempt; re-warm on retries
         # (a blocked/expired crumb is the usual reason the first round failed).
-        s, crumb = (_session(requests_mod) if injected
-                    else _get_session(requests_mod, force_new=(attempt > 1)))
-        for host in ("query2", "query1"):
-            try:
-                r = s.get(f"https://{host}.finance.yahoo.com/v10/finance/quoteSummary/{ticker}",
-                          params={"modules": modules, "crumb": crumb}, timeout=timeout)
+        s, crumb, why = (_session(requests_mod) if injected
+                         else _get_session(requests_mod, force_new=(attempt > 1)))
+        if not crumb:
+            last = why
+            if _clock() < _cooldown["until"]:
+                return _failed(ticker, last)
+        else:
+            for host in ("query2", "query1"):
+                try:
+                    r = s.get(f"https://{host}.finance.yahoo.com/v10/finance/quoteSummary/{ticker}",
+                              params={"modules": modules, "crumb": crumb}, timeout=timeout)
+                except Exception as e:
+                    last = f"Yahoo request failed: {str(e)[:100]}"
+                    continue
                 if r.status_code == 200:
-                    j = r.json()
+                    try:
+                        j = r.json()
+                    except ValueError:
+                        last = "Yahoo 200 answered with a non-JSON body"
+                        continue
                     if _qs_ok(j):
+                        LAST_STATUS[ticker] = "ok"
                         return j                       # got real data — done
-                    last = j
-                else:
-                    last = {"_error": f"http {r.status_code}"}
-            except Exception as e:
-                last = {"_error": str(e)[:120]}
+                    last = "Yahoo 200 with an empty quoteSummary result"
+                    continue
+                last = http_status(r)
+                if r.status_code == 429:
+                    _sleep(_retry_after(r) or BACKOFF_429_S)
+                    _start_cooldown(r)
+                    return _failed(ticker, last)
         if attempt < retries:
-            time.sleep(backoff * attempt)              # 1.5s, 3.0s, …
-    return last
+            _sleep(backoff * attempt)                  # 1.5s, 3.0s, …
+    return _failed(ticker, last)
 
 
 def _chart_result(ticker, params, requests_mod=None, timeout=20, retries=3, backoff=1.5):
@@ -459,7 +558,7 @@ def fetch_quarterly_timeseries(ticker, requests_mod=None, timeout=20, years=3):
     import time as _t
     import requests as _r
     requests_mod = requests_mod or _r
-    s, crumb = _get_session(requests_mod)
+    s, crumb, _why = _get_session(requests_mod)
     now = int(_t.time())
     r = s.get(f"https://query2.finance.yahoo.com/ws/fundamentals-timeseries/v1/finance/timeseries/{ticker}",
               params={"type": ",".join(QUARTERLY_TYPES), "period1": now - years * 365 * 86400,

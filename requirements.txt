@@ -6,3 +6,4 @@ google-auth>=2.0,<3
 google-auth-oauthlib>=1.0,<2   # only used locally by get_gdrive_token.py (harmless on Render)
 tzdata>=2024.1
 xlrd==2.0.1                     # Damodaran indname.xls (relative-valuation peers)
+curl_cffi==0.17.0               # Yahoo Chrome TLS fingerprint, used only when YAHOO_IMPERSONATE=1
