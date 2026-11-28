@@ -92,6 +92,7 @@ def analyze(ticker, rf, fmp_key="", rf_live=True, roc_table=None, quota_left=Non
     fmp_calls += calls
     fmp_calls += _surprise_backfill(ff, t, fmp_key)
     _blend_forward_eps(ff, t, estimates, prev)
+    _plan_refusal_flags(ff, t, fmp_key)
     _own_pe_percentile(ff, t)
     finish.finish(ff, t, rf, roc_table, filing_mix=lambda: _auto_revenue_mix(ff, t, cik))
     val = get_engine().evaluate(ff, rf=rf)
@@ -200,6 +201,17 @@ def _stale_financials_fallback(ff, t, name, fmp_key, sec_ccy, fx, quota_left, fi
         log.warning("%s stale-financials fallback failed: %s", t, e)
         ff.flags.append("งบเก่าและดึงแหล่งสำรองไม่สำเร็จ — หัก confidence")
     return calls
+
+
+def _plan_refusal_flags(ff, t, fmp_key):
+    """Name every FMP endpoint the plan refused for `t` (remembered 7 days, not re-sent)."""
+    refusals = fmp._refusals() if fmp_key else None
+    if refusals is None:
+        return
+    for e in refusals.for_ticker(fmp.key_id(fmp_key), t):
+        ff.flags.append(f"FMP แพ็กเกจปัจจุบันไม่ครอบคลุม {e['endpoint']} ของ {t} "
+                        f"(HTTP {e['status']}: {e['reason']}; ไม่ส่งซ้ำถึง {e['until']})")
+        ff.provenance[f"fmp_refused.{e['endpoint']}"] = f"HTTP {e['status']} until {e['until']}"
 
 
 def _bundle_ok(bundle):

@@ -3,8 +3,10 @@ FMP source adapter — fetch (network) separated from parse (pure).
 Includes historical-price (adjClose) for the momentum composite.
 """
 import datetime as dt
+import hashlib
 import json
 import os
+import re
 import threading
 import time
 
@@ -106,6 +108,16 @@ class Ledger:
             self._write(u, exhausted=True, refused_at=u.get("refused_at") or at
                         or dt.datetime.now(BKK).strftime("%H:%M"))
 
+    def note_saved(self):
+        """One request not sent because FMP refused it for this plan within 7 days."""
+        with self._lock:
+            u = self._read()
+            self._write(u, saved=u.get("saved", 0) + 1)
+
+    def saved(self):
+        """Requests not sent today because of a remembered plan refusal."""
+        return self._read().get("saved", 0)
+
     def raise_to(self, n):
         """Never below a figure the store already recorded for today."""
         with self._lock:
@@ -119,6 +131,48 @@ LEDGER = Ledger(os.path.join(config.CACHE_DIR, "fmp_ledger.json"))
 
 def _over_limit(r):
     return r.status_code == 429 or "limit reach" in (getattr(r, "text", "") or "")[:300].lower()
+
+
+_PLAN_WORDS = re.compile(r"subscription|upgrade|premium|exclusive|special endpoint|plan", re.I)
+
+
+def plan_refusal(r):
+    """The reason FMP gave for refusing this call under the current plan, or None.
+    402 is FMP's plan refusal; a 403 counts only when its body names the plan (a 403
+    for a bad key is not a plan answer). The body is JSON ("Error Message") or text."""
+    status = getattr(r, "status_code", None)
+    text = (getattr(r, "text", "") or "")[:600]
+    if status != 402 and not (status == 403 and _PLAN_WORDS.search(text)):
+        return None
+    try:
+        j = json.loads(text)
+        if isinstance(j, dict):
+            text = str(j.get("Error Message") or j.get("message") or j.get("error") or text)
+    except ValueError:
+        pass
+    text = re.split(r"(?i)\s*please visit", text)[0]
+    text = re.sub(r"https?://\S+", "", text)
+    text = re.sub(r"\s+", " ", text).strip(" .:'\"")
+    return text[:160] or f"HTTP {status}"
+
+
+def key_id(key):
+    """The refusal cache's key: a new API key or FMP_PLAN value starts clean."""
+    return hashlib.sha256(f"{key}|{config.FMP_PLAN}".encode()).hexdigest()[:12]
+
+
+def endpoint_name(url, params):
+    """'analyst-estimates (annual)': the plan refuses per endpoint and period."""
+    ep = url[len(BASE) + 1:] if url.startswith(BASE + "/") else url.rsplit("/", 1)[-1]
+    per = (params or {}).get("period")
+    return f"{ep} ({per})" if per else ep
+
+
+def _refusals():
+    if not config.FMP_REFUSAL_CACHE:
+        return None
+    from pipeline import fmp_cache
+    return fmp_cache.REFUSALS
 
 
 # Thread-name prefixes whose threads must never reach FMP (the sector scout's job thread
@@ -142,6 +196,13 @@ def _send(http, url, params, timeout):
         if name.startswith(prefix):
             raise RuntimeError(reason)
     ledger = LEDGER if http is _session_cached else None
+    refusals = _refusals() if ledger is not None else None
+    sym = (params or {}).get("symbol")
+    if refusals is not None and sym:
+        kid, ep = key_id((params or {}).get("apikey", "")), endpoint_name(url, params)
+        if refusals.blocks(kid, ep, sym):
+            ledger.note_saved()
+            return None
     if ledger is not None and not ledger.take():
         return None
     try:
@@ -152,6 +213,12 @@ def _send(http, url, params, timeout):
         if ledger is not None:
             ledger.exhaust()
         return None
+    if refusals is not None and sym:
+        why = plan_refusal(r)
+        if why:
+            refusals.record(kid, ep, sym, r.status_code, why)
+        elif r.status_code == 200:
+            refusals.answered(kid, ep, sym)
     return r
 
 

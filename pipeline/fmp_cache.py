@@ -124,3 +124,95 @@ class FmpCache:
 
 
 CACHE = FmpCache(os.path.join(config.CACHE_DIR, "fmp_cache.json"))
+
+
+# --------------------------------------------------------------------------- #
+#  Plan refusals                                                               #
+# --------------------------------------------------------------------------- #
+REFUSAL_TTL_DAYS = 7
+REFUSALS_REMOTE_NAME = "fmp_refusals.json"
+
+
+def _today(epoch):
+    return time.strftime("%Y-%m-%d", time.localtime(epoch))
+
+
+class Refusals:
+    """FMP's "your plan does not cover this" answers (402), per (endpoint, ticker), for
+    REFUSAL_TTL_DAYS. The free plan refuses analyst-estimates for every symbol outside
+    its sample list, and the 7-day estimates cache stored only answers with rows, so each
+    refusal was bought again on every refresh (live 2026-11-21: 250/250).
+
+    Every entry carries the key id it was refused under (a hash of the API key and
+    FMP_PLAN), so a new key or plan starts clean. Once a day per endpoint one refused
+    call is let through as a probe: a 200 there means the plan changed, and every
+    refusal for that endpoint is dropped. Mirrored to Drive like the FMP cache, because
+    Render's disk does not survive a restart."""
+
+    def __init__(self, path, remote_name=REFUSALS_REMOTE_NAME, clock=time.time):
+        self._store = FmpCache(path, remote_name)
+        self.clock = clock
+
+    def _entries(self):
+        return self._store._load()
+
+    def _live(self, key_id, now):
+        """{(endpoint, ticker): entry} under `key_id` and inside the TTL."""
+        out = {}
+        for k, e in self._entries().items():
+            if not k.startswith("refusal|"):
+                continue
+            _, ep, t = k.split("|", 2)
+            d = e.get("data") or {}
+            if d.get("key_id") == key_id and now - e.get("at", 0) < REFUSAL_TTL_DAYS * 86400:
+                out[(ep, t)] = dict(d, at=e.get("at", 0), endpoint=ep, ticker=t)
+        return out
+
+    def blocks(self, key_id, endpoint, ticker):
+        """True when this call is a known refusal and is not today's probe."""
+        now = self.clock()
+        with self._store._lock:
+            live = self._live(key_id, now)
+            if (endpoint, ticker) not in live:
+                return False
+            today = _today(now)
+            probe = f"probe|{endpoint}|{key_id}"
+            if self._entries().get(probe, {}).get("data") != today:
+                self._entries()[probe] = {"at": now, "data": today}
+                self._store._save(now)
+                return False
+            return True
+
+    def record(self, key_id, endpoint, ticker, status, reason):
+        now = self.clock()
+        with self._store._lock:
+            self._entries()[f"refusal|{endpoint}|{ticker}"] = {
+                "at": now, "data": {"key_id": key_id, "status": status, "reason": reason}}
+            self._entries()[f"probe|{endpoint}|{key_id}"] = {"at": now, "data": _today(now)}
+            self._store._save(now)
+
+    def answered(self, key_id, endpoint, ticker):
+        """A 200 for a call refused before: the plan now covers the endpoint."""
+        now = self.clock()
+        with self._store._lock:
+            if (endpoint, ticker) not in self._live(key_id, now):
+                return
+            for k in [k for k in self._entries() if k.startswith(f"refusal|{endpoint}|")]:
+                del self._entries()[k]
+            self._store._save(now)
+
+    def for_ticker(self, key_id, ticker):
+        """Live refusals of `ticker`, each with endpoint, status, reason and until."""
+        now = self.clock()
+        with self._store._lock:
+            rows = [e for (_ep, t), e in self._live(key_id, now).items() if t == ticker]
+        for e in rows:
+            e["until"] = _today(e["at"] + REFUSAL_TTL_DAYS * 86400)
+        return sorted(rows, key=lambda e: e["endpoint"])
+
+    def count(self, key_id):
+        with self._store._lock:
+            return len(self._live(key_id, self.clock()))
+
+
+REFUSALS = Refusals(os.path.join(config.CACHE_DIR, "fmp_refusals.json"))

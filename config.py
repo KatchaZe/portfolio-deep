@@ -150,9 +150,22 @@ INDUSTRY_MIX = {
 # Build stamp — bump together with DASH_BUILD in static/js/app.js (frontend/deploy guard).
 BUILD = "2026-11-29a"
 
-# --- consensus import (prototype, branch data-sources) ------------------------------
-# Off unless CONSENSUS_IMPORT=1: a Claude task or the user writes connector consensus
-# to this file (sources/consensus_import), and the refresh uses it when FMP has none.
-CONSENSUS_IMPORT_ENABLED = os.environ.get("CONSENSUS_IMPORT", "") == "1"
-CONSENSUS_IMPORT_PATH = os.path.join(CACHE_DIR, "consensus_import.json")
+# --- data sources (2026-11-29) --------------------------------------------------------
+# Consensus import: a Claude scheduled task writes Bigdata.com consensus to
+# consensus_import.json in the store's Drive folder (docs/consensus_import_schema.md).
+# On unless CONSENSUS_IMPORT=0; it does nothing until the file exists. FMP stays the
+# primary source: the file fills a ticker only when FMP has no estimates for it.
+CONSENSUS_IMPORT_ENABLED = os.environ.get("CONSENSUS_IMPORT", "1") != "0"
+CONSENSUS_IMPORT_NAME = "consensus_import.json"
+CONSENSUS_IMPORT_PATH = os.path.join(CACHE_DIR, CONSENSUS_IMPORT_NAME)
 CONSENSUS_IMPORT_MAX_AGE_DAYS = 7
+# FMP plan refusals (402) are remembered 7 days per endpoint and ticker, keyed to a hash
+# of FMP_API_KEY + FMP_PLAN: a new key, or a new FMP_PLAN value after an upgrade on the
+# same key, starts with no refusals. FMP_REFUSAL_CACHE=0 turns the cache off.
+FMP_PLAN = os.environ.get("FMP_PLAN", "")
+FMP_REFUSAL_CACHE = os.environ.get("FMP_REFUSAL_CACHE", "1") != "0"
+# Yahoo quoteSummary through curl_cffi's Chrome TLS fingerprint. Off unless
+# YAHOO_IMPERSONATE=1; without the package installed it falls back to requests.
+YAHOO_IMPERSONATE = os.environ.get("YAHOO_IMPERSONATE", "") == "1"
+# Stooq has required an API key since March 2026 (docs/data_sources.md); no key, no call.
+STOOQ_API_KEY = os.environ.get("STOOQ_API_KEY", "")
