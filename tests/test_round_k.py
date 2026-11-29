@@ -137,15 +137,13 @@ def test_E115_margin_hold_scales_with_the_peak_weight():
         c = v.dcf["sources"]["cycle"]
         fv.append(v.anchor_value)
         hold.append(c["margin_hold_years"])
-        check(abs(c["margin_hold_years"] - c["peak_weight"] * 2) < 0.01,
-              f"hold = peak weight x 2 consensus years at {k}x normal", str(c))
-    check(hold[0] == 0 and hold[-1] == 2, "nothing held at the normal, two years at the line", str(hold))
-    # E124: at the normal the full consensus path, at the line one consensus year. MUC's
-    # out-years (15/8/6/5%) are worth more than its margin gain up to the line, so FV
-    # dips 2.1% across the band (611.12 -> 598.50 -> 600.17), P and rating unchanged.
-    # Bounded here; the rise into the band is still smooth (no step over 1%).
-    check(all(b >= a * 0.99 for a, b in zip(fv, fv[1:])) and min(fv) >= fv[0] * 0.97,
-          "FV moves smoothly to the line (no step down > 1%, at most 3% under the normal)", str(fv))
+        # E124: where the full consensus at the normal margin is worth more than the
+        # peak path, that is the value and nothing is held (normal_floor)
+        want = 0 if c.get("normal_floor") else c["peak_weight"] * 2
+        check(abs(c["margin_hold_years"] - want) < 0.01,
+              f"hold = peak weight x 2 consensus years at {k}x normal (0 on the normal floor)", str(c))
+    check(hold[0] == 0, "nothing held at the normal", str(hold))
+    check(all(b >= a - 0.01 for a, b in zip(fv, fv[1:])), "FV rises smoothly to the line", str(fv))
     check(abs(fv[1] - fv[0]) < 0.03 * fv[0], "no jump just above the normal", str(fv))
 
 

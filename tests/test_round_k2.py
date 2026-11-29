@@ -207,5 +207,13 @@ def test_E124_peak_cyclical_takes_consensus_revenue_for_year_1_only():
           f"{imp.anchor_value} vs {none.anchor_value}")
 
 
+def test_E125_not_rated_shows_no_composite():
+    v = _value("VTRS")
+    check(v.recommendation == E.NOT_RATED and v.composite is None and not v.stars,
+          "NOT RATED: no composite, no stars", f"{v.recommendation} {v.composite} {v.stars!r}")
+    check(all(x is not None for x in (v.D, v.E_exec, v.E_econ)), "the pillars stay shown")
+    check(any("withheld" in fl for fl in v.flags), "the flag says the composite is withheld")
+
+
 if __name__ == "__main__":
     run_suite(globals(), "ALL test_round_k2 PASSED")

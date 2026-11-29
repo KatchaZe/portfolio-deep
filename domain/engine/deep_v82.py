@@ -1130,8 +1130,8 @@ def not_rated_reasons(unc, anc, f):
     """Why this row cannot carry a rating (empty = it can). Any one is enough: the
     value range is Extreme; the fair value is the liquidation floor, not a going
     concern; the primary model puts over 100% of its value in the terminal; or a
-    value-driving TTM field had no value because its quarters were not contiguous. The composite
-    is still computed and shown; only the recommendation is withheld (B1)."""
+    value-driving TTM field had no value because its quarters were not contiguous. The
+    recommendation and the composite are withheld (B1, E125); the pillars stay shown."""
     out = []
     if (unc or {}).get("rating") == "Extreme":
         out.append("uncertainty Extreme - the value range is too wide to rate")
@@ -2448,6 +2448,21 @@ def _dcf_inputs(f, cap, gr, ctype, rf):
               margin_hold=(weight * min(len(consensus_growth_path(f)), CYCLE_CONSENSUS_YEARS)
                            if (cyc is not None and g_basis == "consensus") else 0),
               high_years=high_years, total_years=total_years)
+    normal_floor = False
+    if cyc is not None and weight > 0 and g_basis == "consensus":
+        # E124: a cyclical above its normal is never worth less than at its normal
+        # margin with the analysts' full path (weight 0), or the year-1-only rule makes
+        # a higher margin lower the value (MUC 1.0x -> 1.4x normal: $611.12 -> $598.50).
+        # One kw for every reader (anchor, Bear/Base/Bull, reverse DCF).
+        full = _faded_path(consensus_growth_path(f), gr.g_stable, total_years, GROWTH_CAP)
+        kw0 = dict(kw, margin_now=target, g_high=full[0], growth_path=full, margin_hold=0)
+        v_blend, v_norm = fcff_dcf.value(**kw), fcff_dcf.value(**kw0)
+        if (v_norm or {}).get("per_share") and (v_norm["per_share"] > ((v_blend or {}).get("per_share") or 0)):
+            kw, normal_floor = kw0, True
+            g_src += "; valued at its normal margin with the full consensus path (worth more than the peak path)"
+            _add_flag(f, (f"cyclical above its normal: the peak path (consensus year 1, margin "
+                          f"held at {m_now*100:.1f}%) is worth less than the firm at its normal "
+                          f"{target*100:.1f}% with the full consensus, so the latter is the value"))
     sources = {"growth": g_src, "sales_to_capital": s2c_src, "margin_target": t_label,
                "lease_interest_added": round(addback, 0) if addback else None,
                "moat": moat, "moat_period": moat_note or "ไม่พอวัด moat (<4 ปีงบ) → 5 + 5 ปี",
@@ -2465,7 +2480,9 @@ def _dcf_inputs(f, cap, gr, ctype, rf):
             "consensus_years": (min(len(consensus_growth_path(f)), CYCLE_CONSENSUS_YEARS)
                                 if kw["margin_hold"] > 0 else 0),
             "margin_hold_years": round(kw["margin_hold"], 2),
-            "consensus_revenue_years": (min(len(consensus_growth_path(f)), CYCLE_CONSENSUS_REVENUE_YEARS)
+            "normal_floor": normal_floor,
+            "consensus_revenue_years": (len(consensus_growth_path(f)) if normal_floor else
+                                        min(len(consensus_growth_path(f)), CYCLE_CONSENSUS_REVENUE_YEARS)
                                         if (g_basis == "consensus" and weight > 0) else 0),
             "bear_margin_pct": round(cyc.low_margin * 100, 2),
             "bull_margin_pct": round(cyc.high_margin * 100, 2),
@@ -2971,8 +2988,11 @@ def _overall(f, scores, notes, unc=None, anc=None):
     why_not = not_rated_reasons(unc, anc, f)
     if why_not and reco is not None:
         for w in why_not:
-            _add_flag(f, f"NOT RATED: {w} (composite {comp:.2f} shown, no rating)")
-        reco = NOT_RATED
+            _add_flag(f, f"NOT RATED: {w} (composite {comp:.2f} withheld, no rating)")
+        # E125: a NOT RATED row shows no composite. Its P rests on a fair value the row
+        # cannot be rated on, so the number moved with the price in the wrong direction
+        # (APPS x0.525 -> x0.55: 2.44 -> 2.75 as the FV flipped between None and $0.31)
+        reco, comp = NOT_RATED, None
     return comp, reco
 
 
