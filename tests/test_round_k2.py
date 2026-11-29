@@ -169,5 +169,21 @@ def test_E122_ebit_zero_is_a_measurement():
     check("default spread" in nd, "EBIT missing: default spread", nd)
 
 
+def test_E123_no_equity_fallback_reads_the_own_normal_margin():
+    v = _value("VTRS")
+    y = v.young_dcf or {}
+    own = E._normal_margin(_facts("VTRS"))
+    check(0 < own < 0.05, "VTRS own 5y median ~2.3%", f"{own:.4f}")
+    check(abs(y.get("inputs", {}).get("target_margin_pct", 0) - round(own * 100, 1)) < 0.11,
+          "young fallback target = max(own normal, industry), not the generic 25%",
+          str(y.get("inputs", {}).get("target_margin_pct")))
+    check(y.get("floored") and v.recommendation == E.NOT_RATED,
+          "no equity on its own margin either: distress floor and NOT RATED", f"{y.get('floored')} {v.recommendation}")
+    check(not v.anchor_value or v.anchor_value <= (y.get("distress_per_share") or 0) + 1e-9,
+          "the value shown is the distress floor, not a generic-margin p50", str(v.anchor_value))
+    f = _facts("VTRS")
+    check(E._fallback_target(f)[0] == max(own, f.industry_margin or 0.0), "_fallback_target = max(own, industry)")
+
+
 if __name__ == "__main__":
     run_suite(globals(), "ALL test_round_k2 PASSED")

@@ -2593,7 +2593,9 @@ def _anchor(f, cap, fcff, gr, dil_rate, pv, pi, rf, ctype=CompanyType.STANDARD):
             # a loss-making bank has no FCFF and no young-company story to tell
             method = "No point valuation (loss-making financial)"
         elif not eps_pos:
-            method, value, ydcf = _young_company_anchor(f, cap, fcff, gr, dil_rate, pi)
+            method, value, ydcf = _young_company_anchor(
+                f, cap, fcff, gr, dil_rate, pi,
+                own_target=_fallback_target(f) if dcf is not None else None)
         elif cap.spread is not None and cap.spread > 0.10 and (gr.rev_growth_yoy or 0) > 0.15:
             method, value = "Future Value Projection", fv_fvp
         else:
@@ -2619,10 +2621,31 @@ def _anchor(f, cap, fcff, gr, dil_rate, pv, pi, rf, ctype=CompanyType.STANDARD):
                    dcf=dcf, exret=exret)
 
 
-def _young_company_anchor(f, cap, fcff, gr, dil_rate, pi):
+def _fallback_target(f):
+    """(margin, label) for an operating firm whose FCFF DCF had no equity value (E123):
+    max(its own normal margin, its industry's), never the generic 25% a pre-profit firm
+    with no history of its own gets (VTRS: own 2.3%, valued at 25%). None without a
+    positive own normal margin."""
+    cyc = cycle_of(f)
+    own = cyc.normal_margin if cyc is not None else _normal_margin(f)
+    if own is None or own <= 0:
+        return None
+    ind = getattr(f, "industry_margin", None) or 0.0
+    if ind > own:
+        return ind, f"industry margin {ind*100:.1f}% (above the firm's own normal {own*100:.1f}%)"
+    return own, f"own normal margin {own*100:.1f}% (the FCFF DCF had no equity value)"
+
+
+def _young_company_anchor(f, cap, fcff, gr, dil_rate, pi, own_target=None):
     """Pre-profit: the young-company DCF anchors only when its band qualifies;
-    otherwise the reverse DCF stands alone. Returns (method, value, ydcf)."""
+    otherwise the reverse DCF stands alone. Returns (method, value, ydcf).
+    `own_target` (E123, _fallback_target): an operating firm whose FCFF DCF had no
+    equity is valued on its own normal margin, and when even that leaves no equity
+    above net debt, at the distress floor (NOT RATED by not_rated_reasons)."""
     ydcf = None
+    tmargin, tm_label, tm_anch = pi.tmargin, pi.tm_label, pi.tm_anchored
+    if own_target is not None:
+        (tmargin, tm_label), tm_anch = own_target, True
     # E114: a cyclical reaches this model only when its own-cycle DCF has no equity
     # value and its EPS is not positive (APPS). The young model keeps its failure risk
     # and distress floor, but its margins are held to the peak line like the cyclical
@@ -2633,15 +2656,22 @@ def _young_company_anchor(f, cap, fcff, gr, dil_rate, pi):
         ydcf = young_dcf.evaluate(
             f, g_stable=gr.g_stable, minority_interest=_nci(f), wacc=cap.wacc,
             roic_term=gr.roic_term, invested_capital=cap.ic,
-            debt_eff=cap.debt_eff, tax=cap.tax, target_margin=pi.tmargin,
-            target_margin_label=pi.tm_label, annual_dilution=dil_rate, fcff=fcff,
-            growth_fallback=f.growth_lt, target_margin_anchored=pi.tm_anchored,
+            debt_eff=cap.debt_eff, tax=cap.tax, target_margin=tmargin,
+            target_margin_label=tm_label, annual_dilution=dil_rate, fcff=fcff,
+            growth_fallback=f.growth_lt, target_margin_anchored=tm_anch,
             wacc_stable=max(cap.wacc_term, gr.g_stable + 0.01), tax_terminal=_MARGINAL_TAX,
             industry_s2c=getattr(f, "industry_sales_to_capital", None),
             growth_rows=ntm_rebase(f, f.rev_growth_path or []),
             margin_cap=peak_line(cyc) if cyc is not None else None)
     except Exception as e:          # a young-company model must never kill a row
         _add_flag(f, f"young-company DCF unavailable ({type(e).__name__})")
+    if (ydcf and own_target is not None and ydcf.get("model")
+            and young_dcf.going_concern(ydcf["model"])["equity_value"] <= 0):
+        ydcf["floored"] = True
+        _add_flag(f, (f"no equity value on its own normal margin {tmargin*100:.1f}% either: "
+                      f"shown at the distress floor ${ydcf['distress_per_share']}, not a "
+                      f"going-concern value"))
+        return "Young-Company DCF (failure-adjusted)", ydcf["distress_per_share"], ydcf
     if ydcf and ydcf.get("promote"):
         mc = ydcf["monte_carlo"]
         value = mc["p50"]
