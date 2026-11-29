@@ -1493,7 +1493,7 @@ for _name, _attrs, _mod in (
     if not _hit:
         flag("HIGH", f"{_name} cannot fire: its mutant produced no violation")
 
-hdr("A28", "round K3: spike add-back continuous at 3x, ROIC capital = add-back inside its EBIT, Economics on the normal only on an up quarter, coverage on the scored EBIT, own/industry blend, fallback held to 10% (E126-E129)")
+hdr("A28", "round K3: spike add-back continuous at 3x, ROIC capital = add-back inside its EBIT, Economics on the normal only on an up quarter, own/industry blend, fallback held to 10% (E126-E129; coverage moved to A29, E131)")
 from tests import test_round_k3 as _A28  # noqa: E402
 
 
@@ -1509,9 +1509,6 @@ def _a28():
         bad.append(("GILD valuation capital carries an add-back its lifted EBIT does not", round(inside / 1e9, 2)))
     if _A28._value3("ELV").key_metrics.get("roic_scoring_basis") != "ttm":
         bad.append(("ELV scored on a normal it is not climbing back to",))
-    c = _A28._dip("COST", -0.02).key_metrics.get("kd_coverage_x")
-    if c is None or c > 0:
-        bad.append(("COST at -2% keeps a positive coverage", c))
     cost = _A28._facts("COST")
     cost.industry_margin = 0.10
     tg = [E._dcf_target_margin(cost, 0.03, own)[0] for own in (0.049, 0.051)]
@@ -1524,7 +1521,7 @@ def _a28():
 
 
 _hit = _a28()
-print(f"  A28: {len(_hit)} violation(s): GILD 3x, GILD capital, ELV basis, COST coverage, own 5%, AXON fallback")
+print(f"  A28: {len(_hit)} violation(s): GILD 3x, GILD capital, ELV basis, own 5%, AXON fallback")
 if _hit:
     flag("HIGH", f"A28 round-k3 guard: {_hit[:2]}")
 _a28_rb = E.roic_basis
@@ -1546,7 +1543,6 @@ for _name, _attrs, _mod in (
         ("A28 X1 spike excess over 1x once past 3x", {"spike_excess": _a28_old_spike}, _A27_OT),
         ("A28 X2 capital takes the whole add-back", {"roic_basis": _a28_full_ic}, E),
         ("A28 X3 Economics on the normal whatever the trend", {"scoring_oi": lambda f, c, oi=None: E.valuation_oi(f, c, oi)}, E),
-        ("A28 X4 coverage on the DCF normal", {"COVERAGE_ON": "valuation"}, E),
         ("A28 X5 own weight switches at 5%", {"stage_weight": lambda own: 1.0 if (own or 0) >= 0.05 else 0.0}, E),
         ("A28 X6 fallback on the full industry margin", {"STAGE_MARGIN_END": 1.0}, E)):
     saved = {k: getattr(_mod, k) for k in _attrs}
@@ -1554,6 +1550,92 @@ for _name, _attrs, _mod in (
         setattr(_mod, k, v)
     try:
         _hit = _a28()
+    finally:
+        for k, v in saved.items():
+            setattr(_mod, k, v)
+    print(f"  mutation for {_name}: {len(_hit)} violation(s) found, e.g. {str(_hit[:1])[:160]}")
+    if not _hit:
+        flag("HIGH", f"{_name} cannot fire: its mutant produced no violation")
+
+hdr("A29", "round K4: trend test on one-time-adjusted quarters as a continuous weight, FV/WACC independent of it, RevDCF terminal margin = the E128 blend, no-quarters flag (E130-E133)")
+from tests import test_round_k4 as _A29  # noqa: E402
+_a29_tw = E.trend_weight
+_a29_tm = E.terminal_margin
+
+
+def _a29():
+    bad = []
+    f = _A29._facts("ELV")
+    last, prior = _A29._pair(f)
+    base = _A29._adj(f, prior) * 100
+    lo, hi = (_A29._value("ELV", operating_income_quarters=_A29._newest("ELV", base + s)) for s in (-0.09, 0.09))
+    if lo.recommendation != hi.recommendation or abs((hi.composite or 0) - (lo.composite or 0)) > 0.1:
+        bad.append(("ELV flips on +-0.09 pt", lo.composite, hi.composite))
+    raw = _A29._raw("AMCX")
+    oq, rq = dict(raw["operating_income_quarters"]), dict(raw["revenue_quarters"])
+    rq["2026-12-31"] = rq["2025-12-31"]
+    oq["2026-12-31"] = -0.08 * rq["2026-12-31"]
+    w = _A29._value("AMCX", operating_income_quarters=oq, revenue_quarters=rq).key_metrics.get("roic_trend_w")
+    if w:
+        bad.append(("AMCX at -8.0% counted as up", w))
+    w = E.trend_weight(_A29._q(-8.0, -8.55)).w          # a loss 0.55 pt better than a year earlier
+    if w:
+        bad.append(("a loss quarter counted as up", w))
+    a = _A29._facts("ABBV")
+    t = E.trend_weight(a)
+    if t.m_prior is None or t.m_prior < a.operating_income_quarters[t.prior] / a.revenue_quarters[t.prior] + 0.02:
+        bad.append(("ABBV year-ago quarter compared with its IPR&D in", t.m_prior))
+    dip = _A29._dip_quarters("ABBV", 0.02)
+    fv = [_A29._with_w(x, lambda: _A29._value("ABBV", **dip).anchor_value) for x in (0.0, 1.0)]
+    if abs(fv[1] - fv[0]) > 0.01:
+        bad.append(("ABBV FV moves with the trend weight", fv))
+    tm = [E.terminal_margin("X", c / 100, 1.0, industry_margin=0.03, own_margin=0.0522)[0] for c in (2.99, 3.01)]
+    if abs(tm[1] - tm[0]) > 0.001:
+        bad.append(("RevDCF terminal margin jumps as today crosses a 3% industry", [round(x, 4) for x in tm]))
+    tm = E.terminal_margin("X", 1.0, 100.0, industry_margin=0.10, own_margin=0.05)[0]
+    if abs(tm - 0.075) > 1e-9:
+        bad.append(("RevDCF terminal margin is not the E128 blend", round(tm, 4)))
+    if not any("ไม่มีข้อมูลรายไตรมาส ให้คะแนนจาก TTM" in x for x in _A29._value("NVO").flags):
+        bad.append(("NVO (no quarters) lacks the no-quarters flag",))
+    return bad
+
+
+def _a29_switch(f):
+    t = _a29_tw(f)
+    return t._replace(w=1.0 if (t.d_pts or 0) > 0 else 0.0)
+
+
+def _a29_no_loss_ramp(f):
+    t = _a29_tw(f)
+    return t._replace(w=min(1.0, max(0.0, (t.d_pts or 0) / 2.0)) if t.reason == "ok" else 0.0)
+
+
+def _a29_k3_tm(ticker, operating_income, revenue, industry_margin=None, industry=None, own_margin=None):
+    if operating_income is not None and revenue:
+        cur = operating_income / revenue
+        anchor, w = E.stage_floor(industry_margin), E.stage_weight(own_margin)
+        if cur > 0 and anchor is not None and anchor > cur and w < 1.0:
+            ceil = max(E.TERMINAL_MARGIN_CAP, 2 * industry_margin)
+            return (1 - w) * anchor + w * max(E.TERMINAL_MARGIN_FLOOR, min(ceil, cur)), "k3", True
+    return _a29_tm(ticker, operating_income, revenue, industry_margin, industry, own_margin)
+
+
+_hit = _a29()
+print(f"  A29: {len(_hit)} violation(s): ELV 0.09 pt, AMCX loss quarter, ABBV IPR&D, FV vs w, RevDCF blend, NVO flag")
+if _hit:
+    flag("HIGH", f"A29 round-k4 guard: {_hit[:2]}")
+for _name, _attrs, _mod in (
+        ("A29 X1 trend on filed quarters", {"quarter_addbacks": lambda f: {}}, _A27_OT),
+        ("A29 X2 trend weight is a switch", {"trend_weight": _a29_switch}, E),
+        ("A29 X3 a loss quarter can count as up", {"trend_weight": _a29_no_loss_ramp}, E),
+        ("A29 X4 coverage on the scored EBIT", {"COVERAGE_ON": "scoring"}, E),
+        ("A29 X5 RevDCF terminal margin on the K3 formula", {"terminal_margin": _a29_k3_tm}, E),
+        ("A29 X6 no-quarters flag dropped", {"NO_QUARTERS_FLAG": "ไม่สูงกว่าไตรมาสเดียวกันปีก่อน"}, E)):
+    saved = {k: getattr(_mod, k) for k in _attrs}
+    for k, v in _attrs.items():
+        setattr(_mod, k, v)
+    try:
+        _hit = _a29()
     finally:
         for k, v in saved.items():
             setattr(_mod, k, v)

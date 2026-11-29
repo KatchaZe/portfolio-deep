@@ -42,6 +42,8 @@ def _dip(t, m, quarters=True):
         for d in sorted(oq)[-4:]:
             oq[d] = m * rq[d]
         over["operating_income_quarters"] = oq
+        # E130: the quarters are clean too (the trend test reads them after the add-back)
+        over.update(impairment_quarters={}, restructuring_quarters={}, acquired_iprd_quarters={}, gain_quarters={})
     return _value(t, **over)
 
 
@@ -150,18 +152,19 @@ def test_E127_quarter_trend_test():
     class Q:
         def __init__(self, oq, rq):
             self.operating_income_quarters, self.revenue_quarters = oq, rq
+            self.revenue_annuals_dated, self.restructuring_annuals_dated, self.acquired_iprd_annuals_dated = [], [], []
     rq = {"2025-03-31": 100, "2025-06-30": 100, "2025-09-30": 100, "2026-03-31": 100, "2026-06-30": 100, "2026-09-30": 100}
     up = {d: 10 for d in rq}; up["2026-09-30"] = 11
-    check(E.quarter_margin_up(Q(up, rq)), "11% vs 10% a year earlier: up")
+    check(E.trend_weight(Q(up, rq)).w > 0, "11% vs 10% a year earlier: up (E130: w 0.5)")
     flat = {d: 10 for d in rq}
-    check(not E.quarter_margin_up(Q(flat, rq)), "equal: not up")
-    check(not E.quarter_margin_up(Q({"2026-09-30": 11}, {"2026-09-30": 100})), "no year-ago quarter: not up")
+    check(E.trend_weight(Q(flat, rq)).w == 0.0, "equal: not up")
+    check(E.trend_weight(Q({"2026-09-30": 11}, {"2026-09-30": 100})).w == 0.0, "no year-ago quarter: not up")
 
 
 def test_E127_elv_meli_scored_on_the_ttm_unh_keeps_its_rebound():
     for t in ("ELV", "MELI"):
         f = _facts3(t)
-        check(not E.quarter_margin_up(f), f"{t}: newest quarter below the same quarter a year earlier")
+        check(E.trend_weight(f).w == 0.0, f"{t}: newest quarter below the same quarter a year earlier")
         v = _value3(t)
         km = v.key_metrics
         check(km["roic_scoring_basis"] == "ttm", f"{t}: Economics on the TTM", km["roic_scoring_basis"])
@@ -172,7 +175,7 @@ def test_E127_elv_meli_scored_on_the_ttm_unh_keeps_its_rebound():
           "ELV: HOLD on ROIC < WACC (6.85% vs 7.37%), as at main", f"{v.recommendation} {v.key_metrics['spread_pct']}")
     check(_value3("MELI").recommendation == "HOLD / Accumulate", "MELI back to HOLD / Accumulate")
     u = _value3("UNH")
-    check(E.quarter_margin_up(_facts3("UNH")) and u.key_metrics["roic_scoring_basis"] == "normal",
+    check(E.trend_weight(_facts3("UNH")).w >= 0.99 and u.key_metrics["roic_scoring_basis"] in ("normal", "blend"),
           "UNH: Q3 2026 above Q3 2025, so it keeps the normal-margin score", u.key_metrics["roic_scoring_basis"])
     a = _value3("AMCX")
     check(a.key_metrics["roic_scoring_basis"] == "ttm" and a.E_econ <= 1.25,
@@ -189,10 +192,11 @@ def test_E127_temporary_dip_keeps_abbv_persistent_dip_does_not():
     km = p.key_metrics
     check(km["roic_scoring_basis"] == "ttm" and km["roic_pct"] < 3, "ABBV +2% in every quarter: scored on the TTM",
           f"{km['roic_scoring_basis']} {km['roic_pct']}")
-    check(km["kd_coverage_x"] < 1, "coverage follows the scored EBIT (E127, COVERAGE_ON)", str(km["kd_coverage_x"]))
+    check(km["kd_coverage_x"] > 5, "coverage reads the DCF's normal, not the scored EBIT (E131 reverts E127's choice)",
+          str(km["kd_coverage_x"]))
     c = _dip("COST", -0.02)
-    check(c.key_metrics["kd_coverage_x"] < 0 and c.key_metrics["roic_pct"] < 0,
-          "COST at -2% in every quarter: no 142x coverage, no 62.9% ROIC",
+    # E131: COST's coverage reads its DCF normal again (131x, SPEC R96: open); its ROIC stays on the TTM
+    check(c.key_metrics["roic_pct"] < 0, "COST at -2% in every quarter: no 62.9% ROIC",
           f"{c.key_metrics['kd_coverage_x']} {c.key_metrics['roic_pct']}")
 
 
