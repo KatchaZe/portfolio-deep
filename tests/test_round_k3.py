@@ -200,5 +200,111 @@ def test_E127_roic_measured_is_measured():
               f"{t}: roic_measured_pct = R&D-capitalized TTM ROIC", f"{km['roic_measured_pct']} vs {rd and rd[2]*100}")
 
 
+# --- E128 (F2): the stage target blends from industry to own across an own median of 3%-7% ---
+
+def _blend(today, own, ind):
+    w = min(1.0, max(0.0, ((own if own is not None else 0.0) - 0.03) / 0.04))
+    stage = max(today, min(ind, 0.10)) if ind and ind > 0 else today
+    return (1 - w) * stage + w * max(today, own if own is not None else today)
+
+
+def _with_own(own, fn):
+    orig = E._normal_margin
+    E._normal_margin = lambda f: own
+    try:
+        return fn()
+    finally:
+        E._normal_margin = orig
+
+
+def test_E128_target_is_the_linear_blend():
+    f = _facts("COST")
+    for ind in (0.03, 0.05, 0.07, 0.10, 0.20, 0.40):
+        f.industry_margin = ind
+        hi = max(E.TERMINAL_MARGIN_CAP, 2 * ind)
+        for own in (None, 0.02, 0.03, 0.04, 0.05, 0.06, 0.07, 0.08):
+            for today in (-0.05, 0.0, 0.02, 0.05, 0.09, 0.15):
+                got = E._dcf_target_margin(f, today, own)[0]
+                want = min(hi, _blend(today, own, ind))
+                check(abs(got - want) < 1e-12, f"target(today {today:+.0%}, own {own}, ind {ind:.0%}) = blend",
+                      f"{got:.5f} vs {want:.5f}")
+    check(E.stage_weight(0.03) == 0.0 and E.stage_weight(0.07) == 1.0 and abs(E.stage_weight(0.05) - 0.5) < 1e-12
+          and E.stage_weight(None) == 0.0, "w = clamp((own - 3%) / 4%, 0, 1)")
+
+
+OWN_STEP = 0.005          # the fine 0.1pt sweeps are tools: k3_tools/blend_sweep.py
+
+
+def jumps(vals, tol=0.005):
+    """Steps of a sweep that are more than 3x both neighbouring steps (beyond tol x |value|):
+    a jump, not a steep slope (AVAV's FV is ~linear in a thin margin, so every step is large)."""
+    d = [b - a for a, b in zip(vals, vals[1:])]
+    out = []
+    for i, x in enumerate(d):
+        nb = [abs(d[j]) for j in (i - 1, i + 1) if 0 <= j < len(d)]
+        if nb and abs(x) > 3 * max(nb) + tol * max(abs(vals[i]), abs(vals[i + 1]), 1.0):
+            out.append((i, vals[i], vals[i + 1]))
+    return out
+
+
+def _sweep(t, xs, over_of, own=None):
+    out = []
+    for x in xs:
+        kw = over_of(x)
+        v = (_with_own(own if own is not None else x, lambda: _value(t, **kw)))
+        out.append((x, v.anchor_value, v.recommendation, v.company_type))
+    return out
+
+
+def test_E128_fv_continuous_in_the_own_median():
+    owns = [0.02 + i * OWN_STEP for i in range(13)]                   # 2% .. 8%
+    for t in ("COST", "AVAV"):
+        for today in (0.03, 0.06):
+            for ind in (0.07, 0.20):
+                rows = _sweep(t, owns, lambda own, t=t, today=today, ind=ind: dict(industry_margin=ind, **_margin(t, today, clean=True)))
+                fv = [r[1] or 0.0 for r in rows]
+                j = jumps(fv)
+                check(not j, f"{t} today {today:.0%} industry {ind:.0%}: FV continuous in the own median 2%-8%",
+                      str([(round(owns[i], 4), a, b) for i, a, b in j]))
+
+
+def test_E128_fv_continuous_and_monotone_in_today_and_industry():
+    for t in ("COST", "AVAV"):
+        own = 0.05
+        todays = [-0.05 + i * 0.005 for i in range(41)]               # -5% .. 15%
+        rows = _sweep(t, todays, lambda m, t=t: dict(industry_margin=0.10, **_margin(t, m, clean=True)), own=own)
+        same = [r for r in rows if r[3] == rows[-1][3]]
+        fv = [r[1] or 0.0 for r in same]
+        check(not jumps(fv), f"{t} own 5%: FV continuous in today's margin -5%..15%", str(jumps(fv)[:2]))
+        down = [(round(a[0], 4), a[1], b[1]) for a, b in zip(same, same[1:]) if (b[1] or 0) < (a[1] or 0) * 0.995]
+        check(not down, f"{t} own 5%: FV non-decreasing in today's margin", str(down[:3]))
+        inds = [0.03 + i * 0.02 for i in range(19)]                    # 3% .. 39%
+        rows = _sweep(t, inds, lambda ind, t=t: dict(industry_margin=ind, **_margin(t, 0.03, clean=True)), own=own)
+        fv = [r[1] or 0.0 for r in rows]
+        check(not jumps(fv), f"{t} own 5%: FV continuous in the industry margin 3%..39%", str(jumps(fv)[:2]))
+        down = [(round(a[0], 4), a[1], b[1]) for a, b in zip(rows, rows[1:]) if (b[1] or 0) < (a[1] or 0) * 0.995]
+        check(not down, f"{t} own 5%: FV non-decreasing in the industry margin", str(down[:3]))
+
+
+# --- E129 (F4): the no-equity fallback holds the industry margin to 10% too ---
+
+def test_E129_fallback_holds_industry_to_10pct():
+    f = _facts("VTRS")
+    own = E._normal_margin(f)
+    check(E._fallback_target(f)[0] == max(own, min(f.industry_margin or 0.0, E.STAGE_MARGIN_END)),
+          "_fallback_target = max(own, min(industry, 10%))")
+    rows = []
+    for i in range(0, 13):
+        m = 0.09 + i * 0.0025
+        v = _value("AXON", net_income=-1e6, **_margin("AXON", m, clean=True))
+        rows.append((m, v.anchor_value, v.anchor_method, v.recommendation))
+    for a, b in zip(rows, rows[1:]):
+        if a[1] and b[1]:
+            check(abs(b[1] - a[1]) < 20, f"AXON EPS<=0: no jump {a[0]:.2%} -> {b[0]:.2%}",
+                  f"{a[1]} ({a[2]}) -> {b[1]} ({b[2]})")
+    check(not any(r[1] and r[1] > 100 for r in rows), "AXON EPS<=0 at 9-12%: no $107.92 on a 33% industry margin",
+          str([(round(r[0], 4), r[1]) for r in rows]))
+
+
 if __name__ == "__main__":
     run_suite(globals(), "ALL test_round_k3 PASSED")

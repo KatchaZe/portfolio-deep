@@ -61,14 +61,16 @@ def terminal_margin(ticker, operating_income, revenue, industry_margin=None, ind
     reverse DCF demand more growth, the floor flatters a thin-margin business."""
     if operating_income is not None and revenue:
         cur = operating_income / revenue
-        stage = stage_floor(industry_margin, own_margin)
-        if cur > 0 and stage is not None and stage > cur:
+        anchor, w = stage_floor(industry_margin), stage_weight(own_margin)
+        if cur > 0 and anchor is not None and anchor > cur and w < 1.0:
             # a thin margin is a stage, not the steady state: it converges on its
-            # industry's, held to STAGE_MARGIN_END like the FCFF DCF's target (E122)
-            tm = stage
-            return tm, (f"terminal margin {tm*100:.0f}% (industry margin, Damodaran "
+            # industry's, held to STAGE_MARGIN_END like the FCFF DCF's target (E122),
+            # weighted against its own clamped margin like that target (E128)
+            ceil = max(TERMINAL_MARGIN_CAP, 2 * industry_margin)
+            tm = (1 - w) * anchor + w * max(TERMINAL_MARGIN_FLOOR, min(ceil, cur))
+            return tm, (f"terminal margin {tm*100:.1f}% ({1-w:.0%} industry margin, Damodaran "
                         f"{industry or 'industry'}, held to {STAGE_MARGIN_END*100:.0f}% - "
-                        f"today's {cur*100:.1f}% is a stage)"), False
+                        f"today's {cur*100:.1f}% is a stage)"), w >= 0.5
         if cur > 0:
             # the FCFF DCF's ceiling (_dcf_target_margin): pricing and value must read
             # the same steady state, or LLY's 43% is valued at 43% and priced at 40%
@@ -2342,43 +2344,67 @@ def _normal_margin(f):
 # normal ("valuation"); see SPEC R93 for the evidence
 COVERAGE_ON = "scoring"
 
-# E122: a firm with no margin of its own above 5% (5-year median under 5%, or none) is
-# at a stage: its target is at least its industry's margin, held to STAGE_MARGIN_END,
-# whatever today's margin. The old rule switched on TODAY's margin (under 5% -> the full
-# industry margin, over it -> its own), so a better margin meant a lower value (COST
-# 5.0% -> 5.5%: FV -18%; AVAV 4% -> 5%: -47%). Held to 10% because a monotone rule must
-# give a firm at 9% at least what it gives one at 3%: the full 33% Software margin for
-# AXON at 2.6% would have meant 33% for every firm under 33%.
+# E122: a firm with no margin of its own is at a stage: its target is at least its
+# industry's margin, held to STAGE_MARGIN_END, whatever today's margin (the old rule
+# switched on TODAY's margin: COST 5.0% -> 5.5% FV -18%; AVAV 4% -> 5% -47%). Held to 10%
+# because a monotone rule must give a firm at 9% at least what it gives one at 3%.
+# E128: "no margin of its own" is a weight, not a switch: the own 5-year median's weight
+# rises linearly from 0 at STAGE_BLEND[0] to 1 at STAGE_BLEND[1] (K2 switched at 5%:
+# COST at 3% with a 10% industry lost half its value as its own median crossed 5%).
 STAGE_MARGIN_END = 2 * TERMINAL_MARGIN_FLOOR
+STAGE_BLEND = (0.03, 0.07)
 
 
-def stage_floor(industry_margin, own_margin=None):
-    """The target-margin floor of a firm at a stage: min(industry, 10%); None when the
-    industry is unknown or the firm has its own 5-year median of 5% or more."""
+def stage_weight(own_margin):
+    """Weight of the firm's own 5-year median in its target margin (E128):
+    clamp((own - 3%) / 4%, 0, 1); 0 with no own median."""
+    if own_margin is None:
+        return 0.0
+    lo, hi = STAGE_BLEND
+    return min(1.0, max(0.0, (own_margin - lo) / (hi - lo)))
+
+
+def stage_floor(industry_margin):
+    """The stage target's industry anchor: min(industry, 10%); None when unknown."""
     if not industry_margin or industry_margin <= 0:
-        return None
-    if own_margin is not None and own_margin >= TERMINAL_MARGIN_FLOOR:
         return None
     return min(industry_margin, STAGE_MARGIN_END)
 
 
-def _dcf_target_margin(f, m_now, own=None):
-    """Where today's margin goes in the FCFF DCF: today's, limited at twice its
-    industry's (a 64% NVDA is not forced down to the reverse DCF's 40% ceiling, which
-    is a forecast of competition, not a normalization), and for a firm at a stage
-    (stage_floor: own 5-year median `own` under 5%) at least min(industry, 10%).
-    _margin_plan then lifts it to `own` when that is higher. Continuous and
-    non-decreasing in today's margin (E122). Returns (margin, label)."""
+def _dcf_target_margin(f, m_now, own=None, m_adj=0.0):
+    """Where today's margin goes in the FCFF DCF (E128):
+        w = stage_weight(own)
+        target = (1 - w) x max(today, min(industry, 10%)) + w x max(today, own)
+    limited at twice the industry margin (a 64% NVDA is not forced down to the reverse
+    DCF's 40% ceiling, which is a forecast of competition, not a normalization). `own`
+    is the 5-year median (its weight reads it raw; the lease add-back `m_adj` is added
+    to it like to today's). Continuous in today's margin, the own median and the
+    industry margin; non-decreasing in today's and the industry's; NOT monotone in the
+    own median where own < min(industry, 10%) (the industry anchor's weight falls).
+    Returns (margin, label)."""
     ind = getattr(f, "industry_margin", None)
     hi = max(TERMINAL_MARGIN_CAP, 2 * ind) if ind and ind > 0 else None
-    floor = stage_floor(ind, own)
-    if floor is not None and floor > m_now:
-        held = f", held to {STAGE_MARGIN_END*100:.0f}%" if ind > STAGE_MARGIN_END else ""
-        return floor, (f"industry margin {ind*100:.1f}%{held} (today's {m_now*100:.1f}% is a "
-                       f"stage)")
-    if hi is not None and m_now > hi:
+    w = stage_weight(own)
+    anchor = stage_floor(ind)
+    stage = max(m_now, anchor) if anchor is not None else m_now
+    ownp = max(m_now, own + m_adj) if own is not None else m_now
+    target = (1 - w) * stage + w * ownp
+    if hi is not None and target > hi:
         return hi, f"own {m_now*100:.1f}% held to 2x industry {hi*100:.1f}%"
-    return m_now, f"own margin {m_now*100:.1f}%"
+    held = f", held to {STAGE_MARGIN_END*100:.0f}%" if (ind or 0) > STAGE_MARGIN_END else ""
+    if w <= 0.0:
+        if stage > m_now:
+            return target, f"industry margin {ind*100:.1f}%{held} (today's {m_now*100:.1f}% is a stage)"
+        return target, f"own margin {m_now*100:.1f}%"
+    if w >= 1.0:
+        if ownp > m_now:
+            return target, (f"5y median {(own + m_adj)*100:.1f}% (today's {m_now*100:.1f}% is below the "
+                            f"firm's own normal)")
+        return target, f"own margin {m_now*100:.1f}%"
+    if abs(stage - ownp) < 1e-12:
+        return target, f"own margin {m_now*100:.1f}%"
+    return target, (f"blend {target*100:.1f}%: {w:.0%} own 5y median {(own + m_adj)*100:.1f}% / "
+                    f"{1-w:.0%} industry {(anchor or 0)*100:.1f}%{held} (today's {m_now*100:.1f}%)")
 
 
 class _MarginPlan(NamedTuple):
@@ -2414,13 +2440,7 @@ def _margin_plan(f, ctype, m_adj=0.0, oi=None):
     # median below; with no such median there is nothing to revert to
     if m_now <= 0 and (norm is None or norm <= 0):
         return None
-    target, t_label = _dcf_target_margin(f, m_now, norm)
-    if norm is not None and norm + m_adj > target:
-        hi = max(TERMINAL_MARGIN_CAP, 2 * f.industry_margin) if (
-            getattr(f, "industry_margin", None) or 0) > 0 else None
-        target = min(norm + m_adj, hi) if hi else norm + m_adj
-        t_label = (f"5y median {norm*100:.1f}% (today's {m_now*100:.1f}% is below the "
-                   f"firm's own normal)")
+    target, t_label = _dcf_target_margin(f, m_now, norm, m_adj)
     return _MarginPlan(m_now, target, t_label, 5, 0.0, None)
 
 
@@ -2736,16 +2756,19 @@ def _anchor(f, cap, fcff, gr, dil_rate, pv, pi, rf, ctype=CompanyType.STANDARD):
 
 def _fallback_target(f):
     """(margin, label) for an operating firm whose FCFF DCF had no equity value (E123):
-    max(its own normal margin, its industry's), never the generic 25% a pre-profit firm
+    max(its own normal margin, its industry's held to 10%), never the generic 25% a pre-profit firm
     with no history of its own gets (VTRS: own 2.3%, valued at 25%). None without a
     positive own normal margin."""
     cyc = cycle_of(f)
     own = cyc.normal_margin if cyc is not None else _normal_margin(f)
     if own is None or own <= 0:
         return None
-    ind = getattr(f, "industry_margin", None) or 0.0
+    # E129: the industry margin held to STAGE_MARGIN_END like E122's (AXON with EPS <= 0
+    # at a 10% TTM was valued on Software's 33%: $107.92, then $4.84 at 11%)
+    ind = min(getattr(f, "industry_margin", None) or 0.0, STAGE_MARGIN_END)
     if ind > own:
-        return ind, f"industry margin {ind*100:.1f}% (above the firm's own normal {own*100:.1f}%)"
+        return ind, (f"industry margin {ind*100:.1f}%, held to {STAGE_MARGIN_END*100:.0f}% "
+                     f"(above the firm's own normal {own*100:.1f}%)")
     return own, f"own normal margin {own*100:.1f}% (the FCFF DCF had no equity value)"
 
 

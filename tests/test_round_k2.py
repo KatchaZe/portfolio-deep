@@ -153,14 +153,17 @@ def test_E122_thin_margin_fade_is_continuous_and_monotone():
         check(not r_down, f"{t}: rating non-decreasing in margin", str(r_down[:3]))
     f = _facts("COST")
     ind = f.industry_margin
+    own = E._normal_margin(f)
+    w = E.stage_weight(own)
     for m in (0.02, 0.049, 0.05, 0.051, 0.07, 0.099, 0.10, 0.11):
-        tgt = E._dcf_target_margin(f, m, E._normal_margin(f))[0]
-        check(abs(tgt - max(m, min(ind, 0.10))) < 1e-12, f"COST (own 5y median under 5%) target at {m:.1%} "
-              f"= max(m, min(industry, 10%))", f"{tgt:.4f}")
+        tgt = E._dcf_target_margin(f, m, own)[0]
+        want = (1 - w) * max(m, min(ind, 0.10)) + w * max(m, own)
+        check(abs(tgt - want) < 1e-12, f"COST (own 5y median {own:.2%}) target at {m:.1%} "
+              f"= E128 blend of max(m, min(industry, 10%)) and max(m, own)", f"{tgt:.4f}")
     check(E.STAGE_MARGIN_END == 0.10 and E.stage_floor(0.33) == 0.10 and E.stage_floor(0.068) == 0.068,
-          "stage floor = min(industry, 10%)")
-    check(E.stage_floor(0.33, 0.05) is None and E.stage_floor(0.33, 0.049) == 0.10,
-          "a firm with its own 5y median of 5% or more is not at a stage")
+          "stage anchor = min(industry, 10%)")
+    check(E.stage_weight(0.07) == 1.0 and E.stage_weight(0.03) == 0.0,
+          "own 7%+ is fully its own; 3% or less fully at a stage (E128 replaced the 5% switch)")
 
 
 def test_E122_ebit_zero_is_a_measurement():
@@ -184,7 +187,8 @@ def test_E123_no_equity_fallback_reads_the_own_normal_margin():
     check(not v.anchor_value or v.anchor_value <= (y.get("distress_per_share") or 0) + 1e-9,
           "the value shown is the distress floor, not a generic-margin p50", str(v.anchor_value))
     f = _facts("VTRS")
-    check(E._fallback_target(f)[0] == max(own, f.industry_margin or 0.0), "_fallback_target = max(own, industry)")
+    check(E._fallback_target(f)[0] == max(own, min(f.industry_margin or 0.0, E.STAGE_MARGIN_END)),
+          "_fallback_target = max(own, min(industry, 10%)) (E129)")
 
 
 MU_IMPORT_PATH = [[1.0825, 30], [0.1586, 20], [-0.0109, 8], [0.2359, 3]]   # Bigdata.com, FY27 $277B
