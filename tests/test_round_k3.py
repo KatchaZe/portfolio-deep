@@ -126,6 +126,24 @@ def test_E126_roic_capital_carries_the_addback_its_ebit_carries():
               f"{t}: roic_pct = EBIT x (1 - t) / that capital", f"{km['roic_pct']}")
 
 
+def test_E126_lifted_ebit_brings_no_addback_into_capital():
+    f = _facts("GILD")
+    ct = E._company_type(f)
+    e, inside = E.roic_basis(f, ct, E.valuation_oi)
+    check(e > f.operating_income + 1 and abs(inside) < 1.0,
+          "GILD: the DCF's normal EBIT does not move with the add-back, so its capital gets none",
+          f"EBIT {e/1e9:.2f}B vs TTM {f.operating_income/1e9:.2f}B, add-back in capital {inside/1e9:.2f}B")
+    raw = _raw("GILD")
+    oq = dict(raw["operating_income_quarters"])
+    last = sorted(oq)[-1]
+    oq[last] = 0.9 * raw["revenue_quarters"][last]          # newest quarter far up YoY: scored on the normal
+    v = _value("GILD", operating_income_quarters=oq)
+    km = v.key_metrics
+    check(km["roic_scoring_basis"] == "normal" and abs(km["roic_ic_addback"]) < 1.0,
+          "GILD scored on its normal: the card's ROIC capital carries no add-back either",
+          f"{km['roic_scoring_basis']} {km['roic_ic_addback']}")
+
+
 # --- E127 (F3): Economics on the normal margin only while the newest quarter is up YoY ---
 
 def test_E127_quarter_trend_test():
