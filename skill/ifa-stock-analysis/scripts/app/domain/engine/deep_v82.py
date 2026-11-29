@@ -1584,7 +1584,7 @@ def _capital(f, rf, notes, ctype=CompanyType.STANDARD):
     ic_book = ic - f.one_time_addback
     oi_r, in_r = roic_basis(f, ctype, valuation_oi)
     oi_s, in_s = roic_basis(f, ctype, scoring_oi)
-    trend = trend_weight(f)
+    trend = trend_weight(f, ctype)
     ic_r, ic_s = ic_book + in_r, ic_book + in_s
     if oi_r is not None and f.operating_income is not None and oi_r < f.operating_income - 1e-6:
         _add_flag(f, (f"cyclical at a peak: ROIC measured on EBIT ${oi_r/1e9:.2f}B (margin held "
@@ -1906,6 +1906,7 @@ class _PricedIn(NamedTuple):
     tm_label: str
     tm_anchored: bool               # derived from the firm's own margin
     rdcf: dict                      # reverse_dcf() result
+    young: tuple = (None, "", False)  # terminal_margin(): (margin, label, anchored), the young path's (E136)
 
 
 def _priced_in(f, cap, gr, rf, ctype=CompanyType.STANDARD):
@@ -1913,16 +1914,10 @@ def _priced_in(f, cap, gr, rf, ctype=CompanyType.STANDARD):
     for a financial firm, which has no operating margin or FCFF to reverse."""
     if ctype is CompanyType.FINANCIAL:
         return _PricedIn(tmargin=None, tm_label="n/a (financial firm)", tm_anchored=False, rdcf={})
-    tmargin, tm_label, tm_anchored = terminal_margin(
+    young = terminal_margin(
         f.ticker, f.operating_income, f.revenue,
         industry_margin=getattr(f, "industry_margin", None),
         industry=getattr(f, "damodaran_industry", None), own_margin=_normal_margin(f))
-    # "anchored" does not mean the firm's own margin survived the clamp
-    if "CAPPED" in tm_label or "FLOORED" in tm_label:
-        _add_flag(f, tm_label)
-    if str((getattr(f, "provenance", None) or {}).get("operating_income", "")).startswith("sec-derived"):
-        _add_flag(f, "EBIT derived (pretax + interest) - filer tags no operating income")
-
     ann = f.revenue_annuals or []
     rev_1y = ann[1] if len(ann) > 1 else None
     # debt_eff (leases included) and the resolved market cap, so the reverse DCF
@@ -1930,11 +1925,24 @@ def _priced_in(f, cap, gr, rf, ctype=CompanyType.STANDARD):
     m_now = (f.operating_income / f.revenue) if (f.operating_income is not None and f.revenue) else None
     built = (_dcf_inputs(f, cap, gr, ctype, rf)
              if (cap.mcap and m_now is not None and m_now > 0) else None)
+    if str((getattr(f, "provenance", None) or {}).get("operating_income", "")).startswith("sec-derived"):
+        _add_flag(f, "EBIT derived (pretax + interest) - filer tags no operating income")
     if built:
+        # E136 (V3): the ginzu reverse DCF solves the FCFF DCF's own inputs, so the
+        # margin it runs to is the DCF's margin_target. terminal_margin() is not read on
+        # this path: its CAPPED/FLOORED flags described a number no model used (ELV's
+        # "FLOORED 4% -> 5%" while the reverse DCF ran at 4.2%, MU "CAPPED 75% -> 71%" at 27.5%).
+        tmargin = built[0]["margin_target"]
+        tm_label = f"terminal margin {tmargin*100:.1f}% (the FCFF DCF's target margin: {built[1].get('margin_target')})"
+        tm_anchored = True
         ev = _enterprise_value(f, cap)
         rdcf = reverse_dcf_ginzu(built[0], ev, actual_growth=gr.rev_growth_yoy,
                                  roic_term=gr.roic_term)
     else:
+        tmargin, tm_label, tm_anchored = young
+        # "anchored" does not mean the firm's own margin survived the clamp
+        if "CAPPED" in tm_label or "FLOORED" in tm_label:
+            _add_flag(f, tm_label)
         # a pre-profit firm has no margin of its own for the forward model to hold
         rdcf = reverse_dcf(price=f.price, shares=f.shares_diluted, revenue=f.revenue, rev_1y=rev_1y,
                            total_debt=cap.debt_eff or None, cash=f.cash, wacc_val=cap.wacc,
@@ -1955,7 +1963,8 @@ def _priced_in(f, cap, gr, rf, ctype=CompanyType.STANDARD):
                       f"far beyond self-funding; the gap has to come from outside capital"))
     if rdcf.get("out_of_band"):
         _add_flag(f, "reverse DCF: " + (rdcf.get("verdict") or "no implied growth"))
-    return _PricedIn(tmargin=tmargin, tm_label=tm_label, tm_anchored=tm_anchored, rdcf=rdcf)
+    return _PricedIn(tmargin=tmargin, tm_label=tm_label, tm_anchored=tm_anchored, rdcf=rdcf,
+                     young=young)
 
 
 class _Anchor(NamedTuple):
@@ -2495,41 +2504,132 @@ TREND_FULL_D, TREND_FULL_M = 2.0, 1.0
 
 class Trend(NamedTuple):
     w: float                        # weight of the DCF's normal in the scoring EBIT, 0..1
-    d_pts: Optional[float]          # newest minus year-ago adjusted margin, pt
+    d_pts: Optional[float]          # newest adjusted margin minus the trend base, pt
     m_last: Optional[float]         # newest quarter's adjusted margin (decimal)
     m_prior: Optional[float]        # the year-ago quarter's (decimal)
     last: Optional[str]
     prior: Optional[str]
     reason: str                     # "ok" | "no_quarters" | "no_year_ago"
+    m_base: Optional[float] = None  # E135: max(year-ago, median of the 4 quarters before the newest)
+    w_trend: float = 0.0            # clamp(d / 2pt, 0, 1)
+    w_level: float = 0.0            # E135: clamp((newest - TTM) / (normal - TTM), 0, 1)
+    level: Optional[float] = None   # the unclamped level, None when normal <= TTM
+    m_ttm: Optional[float] = None   # the TTM margin the level reads (decimal)
+    m_norm: Optional[float] = None  # the DCF's normal margin the level reads (decimal)
+    seasonal: bool = False          # E135: compared same quarter with same quarter only (is_seasonal)
 
 
-def trend_weight(f):
-    """The E130 trend weight: compare the newest reported quarter with the same quarter a
-    year earlier (330-400 days before), both after the TTM's one-time add-back rule
-    (one_time.quarter_addbacks; a fiscal Q4 is FY - 9M), and return
-        w = clamp(d / 2pt, 0, 1) x clamp(m_last / 1pt, 0, 1)
-    with d the margin change in points. w is 0 with no quarters or no year-ago quarter."""
+# E135: seasonality. A quarter's offset is its adjusted margin less the median of the
+# four quarters around it (one before, two after). A slot (the quarter's end month) is
+# seasonal when SEASON_MIN_OBS or more of its offsets in the last SEASON_QUARTERS
+# quarters share one sign, the smallest is SEASON_MIN_PT or more and the largest at most
+# SEASON_RATIO x the smallest (a repeated pattern, not one charge); a filer with
+# SEASON_MIN_SLOTS such slots is seasonal. Measured on the 184 cached filers: ELV and LYV
+# (Q1 high / Q4 low; LYV's concert Q3); not HOG (its Q4s run -16% to -77%: charges),
+# GILD, UNH, MOH, CI, BIIB, F. The level test read LYV's Q3 (8.8%) against a 3.2% TTM as
+# level 5.1, so a seasonal filer compares same quarter with same quarter only.
+SEASON_QUARTERS, SEASON_MIN_OBS, SEASON_MIN_PT, SEASON_RATIO, SEASON_MIN_SLOTS = 17, 3, 0.005, 3.0, 2
+
+
+def _slot(d):
+    from datetime import timedelta
+    return (_qdate(d) - timedelta(days=7)).month
+
+
+def is_seasonal(adj, ds):
+    """True when the filer's adjusted quarter margins repeat a seasonal pattern (E135).
+    `adj` {quarter: adjusted margin}, `ds` its quarters oldest first. The newest quarter
+    takes no part (no window around it reaches past ds[-2])."""
+    import statistics
+    hist = ds[-SEASON_QUARTERS:-1]
+    offs = {}
+    for i in range(1, len(hist) - 2):
+        win = hist[i - 1:i + 3]
+        if (_qdate(win[-1]) - _qdate(win[0])).days > 300:
+            continue
+        offs.setdefault(_slot(hist[i]), []).append(adj[hist[i]] - statistics.median(adj[d] for d in win))
+    strong = 0
+    for v in offs.values():
+        m = [abs(x) for x in v]
+        if (len(v) >= SEASON_MIN_OBS and (all(x > 0 for x in v) or all(x < 0 for x in v))
+                and min(m) >= SEASON_MIN_PT and max(m) <= SEASON_RATIO * min(m)):
+            strong += 1
+    return strong >= SEASON_MIN_SLOTS
+
+
+def _qdate(d):
     from datetime import date
+    return date.fromisoformat(str(d)[:10])
+
+
+def trend_weight(f, ctype=None):
+    """The E130/E135 trend weight. The newest reported quarter, after the TTM's one-time
+    add-back rule (one_time.quarter_addbacks: its share of the TTM add-back, E134), is
+    tested two ways:
+      trend  d = newest - base, base = max(the same quarter a year earlier (330-400 days
+             before), the median of the 4 quarters before the newest) (E135: a year-ago
+             quarter depressed by a one-off outside the four tag groups cannot buy full
+             lift: HOG -72.8%, BIIB 1.0%); w_trend = clamp(d / 2pt, 0, 1)
+      level  (newest - TTM) / (normal - TTM) when the DCF's normal is above the TTM
+             (E135: GILD's clean 42.2% quarter sits above its 36.3% normal while the TTM
+             carries $7.25B of charges); w_level = clamp(level, 0, 1)
+    w = max(w_trend, w_level) x clamp(newest / 1pt, 0, 1) (a quarter at a loss is never
+    up). w is 0 with no quarters or no year-ago quarter (the flag says so, E133)."""
     oq, rq = f.operating_income_quarters or {}, f.revenue_quarters or {}
     ds = sorted(d for d in oq if oq.get(d) is not None and rq.get(d))
     if not ds:
         return Trend(0.0, None, None, None, None, None, "no_quarters")
-    try:
-        last = date.fromisoformat(str(ds[-1])[:10])
-        prior = [(abs((last - date.fromisoformat(str(d)[:10])).days - 364), d) for d in ds[:-1]
-                 if 330 <= (last - date.fromisoformat(str(d)[:10])).days <= 400]
-    except ValueError:
-        prior = []
     from domain.one_time import quarter_addbacks
     add = quarter_addbacks(f)
-    m_last = (oq[ds[-1]] + add.get(ds[-1], 0.0)) / rq[ds[-1]]
+    adj = {d: (oq[d] + add.get(d, 0.0)) / rq[d] for d in ds}
+    m_last = adj[ds[-1]]
+    ramp_m = min(1.0, max(0.0, m_last * 100 / TREND_FULL_M))
+    try:
+        seasonal = is_seasonal(adj, ds)
+    except ValueError:
+        seasonal = False
+    # the level: the newest quarter against the TTM and the normal the DCF values
+    lvl = m_ttm = m_norm = None
+    w_level = 0.0
+    rev = getattr(f, "revenue", None)
+    if rev and rev > 0 and getattr(f, "operating_income", None) is not None:
+        ct = ctype if ctype is not None else _classified(f)[0]
+        ttm_oi = returns_oi(f, f.operating_income, rev)
+        norm_oi = valuation_oi(f, ct)
+        if ttm_oi is not None and norm_oi is not None:
+            m_ttm, m_norm = ttm_oi / rev, norm_oi / rev
+            if m_norm > m_ttm + 1e-12:
+                lvl = (m_last - m_ttm) / (m_norm - m_ttm)
+    try:
+        last = _qdate(ds[-1])
+        prior = [(abs((last - _qdate(d)).days - 364), d) for d in ds[:-1]
+                 if 330 <= (last - _qdate(d)).days <= 400]
+        before = [d for d in ds[:-1] if 0 < (last - _qdate(d)).days <= 400]
+    except ValueError:
+        prior, before = [], []
     if not prior:
-        return Trend(0.0, None, m_last, None, ds[-1], None, "no_year_ago")
+        return Trend(0.0, None, m_last, None, ds[-1], None, "no_year_ago",
+                     m_ttm=m_ttm, m_norm=m_norm, seasonal=seasonal)
     p = min(prior)[1]
-    m_prior = (oq[p] + add.get(p, 0.0)) / rq[p]
-    d = (m_last - m_prior) * 100
-    w = min(1.0, max(0.0, d / TREND_FULL_D)) * min(1.0, max(0.0, m_last * 100 / TREND_FULL_M))
-    return Trend(w, d, m_last, m_prior, ds[-1], p, "ok")
+    m_prior = adj[p]
+    import statistics
+    if seasonal:
+        # the same quarter in the years before: a depressed year-ago quarter cannot buy
+        # full lift, and no other season enters the comparison
+        same = [adj[q] for q in ds[:-1] if any(lo <= (last - _qdate(q)).days <= hi
+                                               for lo, hi in ((330, 400), (695, 765), (1060, 1130)))]
+        m_base = max(m_prior, statistics.median(same)) if len(same) >= 2 else m_prior
+        if lvl is not None:
+            lvl = (m_last - m_base) / (m_norm - m_ttm)
+    else:
+        m_base = (max(m_prior, statistics.median(adj[q] for q in before[-4:])) if len(before) >= 4
+                  else m_prior)
+    w_level = min(1.0, max(0.0, lvl)) if lvl is not None else 0.0
+    d = (m_last - m_base) * 100
+    w_trend = min(1.0, max(0.0, d / TREND_FULL_D))
+    w = max(w_trend, w_level) * ramp_m
+    return Trend(w, d, m_last, m_prior, ds[-1], p, "ok", m_base=m_base, w_trend=w_trend,
+                 w_level=w_level, level=lvl, m_ttm=m_ttm, m_norm=m_norm, seasonal=seasonal)
 
 
 def scoring_oi(f, ctype, oi=None):
@@ -2547,7 +2647,7 @@ def scoring_oi(f, ctype, oi=None):
         return ttm
     if norm <= ttm:
         return norm
-    return ttm + trend_weight(f).w * (norm - ttm)
+    return ttm + trend_weight(f, ctype).w * (norm - ttm)
 
 
 def _scoring_basis(oi_s, oi_m, oi_r):
@@ -2572,12 +2672,16 @@ def trend_flag(f, t, oi_s, oi_r):
         return (f"ไม่มีไตรมาสเดียวกันของปีก่อนให้เทียบ ให้คะแนนจาก TTM: Economics และ ROIC บนการ์ดใช้ EBIT TTM "
                 f"${f.operating_income/1e9:.2f}B (w = 0); " + tail)
     why = ("ไตรมาสล่าสุดขาดทุน จึงไม่นับว่าฟื้น" if t.m_last <= 0 else
-           "ไม่สูงกว่าปีก่อน" if t.d_pts <= 0 else
-           f"w = clamp(d/{TREND_FULL_D:.0f}) x clamp(margin/{TREND_FULL_M:.0f}%)")
+           f"w = max(w_trend {t.w_trend:.2f}, w_level {t.w_level:.2f}) x clamp(margin/{TREND_FULL_M:.0f}%)")
+    base = ("ฐาน = ไตรมาสเดียวกันของปีก่อน ๆ (ธุรกิจตามฤดูกาล)" if t.seasonal else
+            "ฐาน = max(ไตรมาสเดียวกันปีก่อน, มัธยฐาน 4 ไตรมาสก่อนหน้า)")
+    lvl = ("" if t.level is None else
+           f"; level = {t.level:.2f} (margin ล่าสุดเทียบ TTM {t.m_ttm*100:.1f}% → margin ปกติ {t.m_norm*100:.1f}%"
+           + (", ธุรกิจตามฤดูกาลวัดจากฐานไตรมาสเดียวกัน" if t.seasonal else "") + ")")
     return (f"Economics และ ROIC บนการ์ดใช้ EBIT ${oi_s/1e9:.2f}B ({oi_s/rev*100:.1f}%) = TTM + w x "
             f"(margin ปกติ − TTM), w = {t.w:.2f}: margin ไตรมาสล่าสุด {t.last} หลังปรับรายการครั้งเดียว "
-            f"{t.m_last*100:.2f}% เทียบไตรมาสเดียวกันปีก่อน {t.prior} {t.m_prior*100:.2f}% "
-            f"(d = {t.d_pts:+.2f} จุด; {why}); " + tail)
+            f"{t.m_last*100:.2f}% เทียบไตรมาสเดียวกันปีก่อน {t.prior} {t.m_prior*100:.2f}%, "
+            f"{base} {t.m_base*100:.2f}% (d = {t.d_pts:+.2f} จุด{lvl}; {why}); " + tail)
 
 
 def roic_basis(f, ctype, ebit_of):
@@ -2865,9 +2969,12 @@ def _young_company_anchor(f, cap, fcff, gr, dil_rate, pi, own_target=None):
     equity is valued on its own normal margin, and when even that leaves no equity
     above net debt, at the distress floor (NOT RATED by not_rated_reasons)."""
     ydcf = None
-    tmargin, tm_label, tm_anch = pi.tmargin, pi.tm_label, pi.tm_anchored
+    # E136: the young model reads terminal_margin() (pi.young), whatever the reverse DCF ran on
+    tmargin, tm_label, tm_anch = pi.young
     if own_target is not None:
         (tmargin, tm_label), tm_anch = own_target, True
+    elif "CAPPED" in tm_label or "FLOORED" in tm_label:
+        _add_flag(f, tm_label)
     # E114: a cyclical reaches this model only when its own-cycle DCF has no equity
     # value and its EPS is not positive (APPS). The young model keeps its failure risk
     # and distress floor, but its margins are held to the peak line like the cyclical

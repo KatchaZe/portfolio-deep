@@ -33,10 +33,16 @@ STANDARD → FCFF DCF (`scripts/value.py`) — PRIMARY anchor
             terminal ROIC: on the DCF's start margin, or its target when the DCF reverts upward
             Kd coverage: on the same EBIT as the terminal ROIC (the DCF's normal)
             scored ROIC (Economics, card): TTM + w × (that normal − TTM),
-                    w = clamp(d / 2pt, 0, 1) × clamp(newest quarter margin / 1pt, 0, 1),
-                    d = newest quarter − same quarter a year earlier, both after the one-off add-back
-                    (Q4 = FY − 9M); no quarters → w 0
-            reverse DCF terminal margin: the same target blend, clamped to 5%..max(40%, 2× industry)
+                    w = max(w_trend, w_level) × clamp(newest quarter margin / 1pt, 0, 1),
+                    w_trend = clamp((newest − base) / 2pt, 0, 1),
+                    base = max(same quarter a year earlier, median of the 4 quarters before),
+                    w_level = clamp((newest − TTM) / (normal − TTM), 0, 1);
+                    seasonal filers: base = max(year-ago, median of the same quarter 3y),
+                    level = (newest − base) / (normal − TTM); quarters after the one-off
+                    add-back (each its share of its trailing year's; Q4 = FY − 9M); no quarters → w 0
+            reverse DCF terminal margin: a profitable firm's = the FCFF DCF's target margin (the
+                    reverse DCF solves the same inputs); pre-profit / young model: the target
+                    blend clamped to 5%..max(40%, 2× industry)
             one-off spike: add back max(0, charge − 3 × its 4y median share × revenue), ≤ 25%;
                     ROIC capital carries the add-back only as far as its EBIT does
             reinvestment = Δrevenue / sales-to-capital (own, held to 0.5–2x industry)

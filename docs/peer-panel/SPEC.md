@@ -607,9 +607,38 @@ R96 Coverage basis (E131, replaces R93). COVERAGE_ON = "valuation": the syntheti
 WACCs read valuation_oi, the EBIT the DCF values. FV does not depend on the trend weight (checked at w 0/0.5/1 on the
 38 replay rows). Open: COST at -2% in every quarter shows coverage 131x.
 
-R97 Reverse-DCF terminal margin (E132, amends R94). terminal_margin = clamp(stage_blend(today, own 5y median,
-industry), 5%, max(40%, 2x industry)) for a positive margin; stage_blend is the function _dcf_target_margin uses.
-Pre-profit: unchanged (industry margin, else 25%).
+R97 Reverse-DCF terminal margin (E132, amends R94; wording corrected by R101). terminal_margin = clamp(stage_blend(today,
+own 5y median, industry), 5%, max(40%, 2x industry)) for a positive margin; stage_blend is the function _dcf_target_margin
+uses. Pre-profit: unchanged (industry margin, else 25%). terminal_margin() feeds the pre-profit (non-ginzu) reverse DCF
+and the young model only; a profitable firm's reverse DCF solves the FCFF DCF's own inputs (R101).
 
 R98 Terminal ROIC (user decision 2026-11-29, kept): the DCF's terminal ROIC reads the DCF's normal margin, not the
 scoring EBIT.
+
+
+R99 Quarter add-back (E134, amends R95). one_time.window_addbacks(f, end): the TTM rule on the summed quarters of the
+trailing year ending at `end` (quarters ending within 300 days up to `end`; cap 25% of their revenue), allocated to the
+quarters in proportion to each quarter's eligible charge (a recurring series: its excess over 3x the median share of that
+quarter's revenue; impairment and a non-recurring series: the charge); the gain the same way. quarter_addbacks: the TTM
+window's quarters take their share of the TTM add-back; an older quarter its share of the trailing year it ends.
+
+R100 Trend weight (E135, amends R95). w = max(w_trend, w_level) x clamp(m_last / 1pt, 0, 1). w_trend = clamp((m_last -
+base) / 2pt, 0, 1); base = max(year-ago quarter, median of the 4 quarters before the newest) (the year-ago alone with
+fewer than 4). w_level = clamp((m_last - TTM) / (normal - TTM), 0, 1) when normal > TTM, else 0; TTM = returns_oi /
+revenue, normal = valuation_oi / revenue. Seasonal filers (is_seasonal: >= 2 end-month slots each with >= 3 offsets in the
+last 17 quarters, offset = quarter - median of the quarters i-1..i+2, all one sign, |offset| >= 0.5 pt, max <= 3x min):
+base = max(year-ago, median of the same quarter 1-3 years back, with >= 2), level = (m_last - base) / (normal - TTM). No
+quarters or no year-ago quarter: w = 0. Trend fields: m_base, w_trend, w_level, level, m_ttm, m_norm, seasonal.
+
+R101 Reverse-DCF margin shown (E136). On the ginzu path (positive TTM margin and a market cap) key_metrics
+terminal_margin_pct = the FCFF DCF's margin_target, with no CAPPED/FLOORED flag. Elsewhere (pre-profit) terminal_margin()
+as R97, with its flags. The young model reads terminal_margin() (_PricedIn.young) on every path.
+
+R102 Quarter charges from YTD figures (E137, amends R95). sec_edgar._ytd_quarters with the revenue quarter calendar: a
+6M/9M/FY figure's residual over the quarters already known inside it goes to its single quarter without a value, else
+is spread over those quarters by revenue; nothing when the residual is <= 0.
+
+Open after round K5: COST at -2% in every quarter shows coverage 131x (R96); KTOS FV falls as WACC falls; F19, F22, F23,
+F25/F17; Economics below zero ROIC is not monotone: sector_relative skips ROIC <= 0 (test_pillars_b B7 "a negative ROIC is
+not a ratio") but gives -0.5 to 0 < ROIC <= 0.7x the industry, so ABBV at -2% every quarter scores Ec 0.5 and at -1..+5%
+Ec 0.0. Treating ROIC <= 0 as lagging fixes it but reverses B7 and moves HIMS Ec 0.5 -> 0.0; left for a decision.

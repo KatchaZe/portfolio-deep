@@ -149,34 +149,90 @@ def annual_addbacks(f):
     return out
 
 
-def quarter_addbacks(f):
-    """{quarter end: net add-back} under the TTM rules (E130), per quarter: that quarter's
-    impairment always, restructuring and acquired IPR&D in full when the series does not
-    recur and only the excess over 3x the 4-year median share of the quarter's revenue
-    when it does (E120, E126), the sum capped at MAX_ADDBACK_SHARE of the quarter's
-    revenue; less the quarter's one-time gain when the TTM's gain was taken out (E79),
-    capped the same way. A fiscal Q4 is FY - 9M, so a year-end impairment lands in it.
-    The trend test compared filed quarters: ABBV read "up" because its Q3 2025 carried
-    $2.68B of acquired IPR&D, AMCX's derived Q4 2025 its year-end impairment."""
+# E134: a quarter's add-back is its share of the add-back of a trailing year: the
+# quarters ending within WINDOW_DAYS up to and including the window's end
+WINDOW_DAYS = 300
+
+
+def _window(dates, end):
+    from datetime import date
+    e = date.fromisoformat(str(end)[:10])
+    return [d for d in dates if 0 <= (e - date.fromisoformat(str(d)[:10])).days <= WINDOW_DAYS]
+
+
+def window_addbacks(f, end):
+    """{quarter: net add-back} for the quarters of the trailing year ending at `end`
+    (E134). The year's add-back follows the TTM rule on the sums of its quarters: an
+    impairment always; restructuring and acquired IPR&D in full when the series does not
+    recur, only the excess over 3x the 4-year median share of the year's revenue when it
+    does (E120, E126); the sum capped at MAX_ADDBACK_SHARE of the year's revenue; less a
+    one-time gain when the TTM's gain was taken out (E79), capped the same way. That
+    add-back is then allocated to the quarters in proportion to each quarter's eligible
+    charge (a recurring series: its own excess over 3x the median share of that quarter's
+    revenue), so the quarters sum to the year's add-back and a quarter never gets more
+    than it was charged. K4 capped each quarter at 25% of its own revenue: GILD's Q2 2026
+    kept $9.6B of its $12.04B IPR&D and read -108% while the TTM added $7.75B back."""
     rq = getattr(f, "revenue_quarters", None) or {}
+    qs = [d for d in _window([d for d in rq if rq.get(d)], end)]
+    if not qs:
+        return {}
+    R = sum(rq[d] for d in qs)
+    if R <= 0:
+        return {}
     ann = f.revenue_annuals_dated
-    parts = [dict(getattr(f, "impairment_quarters", None) or {})]
+    series = [(dict(getattr(f, "impairment_quarters", None) or {}), None)]
     for q, dated in ((getattr(f, "restructuring_quarters", None), f.restructuring_annuals_dated),
                      (getattr(f, "acquired_iprd_quarters", None), f.acquired_iprd_annuals_dated)):
-        if not q:
-            continue
-        if not _recurs(dated, ann):
-            parts.append(dict(q))
+        if q:
+            series.append((dict(q), _median_share(dated, ann) if _recurs(dated, ann) else None))
+    alloc = {d: 0.0 for d in qs}
+    parts = []
+    for q, med in series:
+        v = {d: max(0.0, q.get(d) or 0.0) for d in qs}
+        if med is None:
+            total, wts = sum(v.values()), v
         else:
-            med = _median_share(dated, ann)
-            parts.append({d: spike_excess(v, rq.get(d), med) for d, v in q.items()})
+            total = spike_excess(sum(v.values()), R, med)
+            wts = {d: spike_excess(v[d], rq[d], med) for d in qs}
+            if total > 0 and sum(wts.values()) <= 0:
+                wts = v
+        parts.append((total, wts))
+    total = sum(t for t, _ in parts)
+    if total > 0:
+        scale = min(total, MAX_ADDBACK_SHARE * R) / total
+        for t, wts in parts:
+            sw = sum(wts.values())
+            if t > 0 and sw > 0:
+                for d in qs:
+                    alloc[d] += t * wts[d] / sw * scale
     gains = getattr(f, "gain_quarters", None) or {}
-    if not getattr(f, "gain_ttm", None) or _recurs(getattr(f, "gain_annuals_dated", None), ann):
-        gains = {}
-    out = {}
-    for d, r in rq.items():
-        total = sum(max(0.0, p.get(d) or 0.0) for p in parts)
-        gain = max(0.0, gains.get(d) or 0.0)
-        if (total > 0 or gain > 0) and r and r > 0:
-            out[d] = min(total, MAX_ADDBACK_SHARE * r) - min(gain, MAX_ADDBACK_SHARE * r)
+    if gains and getattr(f, "gain_ttm", None) and not _recurs(getattr(f, "gain_annuals_dated", None), ann):
+        g = {d: max(0.0, gains.get(d) or 0.0) for d in qs}
+        G = sum(g.values())
+        if G > 0:
+            taken = min(G, MAX_ADDBACK_SHARE * R)
+            for d in qs:
+                alloc[d] -= taken * g[d] / G
+    return {d: v for d, v in alloc.items() if v}
+
+
+def quarter_addbacks(f):
+    """{quarter end: net add-back} (E130, E134). A quarter inside the TTM window (the
+    trailing year ending at the newest quarter) takes its share of that window's
+    add-back; an older quarter its share of the add-back of the trailing year it ends,
+    so the year-ago quarter is adjusted as the newest quarter of its own TTM. A fiscal
+    Q4 is FY - 9M, so a year-end impairment lands in it. The trend test compared filed
+    quarters before E130: ABBV read "up" because its Q3 2025 carried $2.68B of acquired
+    IPR&D, AMCX's derived Q4 2025 its year-end impairment."""
+    rq = getattr(f, "revenue_quarters", None) or {}
+    ds = sorted(d for d in rq if rq.get(d))
+    if not ds:
+        return {}
+    out = dict(window_addbacks(f, ds[-1]))
+    inside = set(_window(ds, ds[-1]))
+    for d in ds:
+        if d not in inside:
+            v = window_addbacks(f, d).get(d)
+            if v:
+                out[d] = v
     return out

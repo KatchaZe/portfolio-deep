@@ -1,3 +1,17 @@
+# v9.0 build 2026-11-30a (engine copy rebuilt: round K5, K4 verifier V1-V6)
+- One-off add-back per quarter = its share of the trailing year's add-back (the TTM rule on the
+  year, allocated by each quarter's charge): GILD's TTM quarters now sum to the TTM's $7.75B and
+  its Q2 2026 reads -38% (was -108%). A YTD or FY charge with no earlier YTD is attributed to its
+  quarter(s) (ABBV's $847M 2025 impairment, spread by revenue).
+- Trend weight w = max(w_trend, w_level) x clamp(newest margin / 1pt, 0, 1). The trend's base is
+  max(year-ago, median of the 4 quarters before), so a one-off-depressed year-ago quarter buys no
+  lift (HOG, BIIB). The level (newest - TTM) / (normal - TTM) lifts a firm whose clean quarter is
+  already at its normal (GILD w 1: SELL -> HOLD, FV $107.54 unchanged). Seasonal filers (ELV, LYV)
+  compare same quarter with same quarter only. UNH w 1 -> 0.04 (its Q3 2026 is at its TTM).
+- Reverse DCF: a profitable firm's terminal margin shown is the FCFF DCF's target margin it runs on
+  (ELV 4.2%, MU 27.5%, ORCL 36.8%), with no CAPPED/FLOORED flag; terminal_margin() feeds only the
+  pre-profit reverse DCF and the young model.
+
 # v9.0 build 2026-11-29e (engine copy rebuilt: round K4, K3 verifier N1-N4)
 - Trend test: the newest quarter vs the same quarter a year earlier, both after the TTM's one-off
   add-back rule (a fiscal Q4 = FY - 9M; YTD-only quarters derived), as a weight:
