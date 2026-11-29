@@ -514,13 +514,13 @@
   },
   "UNH": {
    "D": 3.0,
-   "E_econ": 3.5,
+   "E_econ": 2.5,
    "E_exec": 2.25,
    "P": 5.0,
    "actual_1y_pct": 11.8,
    "anchor_method": "FCFF DCF",
    "anchor_value": 766.25,
-   "composite": 3.6,
+   "composite": 3.3,
    "eq_verdict": "CLEAN",
    "growth_pct": 1.7,
    "implied_cagr_pct": -8.7,
@@ -528,8 +528,8 @@
    "range_low": 338.96,
    "recommendation": "HOLD / Accumulate",
    "rev_verdict": "Plausible",
-   "roic_pct": 19.88,
-   "spread_pct": 12.52,
+   "roic_pct": 14.85,
+   "spread_pct": 7.49,
    "terminal_roic_pct": 13.6,
    "wacc_pct": 7.36
   }
