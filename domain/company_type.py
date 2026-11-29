@@ -232,15 +232,25 @@ def classify(industry, operating_income, revenue, margin_history=None, revenue_d
         # newest fiscal year to be an operating loss too, or no positive own normal
         # margin to revert to (HIMS: newest FY 4%, 5-year median -3%); otherwise the
         # FCFF DCF starts at today's margin and reverts to the firm's own 5-year median.
+        # E121: and only a business of size whose loss is a dip, not a collapse: GCTK
+        # (TTM revenue $70k, FY margins +1686% / -15035% on ~$0 revenue) and SMLR (TTM
+        # -95%, revenue 68M -> 37M) were reverted to "normal" margins they never earned.
         latest = (margin_history or [None])[0]
         own = own_normal_margin(margin_history)
-        if latest is None or latest <= 0 or own is None or own <= 0:
+        if (latest is None or latest <= 0 or own is None or own <= 0
+                or revenue < STANDARD_MIN_REVENUE or m_now < STANDARD_MIN_TTM_MARGIN):
             return CompanyType.YOUNG, "no operating profit yet: young-company DCF", None
         return CompanyType.STANDARD, (f"operating company with a TTM operating loss: the "
                                       f"newest fiscal year earned {latest*100:.1f}%, so "
                                       f"FCFF DCF reverting to its own normal margin"), None
     return CompanyType.STANDARD, "operating company: FCFF DCF", None
 
+
+# E121: a TTM operating loss is valued as a dip of an operating company (E112) only
+# with revenue of at least STANDARD_MIN_REVENUE and a TTM margin no worse than
+# STANDARD_MIN_TTM_MARGIN; below either, the "normal" margin is not this business's
+STANDARD_MIN_REVENUE = 50e6
+STANDARD_MIN_TTM_MARGIN = -0.30
 
 # A standard firm's own normal margin: the median of its last OWN_NORMAL_YEARS fiscal
 # years, with at least OWN_NORMAL_MIN_YEARS (the DCF's target floor and E112's router)

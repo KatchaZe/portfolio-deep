@@ -103,5 +103,24 @@ def test_E120_recurring_normal_charge_is_untouched():
     check(one_time.spike_excess(5.0, 100.0, None) == 0.0, "no median: nothing to call a spike")
 
 
+def test_E121_router_guards_on_revenue_and_loss_depth():
+    from domain import company_type as CT
+    hist = [0.365, 0.21, 0.30, 0.37, 0.36]
+    ok = lambda oi, rev, h=hist: CT.classify("Drugs (Biotechnology)", oi, rev, h)[0]
+    check(ok(-0.08e9, 31e9) is CT.CompanyType.STANDARD, "GILD shape: a dip of a $31B business stays standard")
+    check(ok(-15.4e6, 70e3, [16.86, -150.35, 17.94, 0.1, 0.2]) is CT.CompanyType.YOUNG,
+          "GCTK shape: $70k revenue -> young whatever its history says")
+    check(ok(-0.95 * 37e6, 37e6, [0.05, 0.30, 0.37, 0.4, 0.3]) is CT.CompanyType.YOUNG,
+          "SMLR shape: TTM -95% -> young")
+    check(CT.STANDARD_MIN_REVENUE == 50e6 and CT.STANDARD_MIN_TTM_MARGIN == -0.30, "named guards")
+    edge = CT.STANDARD_MIN_REVENUE
+    check(ok(-0.01 * edge, edge) is CT.CompanyType.STANDARD and ok(-0.01 * edge, edge * 0.999) is CT.CompanyType.YOUNG,
+          "revenue guard at $50M inclusive")
+    check(ok(-0.30 * 1e9, 1e9) is CT.CompanyType.STANDARD and ok(-0.301 * 1e9, 1e9) is CT.CompanyType.YOUNG,
+          "margin guard at -30% inclusive")
+    check(ok(-0.01e9, 1e9, [-0.02] + hist[1:]) is CT.CompanyType.YOUNG, "round K kept: newest FY a loss -> young")
+    check(ok(0.01e9, 30e6) is CT.CompanyType.STANDARD, "a profitable firm is not routed by the TTM-loss guards")
+
+
 if __name__ == "__main__":
     run_suite(globals(), "ALL test_round_k2 PASSED")
