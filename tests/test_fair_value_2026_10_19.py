@@ -164,7 +164,10 @@ def test_one_time_charges_added_back():
 
 def test_terminal_roic_floor_is_stable_wacc():
     print("5 terminal ROIC is floored at the stable WACC")
-    hi_beta = _operating(beta=2.0, operating_income=2.5e9)
+    # a 5% margin in every year: with the 20% history of _operating the DCF (and since
+    # E119 its terminal ROIC) reverts to 20%, which is not a low-return firm
+    hi_beta = _operating(beta=2.0, operating_income=2.5e9,
+                         operating_income_annuals=[2.5e9, 2.25e9, 2.05e9, 1.85e9])
     v = E.DeepV82Engine().evaluate(hi_beta, rf=RF)
     i = v.dcf["inputs"]
     check(abs(i["roic_stable"] - i["wacc_stable"]) < 0.002 and i["wacc"] > i["wacc_stable"] + 0.01,

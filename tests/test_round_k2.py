@@ -72,5 +72,36 @@ def test_E119_abbv_ttm_dip_keeps_the_rating():
               f"ABBV TTM {m:+.0%}: WACC unchanged", f"{live.key_metrics['wacc_pct']} -> {v.key_metrics['wacc_pct']}")
 
 
+def test_E120_recurring_charge_spike_adds_back_only_the_excess():
+    f = _facts("GILD")
+    ttm, rev = f.acquired_iprd_ttm, f.revenue
+    med = one_time._median_share(f.acquired_iprd_annuals_dated, f.revenue_annuals_dated)
+    check(0.03 < med < 0.05, "GILD acquired IPR&D median ~3.9% of revenue (FY22-25)", f"{med:.4f}")
+    ex = one_time.spike_excess(ttm, rev, med)
+    check(abs(ex - (ttm - med * rev)) < 1, "excess = TTM - median x revenue", f"{ex/1e9:.2f}B")
+    check(any("above its median" in x for x in f.flags), "the excess is added back and says so", str(f.flags[:3]))
+    raw = json.load(open(os.path.join(FIX, "GILD.json")))["operating_income"]
+    want = min(raw + f.impairment_ttm + (f.restructuring_ttm or 0) + ex, raw + one_time.MAX_ADDBACK_SHARE * rev)
+    check(abs(f.operating_income - want) < 1, "EBIT = reported + impairment + restructuring + IPR&D excess, under the cap",
+          f"{f.operating_income/1e9:.3f} vs {want/1e9:.3f}")
+    check(f.operating_income / rev > 0.10, "GILD start margin no longer a -0.2% IPR&D quarter",
+          f"{f.operating_income / rev:.3f}")
+    dated = dict(one_time.annual_addbacks(f))
+    check(dated.get("2024-12-31", 0) > 3e9, "FY2024 CymaBay spike: its excess comes out of the margin history too",
+          str(dated.get("2024-12-31")))
+    check(dated.get("2023-12-31", 0) < 1e9, "FY2023 at the run-rate: no IPR&D add-back", str(dated.get("2023-12-31")))
+
+
+def test_E120_recurring_normal_charge_is_untouched():
+    f = _facts("ABBV")
+    check(f.operating_income_gaap is None or abs(f.operating_income - f.operating_income_gaap) < 1
+          or not any("IPR&D" in x and "added back" in x for x in f.flags),
+          "ABBV IPR&D at 1.3x its median stays an operating cost", str([x for x in f.flags if "IPR" in x]))
+    check(any("kept in EBIT: it recurs" in x for x in f.flags), "ABBV keeps the recurring flag", str(f.flags[:3]))
+    check(one_time.spike_excess(2.9, 100.0, 0.01) == 0.0 and one_time.spike_excess(3.1, 100.0, 0.01) > 2.0,
+          "spike threshold is SPIKE_MULTIPLE x the run-rate", str(one_time.SPIKE_MULTIPLE))
+    check(one_time.spike_excess(5.0, 100.0, None) == 0.0, "no median: nothing to call a spike")
+
+
 if __name__ == "__main__":
     run_suite(globals(), "ALL test_round_k2 PASSED")

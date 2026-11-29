@@ -298,8 +298,12 @@ class IndustryAndOneTime(unittest.TestCase):
         x["acquired_iprd_annuals_dated"] = [["2025-12-31", 3e9], ["2024-12-31", 3e9],
                                             ["2023-12-31", 3e9], ["2022-12-31", 3e9]]
         x["revenue_annuals_dated"] = [[d, 29e9] for d, _ in x["acquired_iprd_annuals_dated"]]
+        x["acquired_iprd_ttm"] = 3e9
         y, add = peers.normalized(x)
-        self.assertEqual((add, y["operating_income"]), (0.0, -2.4e9))   # recurs: an operating cost
+        self.assertEqual((add, y["operating_income"]), (0.0, -2.4e9))   # recurs at its run-rate: an operating cost
+        x["acquired_iprd_ttm"] = 10e9                                    # E120: 3.2x its median share
+        y, add = peers.normalized(x)
+        self.assertAlmostEqual(add, 10e9 - 3e9 / 29e9 * 30e9)           # only the excess over the median
 
     def test_mixed_industry_fit_is_marked_weak(self):
         pts = [dict(pt(f"C{i}", 1 + 10 * m, m, .1), sic=["2844", "cosmetics"])
