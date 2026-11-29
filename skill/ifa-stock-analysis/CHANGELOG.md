@@ -1,3 +1,15 @@
+# v9.0 build 2026-11-29c (engine copy rebuilt: round K2, one margin view)
+- Kd coverage, terminal ROIC and scored ROIC read the DCF's own margin, not a trough TTM:
+  AXON coverage 0.60x -> Kd 4.9%; GILD WACC 9.9% -> 8.1%; ABBV at a +2% TTM stays HOLD.
+- A recurring one-off that spikes over 3x its 4-year median adds back only the excess
+  (GILD acquired IPR&D 2026).
+- A TTM loss is a standard-DCF dip only with revenue >= $50M and TTM margin >= -30%.
+- Thin-margin target: own 5y median under 5% -> at least min(industry, 10%); monotone in
+  today's margin (the 5% cliff is gone; AXON's target 33% -> 10%).
+- No-equity fallback on the own normal margin, else the distress floor (NOT RATED).
+- Peak cyclicals: consensus revenue for year 1 only (margin hold 2 years); MU import
+  $851.92 -> $785.16. NOT RATED rows show no composite.
+
 # v9.0 build 2026-11-29a (engine copy rebuilt: round K)
 - A first peak whose fiscal year is not filed yet is cyclical on its TTM (rule c reads the
   TTM as a recovery): synthetic VFP $34.33 -> $6.28. APPS is the one cached filer that moves.

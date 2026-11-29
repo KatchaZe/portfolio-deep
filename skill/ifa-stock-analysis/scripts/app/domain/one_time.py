@@ -8,6 +8,11 @@ describe the past, not the run-rate, come out of EBIT first:
   restructuring     added back only when it does not recur. A charge filed in 3 of the
   acquired IPR&D    last 4 fiscal years at > 1% of revenue is how the firm operates
                     (Damodaran: a "one-time" charge every year is an operating expense).
+                    A recurring charge that spikes above SPIKE_MULTIPLE x its own 4-year
+                    median share of revenue has only the excess over that median added
+                    back (E120): the median is the run-rate, the spike is the deal (GILD
+                    TTM acquired IPR&D $12.71B, 41% of revenue, vs a ~3.9% median:
+                    Arcellx, Tubulis, Ouro in Q2 2026).
   one-time gain     the mirror (E79): a gain the filer's own lines put inside operating
                     income (sec_edgar.GAIN_TAGS) comes out, under the same recurrence rule
                     and the same cap.
@@ -23,6 +28,10 @@ MAX_ADDBACK_SHARE = 0.25
 # the charges were deducted for tax, so the add-back comes back taxed at the marginal
 # rate they saved (Damodaran's US marginal rate, sources.damodaran.MARGINAL_TAX_US)
 ADDBACK_TAX_RATE = 0.25
+# E120: a recurring charge above this multiple of its own median share of revenue (the
+# newest RECURRING_OF fiscal years) is a spike; only the excess over the median is added
+# back, and the total add-back still stops at MAX_ADDBACK_SHARE of revenue
+SPIKE_MULTIPLE = 3.0
 
 
 def _recurs(dated, revenue_dated):
@@ -31,6 +40,25 @@ def _recurs(dated, revenue_dated):
                    reverse=True)[:RECURRING_OF]
     hits = sum(1 for d, v in years if v and v / rev[d] > RECURRING_MIN_SHARE)
     return hits >= RECURRING_YEARS
+
+
+def _median_share(dated, revenue_dated):
+    """Median of value / revenue over the newest RECURRING_OF fiscal years, or None."""
+    import statistics
+    rev = {d: v for d, v in (revenue_dated or [])}
+    years = sorted(((d, v) for d, v in (dated or []) if d in rev and rev[d]),
+                   reverse=True)[:RECURRING_OF]
+    shares = [max(0.0, v or 0.0) / rev[d] for d, v in years]
+    return statistics.median(shares) if shares else None
+
+
+def spike_excess(value, revenue, median_share):
+    """The part of a recurring charge above its run-rate: value - median x revenue when
+    value is over SPIKE_MULTIPLE x that run-rate, else 0.0."""
+    if not value or value <= 0 or not revenue or revenue <= 0 or median_share is None:
+        return 0.0
+    run = median_share * revenue
+    return value - run if value > SPIKE_MULTIPLE * run else 0.0
 
 
 def _gain(ff):
@@ -59,6 +87,15 @@ def normalize_operating_income(ff):
         if not ttm or ttm <= 0:
             continue
         if _recurs(dated, ff.revenue_annuals_dated):
+            med = _median_share(dated, ff.revenue_annuals_dated)
+            ex = spike_excess(ttm, rev, med)
+            if ex > 0:
+                ff.flags.append(f"{name} ${ttm/1e9:.2f}B recurs but spikes "
+                                f"{ttm/(med*rev):.1f}x its {RECURRING_OF}-year median "
+                                f"({med:.1%} of revenue): ${(ttm-ex)/1e9:.2f}B kept in EBIT as "
+                                f"the run-rate, the ${ex/1e9:.2f}B excess added back")
+                parts.append((name + " above its median", ex))
+                continue
             ff.flags.append(f"{name} ${ttm/1e9:.2f}B kept in EBIT: it recurs (filed in "
                             f"{RECURRING_YEARS}+ of the last {RECURRING_OF} years), so it is "
                             f"an operating cost")
@@ -84,14 +121,20 @@ def normalize_operating_income(ff):
 
 def annual_addbacks(f):
     """{fiscal-year end: net add-back} under the TTM rules, per year: that year's
-    impairment always, restructuring and acquired IPR&D only when the series does not
-    recur, the sum capped at MAX_ADDBACK_SHARE of that year's revenue; less that year's
+    impairment always, restructuring and acquired IPR&D when the series does not recur
+    (only a spike's excess over the median when it does, E120), the sum capped at MAX_ADDBACK_SHARE of that year's revenue; less that year's
     non-recurring gain inside EBIT (E79), capped the same way. Negative for a gain year."""
     rev = {d: v for d, v in (f.revenue_annuals_dated or [])}
     parts = [dict(f.impairment_annuals_dated or [])]
     for dated in (f.restructuring_annuals_dated, f.acquired_iprd_annuals_dated):
-        if dated and not _recurs(dated, f.revenue_annuals_dated):
+        if not dated:
+            continue
+        if not _recurs(dated, f.revenue_annuals_dated):
             parts.append(dict(dated))
+        else:
+            # the same spike rule as the TTM (E120), on one median for every year
+            med = _median_share(dated, f.revenue_annuals_dated)
+            parts.append({d: spike_excess(v, rev.get(d), med) for d, v in dated})
     gains = getattr(f, "gain_annuals_dated", None)
     gains = {} if not gains or _recurs(gains, f.revenue_annuals_dated) else dict(gains)
     out = {}

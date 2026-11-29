@@ -540,3 +540,31 @@ only when FMP is refused or empty, and only when fresh (<= 7 days), explicitly u
 When both answer, a fiscal year's revenue, EBIT or EPS more than DISAGREE_PCT (5%) apart is one flag per ticker and a
 card badge; FMP's numbers stay. facts.consensus_sources records the chosen source, per-field sources and refusals.
 
+R84 One margin view (2026-11-29, E119). The synthetic rating's coverage, both WACCs, the ROIC the valuation uses and
+the ROIC Economics scores read valuation_oi: the DCF's start margin (a cyclical's at most its peak line) or, when the
+DCF reverts upward, its target margin, times today's revenue (no lease add-back on either side). NOPAT for EPS,
+reinvestment and FCFF stays as measured. key_metrics.kd_coverage_x shows the coverage read.
+
+R85 Recurring one-off spikes (E120). A restructuring or acquired IPR&D series that recurs (R-rule 3 of 4 years > 1%)
+is an operating cost at its run-rate: its median share of revenue over the newest 4 fiscal years. TTM or a fiscal
+year above SPIKE_MULTIPLE (3.0) x that run-rate adds back the excess only, inside MAX_ADDBACK_SHARE (25%).
+
+R86 Router guards (E121). A TTM operating loss is valued by the standard DCF (E112) only with TTM revenue >=
+STANDARD_MIN_REVENUE ($50M) and TTM margin >= STANDARD_MIN_TTM_MARGIN (-30%); otherwise young.
+
+R87 Thin-margin target (E122, replaces the 5% switch). stage_floor = min(industry margin, STAGE_MARGIN_END 10%) for a
+firm whose own 5-year median margin is under 5% or missing; target = max(today's margin held to 2x industry,
+stage_floor, own 5-year median). Non-decreasing and continuous in today's margin. terminal_margin reads the same
+floor. EBIT == 0 is coverage 0x.
+
+R88 No-equity fallback (E123). An operating firm whose FCFF DCF has no equity and whose EPS is not positive is valued
+by the young model at max(own normal margin, industry margin); no equity above net debt there = the distress floor,
+NOT RATED.
+
+R89 Peak consensus (E124, amends R74/R81, user decision option ก). At the peak line the revenue path takes
+CYCLE_CONSENSUS_REVENUE_YEARS (1) consensus year, then the through-cycle rate, blended by the peak weight; the margin
+hold stays peak_weight x min(consensus years, 2). Above its normal a cyclical with consensus is valued at no less than
+its normal margin with the full consensus path (sources.cycle.normal_floor).
+
+R90 NOT RATED composite (E125, amends B1). A NOT RATED row carries no composite and no stars; D, E, E and P stay.
+

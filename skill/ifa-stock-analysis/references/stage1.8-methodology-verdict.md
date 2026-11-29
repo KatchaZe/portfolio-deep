@@ -28,7 +28,10 @@ FINANCIAL → Excess-return model (`scripts/value.py`)
 STANDARD → FCFF DCF (`scripts/value.py`) — PRIMARY anchor
             revenue growth: consensus revenue growth (avg of next and far year), 5 yrs, fade to g_stable by yr 10
             margin: own operating margin (US GAAP: + lease interest), held to <= 2x industry;
-                    under 5% → the Damodaran industry margin
+                    own 5y median under 5% (or none) → at least min(industry, 10%);
+                    never below the own 5y median (monotone in today's margin)
+            Kd coverage, terminal ROIC and scored ROIC: on the DCF's start margin, or its
+                    target when the DCF reverts upward (not a trough TTM)
             reinvestment = Δrevenue / sales-to-capital (own, held to 0.5–2x industry)
             WACC fades to the stable WACC in yrs 6–10; tax → marginal 25% in yrs 6–10
             terminal = NOPAT₁₁ × (1 − g/ROIC_stable) / (WACC_stable − g)
@@ -41,9 +44,10 @@ CYCLICAL → same FCFF DCF, starting at today's margin held to the peak line (1.
             Economics, terminal ROIC, CAP, moat and incremental ROIC is measured on EBIT held
             to the same line. Growth = through-cycle organic (geometric mean of the
             non-acquisition years in the window, annualized over the real years between
-            observations), never above g_stable. With consensus, at the peak line the path is 2
-            years of consensus at the start margin, then back to the normal margin and
-            through-cycle growth ("consensus ถึงปีที่ 2 แล้วกลับสู่ค่าปกติของรอบ"); at or below
+            observations), never above g_stable. With consensus, at the peak line revenue takes
+            1 consensus year, then through-cycle growth; the start margin is held 2 years, then
+            back to the normal ("รายได้ใช้ consensus ปีที่ 1 แล้วโตตามรอบ"); never below the value at
+            the normal margin with the full consensus; at or below
             the normal margin consensus is read as for any firm; between, the two paths in
             proportion (peak weight), so nothing jumps at the line. Bear / Bull margin = 25th /
             75th percentile of the window (Bear floor 2%); the Monte Carlo of every cyclical
