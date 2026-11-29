@@ -185,5 +185,27 @@ def test_E123_no_equity_fallback_reads_the_own_normal_margin():
     check(E._fallback_target(f)[0] == max(own, f.industry_margin or 0.0), "_fallback_target = max(own, industry)")
 
 
+MU_IMPORT_PATH = [[1.0825, 30], [0.1586, 20], [-0.0109, 8], [0.2359, 3]]   # Bigdata.com, FY27 $277B
+
+
+def test_E124_peak_cyclical_takes_consensus_revenue_for_year_1_only():
+    from tests.test_cyclical_round4 import _value as cvalue
+    check(E.CYCLE_CONSENSUS_REVENUE_YEARS == 1 and E.CYCLE_CONSENSUS_YEARS == 2,
+          "revenue: 1 consensus year; margin hold: 2 years (unchanged)")
+    imp = cvalue("MU", rev_growth_path=MU_IMPORT_PATH, fwd_growth_y1=1.0825, n_analysts=30,
+                 fwd_growth_near=0.1586, n_analysts_y2=20)
+    none = cvalue("MU", rev_growth_path=[], fwd_growth_y1=None, fwd_growth_near=None)
+    path = imp.dcf["inputs"].get("growth_path") or []
+    g_c = none.dcf["inputs"]["g_high"]
+    check(len(path) >= 2 and abs(path[0] - 1.0) < 1e-9, "year 1 = consensus (+108% held at the 100% sanity cap)", str(path[:3]))
+    check(all(abs(g - g_c) < 1e-9 for g in path[1:5]), "years 2-5 = the through-cycle rate, not +16%", f"{path[:5]} vs {g_c}")
+    cyc = imp.dcf["sources"]["cycle"]
+    check(cyc.get("margin_hold_years") == 2.0 and cyc.get("consensus_revenue_years") == 1,
+          "margin hold stays 2 years at the peak line; 1 consensus revenue year", str(cyc))
+    check(imp.anchor_value < 1.85 * none.anchor_value,
+          "import vs no-consensus no longer ~2x (the 2-year peak compounding is gone)",
+          f"{imp.anchor_value} vs {none.anchor_value}")
+
+
 if __name__ == "__main__":
     run_suite(globals(), "ALL test_round_k2 PASSED")

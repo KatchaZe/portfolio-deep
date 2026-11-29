@@ -136,12 +136,12 @@ def test_E100_consensus_years_1_2_rule_only_at_a_peak():
     g = v.dcf["inputs"]["growth_path"]
     check(len(g) == 5 and any(abs(x - 0.045) > 1e-9 for x in g[2:]),
           "TSLA keeps its consensus past year 2", str(g))
-    check(not any("consensus ถึงปีที่ 2" in fl for fl in v.flags), "no years-1-2 flag below the peak")
+    check(not any(E.CYCLE_CONSENSUS_NOTE in fl for fl in v.flags), "no peak-consensus flag below the peak")
     check(not v.key_metrics["cycle"].get("consensus_years"), "no margin held for consensus years")
     check(v.recommendation == E.NOT_RATED and any("terminal value is 119.8%" in fl for fl in v.flags),
           "the rules as written: TSLA's terminal share over 100% is NOT RATED", v.recommendation)
     mu = _value("MU", rev_growth_path=[[0.70, 25], [0.05, 20], [0.40, 15]])
-    check(mu.dcf["inputs"]["growth_path"][:3] == [0.70, 0.05, 0.045], "MU at a peak still uses years 1-2 only")
+    check(mu.dcf["inputs"]["growth_path"][:3] == [0.70, 0.045, 0.045], "MU at a peak uses year 1 only (E124)")
     check(mu.key_metrics["cycle"]["consensus_years"] == 2, "MU holds today's margin for those 2 years")
 
 

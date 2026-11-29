@@ -1941,7 +1941,13 @@ CYCLICAL_MARGIN_YEARS = 3       # years for a cyclical's margin to revert to its
 # E93 (user decision 2026-11-28): a cyclical's consensus is used for its first two years
 # only (at today's margin); after that margin and growth return to the cycle's normal.
 CYCLE_CONSENSUS_YEARS = 2
-CYCLE_CONSENSUS_NOTE = "consensus ถึงปีที่ 2 แล้วกลับสู่ค่าปกติของรอบ"
+# E124 (user decision 2026-11-29, option ก): a cyclical at its peak takes consensus REVENUE
+# for year 1 only; from year 2 growth is the through-cycle rate (held at the stable). Its
+# margin keeps the CYCLE_CONSENSUS_YEARS hold. With two years, MU's +100% then +16%
+# (Bigdata.com import, FY27 $277B) compounded a peak quarter into FV $851.92 vs $440.32
+# without consensus.
+CYCLE_CONSENSUS_REVENUE_YEARS = 1
+CYCLE_CONSENSUS_NOTE = "รายได้ใช้ consensus ปีที่ 1 แล้วโตตามรอบ; margin ถือถึงปีที่ 2 แล้วกลับสู่ค่าปกติของรอบ"
 DCF_TERMINAL_HEAVY = 85.0       # % of firm value in the terminal value worth a flag
 S2C_DEFAULT = 1.5               # sales-to-capital when neither the firm nor industry has one
 S2C_BAND = (0.4, 6.0)           # plausible range for a firm's own sales-to-capital
@@ -2178,7 +2184,7 @@ def _dcf_revenue_growth(f, gr, cyc=None, weight=0.0, total_years=fcff_dcf.TOTAL_
     (path, source, basis). basis is "consensus", or "historical" when no analyst path
     exists (the Price pillar then refuses to rate above neutral). After the path,
     fcff_dcf fades linearly to the stable growth rate by year 10. A cyclical at its
-    peak line (weight 1) takes at most CYCLE_CONSENSUS_YEARS of consensus, then its
+    peak line (weight 1) takes CYCLE_CONSENSUS_REVENUE_YEARS of consensus, then its
     cycle_growth (E93); at or below its normal margin (weight 0) the analyst path is
     read like any firm's (E100); between, the two paths year by year in proportion
     (E107). Without consensus, cycle_growth from today's revenue (E92), never the
@@ -2196,9 +2202,9 @@ def _dcf_revenue_growth(f, gr, cyc=None, weight=0.0, total_years=fcff_dcf.TOTAL_
         full = _faded_path(path, gr.g_stable, total_years, GROWTH_CAP)
         if weight <= 0:
             return full, f"consensus revenue growth ({src}, {len(path)}y)", "consensus"
-        # consensus past year 2 is the peak seen forward (E93)
+        # consensus past year 1 is the peak seen forward (E93, E124)
         g_c, g_src = cycle_growth(f, gr.g_stable)
-        used = path[:CYCLE_CONSENSUS_YEARS]
+        used = path[:CYCLE_CONSENSUS_REVENUE_YEARS]
         peak = used + [g_c] * max(0, fcff_dcf.HIGH_YEARS - len(used))
         out = [(1 - weight) * a + weight * b for a, b in zip(full, peak)]
         _add_flag(f, (f"{CYCLE_CONSENSUS_NOTE}: consensus {', '.join(f'{x*100:+.0f}%' for x in used)} "
@@ -2459,6 +2465,8 @@ def _dcf_inputs(f, cap, gr, ctype, rf):
             "consensus_years": (min(len(consensus_growth_path(f)), CYCLE_CONSENSUS_YEARS)
                                 if kw["margin_hold"] > 0 else 0),
             "margin_hold_years": round(kw["margin_hold"], 2),
+            "consensus_revenue_years": (min(len(consensus_growth_path(f)), CYCLE_CONSENSUS_REVENUE_YEARS)
+                                        if (g_basis == "consensus" and weight > 0) else 0),
             "bear_margin_pct": round(cyc.low_margin * 100, 2),
             "bull_margin_pct": round(cyc.high_margin * 100, 2),
             "mc_margin_pct": [round(cyc.trough_margin * 100, 2), round(cyc.high_margin * 100, 2)]}

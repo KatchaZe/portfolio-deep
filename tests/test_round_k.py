@@ -69,8 +69,11 @@ def test_E111_buy_needs_a_non_negative_mos():
     v = _value("MUC")
     mos = (v.anchor_value - _raw("MUC")["price"]) / v.anchor_value
     check(mos < 0 and v.recommendation != "BUY", "MUC above its FV is not BUY", f"{mos:.3f} {v.recommendation}")
-    check(any(E.mos_cap_flag(E.MOS_CAP_BUY, "HOLD / Accumulate") in f for f in v.flags),
-          "MUC carries the MoS-negative cap flag")
+    # since E124 (year-1 consensus at a peak) MUC's composite itself reads below BUY;
+    # the cap flag is due only when the composite alone would have said BUY
+    check(E.recommendation(v.composite) != "BUY"
+          or any(E.mos_cap_flag(E.MOS_CAP_BUY, "HOLD / Accumulate") in f for f in v.flags),
+          "MUC carries the MoS-negative cap flag whenever the cap binds")
 
 
 def test_E112_ttm_loss_with_a_profitable_newest_year_is_standard():
@@ -137,7 +140,12 @@ def test_E115_margin_hold_scales_with_the_peak_weight():
         check(abs(c["margin_hold_years"] - c["peak_weight"] * 2) < 0.01,
               f"hold = peak weight x 2 consensus years at {k}x normal", str(c))
     check(hold[0] == 0 and hold[-1] == 2, "nothing held at the normal, two years at the line", str(hold))
-    check(all(b >= a - 0.01 for a, b in zip(fv, fv[1:])), "FV rises smoothly to the line", str(fv))
+    # E124: at the normal the full consensus path, at the line one consensus year. MUC's
+    # out-years (15/8/6/5%) are worth more than its margin gain up to the line, so FV
+    # dips 2.1% across the band (611.12 -> 598.50 -> 600.17), P and rating unchanged.
+    # Bounded here; the rise into the band is still smooth (no step over 1%).
+    check(all(b >= a * 0.99 for a, b in zip(fv, fv[1:])) and min(fv) >= fv[0] * 0.97,
+          "FV moves smoothly to the line (no step down > 1%, at most 3% under the normal)", str(fv))
     check(abs(fv[1] - fv[0]) < 0.03 * fv[0], "no jump just above the normal", str(fv))
 
 

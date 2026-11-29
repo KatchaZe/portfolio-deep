@@ -273,7 +273,7 @@ function valueMethodsTable(x){
 function cyclePanel(x){
   const c=(x.key_metrics||{}).cycle, pi=x.priced_in||{}; if(!c)return '';
   const why=c.basis==='firm'?'ตรวจจากงบของบริษัทเอง: '+c.reason:c.reason;
-  const cons=c.consensus_years?`<div class="note">consensus ถึงปีที่ ${c.consensus_years} แล้วกลับสู่ค่าปกติของรอบ: ${c.consensus_years} ปีแรกใช้รายได้ของนักวิเคราะห์ margin เริ่มต้นคงไว้ ${c.margin_hold_years ?? c.consensus_years} ปี (ตามสัดส่วนที่ margin อยู่เหนือค่าปกติ) แล้ว margin และอัตราโตกลับสู่ค่าปกติ</div>`:'';
+  const cons=c.consensus_years?`<div class="note">consensus รายได้ ${c.consensus_revenue_years ?? c.consensus_years} ปี margin ถึงปีที่ ${c.consensus_years} แล้วกลับสู่ค่าปกติของรอบ: ${c.consensus_revenue_years ?? c.consensus_years} ปีแรกใช้รายได้ของนักวิเคราะห์ margin เริ่มต้นคงไว้ ${c.margin_hold_years ?? c.consensus_years} ปี (ตามสัดส่วนที่ margin อยู่เหนือค่าปกติ) แล้ว margin และอัตราโตกลับสู่ค่าปกติ</div>`:'';
   const rev=`DCF เริ่มจากรายได้วันนี้ <b class="num">$${nf(c.revenue_now/1e9,1)}B</b> × margin ปกติ (Damodaran) · โตต่อ <b>${nf(c.growth_pct,1)}%/ปี</b> <span class="note">(${esc(c.growth_source||'')})</span>`;
   const checks=((x.scenarios||{}).cycle_checks||[]).map(k=>`<div style="font-size:var(--t-sm)">${esc(k.label)}: <b class="num">${usd(k.value)}</b> (${vsPrice(k.value,x.price)} vs ราคา)</div>`).join('');
   const peak=c.at_peak?`<div class="note">margin วันนี้เกิน 1.5× ของปกติ (จุดพีค): DCF เริ่มที่ <b class="num">${nf(c.start_margin_pct,1)}%</b> (เส้นพีค ${nf(c.peak_line_pct,1)}% = 1.5× ปกติ) ไม่ใช่ margin วันนี้ · ROIC ของ Economics วัดบนเส้นเดียวกัน · FV เดียวทั้งบนการ์ด คะแนน Price และเพดาน MoS</div>`:'';

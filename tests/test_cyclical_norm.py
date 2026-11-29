@@ -15,6 +15,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from domain import company_type as CT                      # noqa: E402
 from domain.engine import fcff_dcf                         # noqa: E402
 from domain.engine.deep_v82 import DeepV82Engine           # noqa: E402
+from domain.engine import deep_v82 as E                     # noqa: E402
 from domain.facts import FinancialFacts                    # noqa: E402
 from tests._harness import check, run_suite                # noqa: E402
 
@@ -152,18 +153,19 @@ def test_E93_consensus_only_for_years_1_2():
     v = _value("MU", **hyp)
     inp, path = v.dcf["inputs"], v.dcf["path"]
     g = inp["growth_path"]
-    check(g[:2] == [0.70, 0.05] and all(abs(x - 0.045) < 1e-12 for x in g[2:]) and len(g) == 5,
-          "years 1-2 consensus, years 3-5 through-cycle", str(g))
+    # E124 (2026-11-29, option ก): revenue consensus for year 1 only; the margin hold stays 2 years
+    check(g[:1] == [0.70] and all(abs(x - 0.045) < 1e-12 for x in g[1:]) and len(g) == 5,
+          "year 1 consensus, years 2-5 through-cycle", str(g))
     m_now = inp["margin_now"]
     check(abs(path[0]["margin"] - round(m_now, 4)) < 1e-4 and abs(path[1]["margin"] - round(m_now, 4)) < 1e-4,
           "margin held at today's for the consensus years", str([r["margin"] for r in path[:3]]))
     check(abs(path[4]["margin"] - round(inp["margin_target"], 4)) < 1e-4,
           "then back to the normal margin by year 5", str([r["margin"] for r in path[:6]]))
-    check(any("consensus ถึงปีที่ 2 แล้วกลับสู่ค่าปกติของรอบ" in fl for fl in v.flags), "Thai flag shown")
+    check(any(E.CYCLE_CONSENSUS_NOTE in fl for fl in v.flags), "Thai flag shown")
     check(not v.key_metrics["no_consensus"], "consensus basis: no badge")
     v3 = _value("MU", rev_growth_path=[[0.70, 25], [0.05, 20], [0.40, 15], [0.30, 12]])
-    check(v3.dcf["inputs"]["growth_path"][:3] == [0.70, 0.05, 0.045],
-          "consensus year 3+ is not used", str(v3.dcf["inputs"]["growth_path"]))
+    check(v3.dcf["inputs"]["growth_path"][:3] == [0.70, 0.045, 0.045],
+          "consensus year 2+ is not used", str(v3.dcf["inputs"]["growth_path"]))
     none = _value("MU")
     check(not any("consensus ถึงปีที่ 2" in fl for fl in none.flags), "no flag without consensus")
     check(none.dcf["inputs"]["growth_path"] == [0.045], "without consensus: through-cycle only")
@@ -309,7 +311,8 @@ def test_ref_quotes_the_constants():
     for txt in (f"≥{CT.CYCLE_REVENUE_DROP*100:.0f}%", f"เกิน {CT.CYCLE_MARGIN_RANGE*100:.0f} จุด",
                 f"{CT.CYCLE_PEAK_MARGIN_X}×", f"≥{CT.NORMAL_MIN_YEARS} ปี",
                 f"{CT.CYCLE_LOOKBACK_YEARS} ปีงบล่าสุด", f"สูงสุด {CT.NORMAL_YEARS} ปี",
-                f"consensus ใช้ไม่เกิน {E.CYCLE_CONSENSUS_YEARS} ปี", E.CYCLE_CONSENSUS_NOTE,
+                f"รายได้ใช้ consensus {E.CYCLE_CONSENSUS_REVENUE_YEARS} ปี",
+                f"ได้ไม่เกิน {E.CYCLE_CONSENSUS_YEARS} ปี", E.CYCLE_CONSENSUS_NOTE,
                 f"ไม่ต่ำกว่า {CT.BEAR_CYCLE_FLOOR*100:.0f}%", E.NO_ACQUISITION_DATA, E.CYCLE_CHECK_NEUTRAL,
                 f"ไม่เกิน {CT.CYCLE_PEAK_MARGIN_X}× ปกติ"):
         check(txt in e.rule or txt in e.calc, f"Ref cycle entry quotes {txt}")
