@@ -2395,9 +2395,11 @@ def _dcf_target_margin(f, m_now, own=None, m_adj=0.0):
     if hi is not None and target > hi:
         return hi, f"own {m_now*100:.1f}% held to 2x industry {hi*100:.1f}%"
     held = f", held to {STAGE_MARGIN_END*100:.0f}%" if (ind or 0) > STAGE_MARGIN_END else ""
-    if w <= 0.0 and anchor is None and ownp > m_now:
-        return target, (f"5y median {(own + m_adj)*100:.1f}% (today's {m_now*100:.1f}% is below the "
-                        f"firm's own normal; no industry margin)")
+    if anchor is None:
+        if ownp > m_now:
+            return target, (f"5y median {(own + m_adj)*100:.1f}% (today's {m_now*100:.1f}% is below the "
+                            f"firm's own normal)")
+        return target, f"own margin {m_now*100:.1f}%"
     if w <= 0.0:
         if stage > m_now:
             return target, f"industry margin {ind*100:.1f}%{held} (today's {m_now*100:.1f}% is a stage)"
@@ -2543,6 +2545,10 @@ def _dcf_inputs(f, cap, gr, ctype, rf):
         _add_flag(f, (f"margin target: today's {m_now*100:.1f}% reverts to the 5-year "
                       f"median {target*100:.1f}% over 5y - a trough year is not the "
                       f"firm's steady state"))
+    elif t_label.startswith("blend") and target > m_now + 1e-9:
+        _add_flag(f, (f"margin target: today's {m_now*100:.1f}% reverts to {target*100:.1f}% "
+                      f"over 5y, the E128 blend of the 5-year median and the industry margin "
+                      f"({t_label})"))
     moat, moat_note = moat_class(cap.roic_map, cap.wacc)
     high_years, total_years = MOAT_PERIODS[moat or "narrow"]
     g_path, g_src, g_basis = _dcf_revenue_growth(f, gr, cyc, weight if cyc is not None else 0.0,

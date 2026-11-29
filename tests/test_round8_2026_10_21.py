@@ -136,7 +136,8 @@ def test_trough_margin_reverts_to_five_year_median():
     v = E.DeepV82Engine().evaluate(_elv(), rf=RF)
     tgt = v.dcf["inputs"]["margin_target"]
     check(tgt > 0.04, f"target {tgt:.1%} is the 5.2% median, not today's 2.8%", str(v.dcf.get("sources")))
-    check(any("reverts to the 5-year median" in x for x in v.flags), "the reversion is flagged")
+    check(any("reverts to the 5-year median" in x or "blend of the 5-year median" in x for x in v.flags),
+          "the reversion is flagged (own 5.2%: the E128 blend)")
     hi = E.DeepV82Engine().evaluate(_elv(operating_income=12e9), rf=RF)
     check(abs(hi.dcf["inputs"]["margin_target"] - hi.dcf["inputs"]["margin_now"]) < 1e-9,
           "a margin ABOVE its median keeps its own (no forced reversion down)")
