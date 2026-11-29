@@ -204,8 +204,9 @@ def test_E127_roic_measured_is_measured():
 
 def _blend(today, own, ind):
     w = min(1.0, max(0.0, ((own if own is not None else 0.0) - 0.03) / 0.04))
-    stage = max(today, min(ind, 0.10)) if ind and ind > 0 else today
-    return (1 - w) * stage + w * max(today, own if own is not None else today)
+    ownp = max(today, own if own is not None else today)
+    stage = max(today, min(ind, 0.10)) if ind and ind > 0 else ownp      # no industry: own normal
+    return (1 - w) * stage + w * ownp
 
 
 def _with_own(own, fn):
@@ -219,14 +220,14 @@ def _with_own(own, fn):
 
 def test_E128_target_is_the_linear_blend():
     f = _facts("COST")
-    for ind in (0.03, 0.05, 0.07, 0.10, 0.20, 0.40):
+    for ind in (None, 0.03, 0.05, 0.07, 0.10, 0.20, 0.40):
         f.industry_margin = ind
-        hi = max(E.TERMINAL_MARGIN_CAP, 2 * ind)
+        hi = max(E.TERMINAL_MARGIN_CAP, 2 * ind) if ind else 9.9
         for own in (None, 0.02, 0.03, 0.04, 0.05, 0.06, 0.07, 0.08):
             for today in (-0.05, 0.0, 0.02, 0.05, 0.09, 0.15):
                 got = E._dcf_target_margin(f, today, own)[0]
                 want = min(hi, _blend(today, own, ind))
-                check(abs(got - want) < 1e-12, f"target(today {today:+.0%}, own {own}, ind {ind:.0%}) = blend",
+                check(abs(got - want) < 1e-12, f"target(today {today:+.0%}, own {own}, ind {ind}) = blend",
                       f"{got:.5f} vs {want:.5f}")
     check(E.stage_weight(0.03) == 0.0 and E.stage_weight(0.07) == 1.0 and abs(E.stage_weight(0.05) - 0.5) < 1e-12
           and E.stage_weight(None) == 0.0, "w = clamp((own - 3%) / 4%, 0, 1)")

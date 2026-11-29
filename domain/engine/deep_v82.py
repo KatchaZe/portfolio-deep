@@ -2381,17 +2381,23 @@ def _dcf_target_margin(f, m_now, own=None, m_adj=0.0):
     to it like to today's). Continuous in today's margin, the own median and the
     industry margin; non-decreasing in today's and the industry's; NOT monotone in the
     own median where own < min(industry, 10%) (the industry anchor's weight falls).
+    With no industry margin the anchor is the own normal: max(today, own).
     Returns (margin, label)."""
     ind = getattr(f, "industry_margin", None)
     hi = max(TERMINAL_MARGIN_CAP, 2 * ind) if ind and ind > 0 else None
     w = stage_weight(own)
     anchor = stage_floor(ind)
-    stage = max(m_now, anchor) if anchor is not None else m_now
     ownp = max(m_now, own + m_adj) if own is not None else m_now
+    # no industry margin: the stage has no anchor but the firm's own normal (E112's
+    # reversion to the 5-year median, as before E128)
+    stage = max(m_now, anchor) if anchor is not None else ownp
     target = (1 - w) * stage + w * ownp
     if hi is not None and target > hi:
         return hi, f"own {m_now*100:.1f}% held to 2x industry {hi*100:.1f}%"
     held = f", held to {STAGE_MARGIN_END*100:.0f}%" if (ind or 0) > STAGE_MARGIN_END else ""
+    if w <= 0.0 and anchor is None and ownp > m_now:
+        return target, (f"5y median {(own + m_adj)*100:.1f}% (today's {m_now*100:.1f}% is below the "
+                        f"firm's own normal; no industry margin)")
     if w <= 0.0:
         if stage > m_now:
             return target, f"industry margin {ind*100:.1f}%{held} (today's {m_now*100:.1f}% is a stage)"
