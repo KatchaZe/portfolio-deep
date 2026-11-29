@@ -31,9 +31,13 @@ def _value(t, **over):
     return DeepV82Engine().evaluate(_facts(t, **over), rf=0.045)
 
 
-def _margin(t, m):
-    """The fixture with its TTM EBIT set to margin m of revenue (before any add-back)."""
-    return {"operating_income": m * json.load(open(os.path.join(FIX, t + ".json")))["revenue"]}
+def _margin(t, m, clean=False):
+    """The fixture with its TTM EBIT set to margin m of revenue (before any add-back);
+    clean=True drops the TTM one-time charges, so m is the margin the engine reads."""
+    over = {"operating_income": m * json.load(open(os.path.join(FIX, t + ".json")))["revenue"]}
+    if clean:
+        over.update(impairment_ttm=None, restructuring_ttm=None, acquired_iprd_ttm=None, gain_ttm=None)
+    return over
 
 
 def test_E119_axon_cost_of_debt_reads_the_dcf_margin():
@@ -120,6 +124,49 @@ def test_E121_router_guards_on_revenue_and_loss_depth():
           "margin guard at -30% inclusive")
     check(ok(-0.01e9, 1e9, [-0.02] + hist[1:]) is CT.CompanyType.YOUNG, "round K kept: newest FY a loss -> young")
     check(ok(0.01e9, 30e6) is CT.CompanyType.STANDARD, "a profitable firm is not routed by the TTM-loss guards")
+
+
+FADE_STEP, FADE_MAX_DROP = 0.0025, 0.01
+
+
+def _fade_ladder(t):
+    out = []
+    for i in range(int(round((0.12 - 0.03) / FADE_STEP)) + 1):
+        m = 0.03 + i * FADE_STEP
+        v = _value(t, **_margin(t, m, clean=True))
+        out.append((m, v.anchor_value, v.P, v.recommendation))
+    return out
+
+
+def test_E122_thin_margin_fade_is_continuous_and_monotone():
+    for t in ("COST", "AVAV"):
+        rows = _fade_ladder(t)
+        drops = [(a[0], b[0], a[1], b[1]) for a, b in zip(rows, rows[1:])
+                 if a[1] and b[1] and b[1] < a[1] * (1 - FADE_MAX_DROP)]
+        check(not drops, f"{t}: no FV drop > 1% as the TTM margin rises 3% -> 12%", str(drops[:3]))
+        p_down = [(a[0], a[2], b[2]) for a, b in zip(rows, rows[1:]) if a[2] is not None and b[2] is not None and b[2] < a[2]]
+        check(not p_down, f"{t}: P non-decreasing in margin at a fixed price", str(p_down[:3]))
+        r_down = [(a[0], a[3], b[3]) for a, b in zip(rows, rows[1:])
+                  if E._RECO_RANK.get(b[3], 9) < E._RECO_RANK.get(a[3], 9)]
+        check(not r_down, f"{t}: rating non-decreasing in margin", str(r_down[:3]))
+    f = _facts("COST")
+    ind = f.industry_margin
+    for m in (0.02, 0.049, 0.05, 0.051, 0.07, 0.099, 0.10, 0.11):
+        tgt = E._dcf_target_margin(f, m, E._normal_margin(f))[0]
+        check(abs(tgt - max(m, min(ind, 0.10))) < 1e-12, f"COST (own 5y median under 5%) target at {m:.1%} "
+              f"= max(m, min(industry, 10%))", f"{tgt:.4f}")
+    check(E.STAGE_MARGIN_END == 0.10 and E.stage_floor(0.33) == 0.10 and E.stage_floor(0.068) == 0.068,
+          "stage floor = min(industry, 10%)")
+    check(E.stage_floor(0.33, 0.05) is None and E.stage_floor(0.33, 0.049) == 0.10,
+          "a firm with its own 5y median of 5% or more is not at a stage")
+
+
+def test_E122_ebit_zero_is_a_measurement():
+    w0, _, kd0, n0 = E.wacc_true(0.045, 1.0, 100e9, 20e9, 5e9, 0.21, 1e9, 0.0)
+    wd, _, kdd, nd = E.wacc_true(0.045, 1.0, 100e9, 20e9, 5e9, 0.21, 1e9, None)
+    check("coverage" in n0 and abs(kd0 - (0.045 + E.SYNTH_SPREAD[-1][1])) < 1e-9,
+          "EBIT 0: coverage 0x -> the below-0.20x spread, not the default", f"{n0} {kd0}")
+    check("default spread" in nd, "EBIT missing: default spread", nd)
 
 
 if __name__ == "__main__":
