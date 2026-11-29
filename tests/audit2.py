@@ -1088,8 +1088,9 @@ def _a21():
     two = _a21_mu(rev_growth_path=[[0.70, 25], [0.05, 20]])
     five = _a21_mu(rev_growth_path=[[0.70, 25], [0.05, 20], [0.40, 15], [0.30, 12], [0.20, 11]])
     gp = five.dcf["inputs"]["growth_path"]
-    if gp[:2] != [0.70, 0.05] or any(abs(x - inp["growth_path"][0]) > 1e-12 for x in gp[2:]):
-        bad.append(("M2 path", gp, "consensus past year 2 used"))
+    # E124: revenue consensus for year 1 only at the peak line
+    if gp[:1] != [0.70] or any(abs(x - inp["growth_path"][0]) > 1e-12 for x in gp[1:]):
+        bad.append(("M2 path", gp, "consensus past year 1 used"))
     if abs(two.anchor_value - five.anchor_value) > 0.01:
         bad.append(("M2 FV", five.anchor_value, two.anchor_value))
     apps = FF(ticker="APPS")
@@ -1126,7 +1127,7 @@ if _hit:
     flag("HIGH", f"A21 cyclical valuation guard: {_hit[:2]}")
 for _name, _attrs in (
         ("A21 M1 trend slope as growth", {"cycle_growth": lambda f, g: (0.1144, "log-linear trend slope")}),
-        ("A21 M2 full consensus path", {"CYCLE_CONSENSUS_YEARS": 5}),
+        ("A21 M2 full consensus path", {"CYCLE_CONSENSUS_REVENUE_YEARS": 5}),
         ("A21 M3 acquisition years counted", {"INORGANIC_ACQ_SHARE": 1e9}),
         ("A21 M4 no MoS cap", {"MOS_CAPS": ()})):
     _hit = _a21_patch(_attrs)
@@ -1406,6 +1407,85 @@ for _name, _attrs, _mod in (
         setattr(_mod, k, v)
     try:
         _hit = _a26()
+    finally:
+        for k, v in saved.items():
+            setattr(_mod, k, v)
+    print(f"  mutation for {_name}: {len(_hit)} violation(s) found, e.g. {str(_hit[:1])[:160]}")
+    if not _hit:
+        flag("HIGH", f"{_name} cannot fire: its mutant produced no violation")
+
+hdr("A27", "round K2: one margin view (Kd, terminal ROIC), spike excess, router guards, monotone thin-margin target, no-equity fallback, year-1 peak consensus, NOT RATED composite (E119-E125)")
+from tests import test_round_k2 as _A27  # noqa: E402
+from domain import one_time as _A27_OT  # noqa: E402
+
+
+def _a27():
+    bad = []
+    v = _A27._value("AXON")
+    if (v.key_metrics.get("kd_coverage_x") or 0) < 3:
+        bad.append(("AXON coverage on the trough TTM", v.key_metrics.get("kd_coverage_x")))
+    if not any("above its median" in x for x in _A27._facts("GILD").flags):
+        bad.append(("GILD IPR&D spike kept whole",))
+    if _A24_CT.classify("Drugs (Biotechnology)", -15.4e6, 70e3, [16.9, -150.4, 17.9, 0.1, 0.2])[0] is not _A24_CT.CompanyType.YOUNG:
+        bad.append(("GCTK shape routed standard",))
+    f = _A27._facts("COST")
+    own = E._normal_margin(f)
+    tg = [E._dcf_target_margin(f, m / 1000, own)[0] for m in range(20, 121, 5)]
+    if any(b < a - 1e-12 for a, b in zip(tg, tg[1:])):
+        bad.append(("COST target falls as margin rises", [round(x, 4) for x in tg]))
+    vt = _A27._value("VTRS")
+    if not ((vt.young_dcf or {}).get("floored") and vt.recommendation == E.NOT_RATED):
+        bad.append(("VTRS no-equity fallback not floored", vt.recommendation))
+    if vt.composite is not None:
+        bad.append(("NOT RATED row shows a composite", vt.composite))
+    mu = _A24._value("MU", rev_growth_path=_A27.MU_IMPORT_PATH, fwd_growth_y1=1.0825, n_analysts=30,
+                     fwd_growth_near=0.1586, n_analysts_y2=20)
+    g = mu.dcf["inputs"]["growth_path"]
+    if len(g) < 2 or g[1] > 0.10:
+        bad.append(("peak cyclical takes consensus past year 1", g[:3]))
+    rev = _A24._raw("MUC")["revenue"]
+    norm = E.cycle_of(_A24._facts("MUC")).normal_margin
+    fv = [_A24._value("MUC", operating_income=norm * k * rev).anchor_value for k in (1.0, 1.2, 1.4, 1.5)]
+    if any(b < a - 0.01 for a, b in zip(fv, fv[1:])):
+        bad.append(("MUC FV falls between normal and line", fv))
+    return bad
+
+
+_hit = _a27()
+print(f"  A27: {len(_hit)} violation(s): AXON Kd, GILD spike, router, COST target, VTRS floor, NR composite, MU year 1, MUC band")
+if _hit:
+    flag("HIGH", f"A27 round-k2 guard: {_hit[:2]}")
+_a27_old_target = E._dcf_target_margin
+
+
+def _a27_cliff(f, m_now, own=None):
+    ind = getattr(f, "industry_margin", None)
+    if m_now < E.TERMINAL_MARGIN_FLOOR and ind and ind > m_now:
+        return ind, "mutant"
+    return m_now, "mutant"
+
+
+_a27_overall = E._overall
+
+
+def _a27_keep_comp(f, scores, notes, unc=None, anc=None):
+    comp, reco = _a27_overall(f, scores, notes, unc, anc)
+    return (E.composite(scores) if reco == E.NOT_RATED else comp), reco
+
+
+for _name, _attrs, _mod in (
+        ("A27 X1 Kd on raw TTM EBIT", {"valuation_oi": lambda f, ctype: E.returns_oi(f, f.operating_income, f.revenue)}, E),
+        ("A27 X2 no spike rule", {"SPIKE_MULTIPLE": 1e9}, _A27_OT),
+        ("A27 X3 no router guards", {"STANDARD_MIN_REVENUE": 0.0, "STANDARD_MIN_TTM_MARGIN": -1e9}, _A24_CT),
+        ("A27 X4 5% cliff back", {"_dcf_target_margin": _a27_cliff}, E),
+        ("A27 X5 generic 25% fallback", {"_fallback_target": lambda f: None}, E),
+        ("A27 X6 two peak consensus years", {"CYCLE_CONSENSUS_REVENUE_YEARS": 2}, E),
+        ("A27 X7 NOT RATED keeps its composite", {"_overall": _a27_keep_comp}, E)):
+    saved = {k: getattr(_mod, k) for k in _attrs}
+    for k, v in _attrs.items():
+        setattr(_mod, k, v)
+    try:
+        _hit = _a27()
     finally:
         for k, v in saved.items():
             setattr(_mod, k, v)
