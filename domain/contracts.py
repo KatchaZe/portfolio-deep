@@ -107,6 +107,9 @@ CLOCK = {
 
     # --- quarterly -----------------------------------------------------------
     "revenue_quarters": QUARTER, "operating_income_quarters": QUARTER,
+    # E130: one-time charges per quarter, for the trend test's adjusted margins
+    "impairment_quarters": QUARTER, "restructuring_quarters": QUARTER,
+    "acquired_iprd_quarters": QUARTER, "gain_quarters": QUARTER,
     "eps_quarters": QUARTER, "earnings_surprises": QUARTER,
     "rev_surprises_fmp": QUARTER, "eps_surprises_backfill": QUARTER,
     "rev_estimate_curq": QUARTER,
@@ -159,6 +162,8 @@ UNIT = {
     "cost_of_revenue_fy_dated": MONEY, "operating_income_fy_dated": MONEY,
     "ic_components_dated": MONEY, "revenue_quarters": MONEY,
     "operating_income_quarters": MONEY, "market_cap": MONEY,
+    "impairment_quarters": MONEY, "restructuring_quarters": MONEY,
+    "acquired_iprd_quarters": MONEY, "gain_quarters": MONEY,
     # share counts — deliberately NOT converted
     "shares_diluted": SHARES, "shares_diluted_annuals": SHARES,
     # per-share — money over shares; converting one leg would break the ratio

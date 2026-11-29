@@ -185,6 +185,12 @@ class FinancialFacts:
     impairment_annuals_dated: list = field(default_factory=list)
     acquired_iprd_annuals_dated: list = field(default_factory=list)
     gain_annuals_dated: list = field(default_factory=list)
+    # E130: the same charges per quarter ({end_date: value}, a fiscal Q4 derived as
+    # FY - 9M), so the trend test compares quarters after the TTM's add-back rule
+    impairment_quarters: dict = field(default_factory=dict)
+    restructuring_quarters: dict = field(default_factory=dict)
+    acquired_iprd_quarters: dict = field(default_factory=dict)
+    gain_quarters: dict = field(default_factory=dict)
     # peer panel only (display): one value per fiscal-year END DATE, revenue merged
     # across concepts (sec_edgar.panel_fy_series); no score reads these
     revenue_fy_dated: list = field(default_factory=list)

@@ -1,3 +1,13 @@
+# v9.0 build 2026-11-29e (engine copy rebuilt: round K4, K3 verifier N1-N4)
+- Trend test: the newest quarter vs the same quarter a year earlier, both after the TTM's one-off
+  add-back rule (a fiscal Q4 = FY - 9M; YTD-only quarters derived), as a weight:
+  w = clamp(d / 2pt, 0, 1) x clamp(newest margin / 1pt, 0, 1); scored EBIT = TTM + w x (normal - TTM).
+  A loss quarter never counts as up. ELV w 0 (d -0.16), UNH w 1 (d +2.01), GILD w 0 (clean 42.2% vs 43.0%).
+- Kd coverage and WACC read the DCF's normal again (as K2): FV no longer moves with the trend weight
+  (AMCX $78.76, MOH $566.22). Open: COST at -2% every quarter shows coverage 131x.
+- Reverse DCF terminal margin = the DCF target's blend (one function), clamped to 5%..max(40%, 2x industry).
+- No quarterly data (NVO, ASML, TSM): flag "ไม่มีข้อมูลรายไตรมาส ให้คะแนนจาก TTM".
+
 # v9.0 build 2026-11-29d (engine copy rebuilt: round K3, K2 verifier F1-F4)
 - One-off spike: add back the excess over 3x the 4-year median (from 0 at 3x, no jump);
   ROIC capital carries the add-back only as far as its EBIT does. GILD still at the 25% cap.

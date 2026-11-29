@@ -593,3 +593,23 @@ R94 Stage blend (E128, replaces R87's own-median gate). w = clamp((own 5y median
 target = (1 - w) x max(today, min(industry, 10%)) + w x max(today, own), at most max(40%, 2x industry); no industry
 margin: the anchor is max(today, own). The reverse DCF's terminal margin blends (1 - w) x min(industry, 10%) with w x
 its clamped own margin when today is below the anchor. The no-equity fallback (R88) reads max(own, min(industry, 10%)).
+
+
+R95 Trend weight (E130, replaces R92's switch). The newest quarter and the same quarter 330-400 days earlier are
+compared after one_time.quarter_addbacks (R91's rule per quarter: impairment always; a recurring series only its excess
+over 3x the 4-year median share of the quarter's revenue; the TTM gain concept out; cap 25% of the quarter's revenue;
+a fiscal Q4 is FY - 9M and a quarter filed only in a YTD is the YTD difference). d = adjusted margin change in points;
+w = clamp(d / 2, 0, 1) x clamp(m_last / 1pt, 0, 1); scoring_oi = TTM + w x (valuation_oi - TTM). No quarters or no
+year-ago quarter: w = 0, flagged as such. key_metrics roic_trend_w, roic_trend_d_pts; roic_scoring_basis is
+"ttm" (w 0), "blend", or "normal".
+
+R96 Coverage basis (E131, replaces R93). COVERAGE_ON = "valuation": the synthetic rating's coverage, Kd and both
+WACCs read valuation_oi, the EBIT the DCF values. FV does not depend on the trend weight (checked at w 0/0.5/1 on the
+38 replay rows). Open: COST at -2% in every quarter shows coverage 131x.
+
+R97 Reverse-DCF terminal margin (E132, amends R94). terminal_margin = clamp(stage_blend(today, own 5y median,
+industry), 5%, max(40%, 2x industry)) for a positive margin; stage_blend is the function _dcf_target_margin uses.
+Pre-profit: unchanged (industry margin, else 25%).
+
+R98 Terminal ROIC (user decision 2026-11-29, kept): the DCF's terminal ROIC reads the DCF's normal margin, not the
+scoring EBIT.

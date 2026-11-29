@@ -51,8 +51,10 @@ TERMINAL_MARGIN_FLOOR = 0.05
 
 def terminal_margin(ticker, operating_income, revenue, industry_margin=None, industry=None,
                     own_margin=None):
-    """Terminal operating margin for the reverse DCF: the company's own current
-    operating margin clamped to [5%, 40%]. Pre-profit, where there is no margin of its
+    """Terminal operating margin for the reverse DCF: with a positive margin, the FCFF
+    DCF's E128 blend of today's margin, the own 5-year median `own_margin` and the
+    industry margin (stage_blend, E132), clamped to [5%, max(40%, 2 x industry)].
+    Pre-profit, where there is no margin of its
     own, it is the Damodaran industry pre-tax operating margin (a young firm converges
     on its industry's economics), then a generic 25% when the industry is unknown.
     Returns (margin, source_label, anchored_bool).
@@ -61,29 +63,29 @@ def terminal_margin(ticker, operating_income, revenue, industry_margin=None, ind
     reverse DCF demand more growth, the floor flatters a thin-margin business."""
     if operating_income is not None and revenue:
         cur = operating_income / revenue
-        anchor, w = stage_floor(industry_margin), stage_weight(own_margin)
-        if cur > 0 and anchor is not None and anchor > cur and w < 1.0:
-            # a thin margin is a stage, not the steady state: it converges on its
-            # industry's, held to STAGE_MARGIN_END like the FCFF DCF's target (E122),
-            # weighted against its own clamped margin like that target (E128)
-            ceil = max(TERMINAL_MARGIN_CAP, 2 * industry_margin)
-            tm = (1 - w) * anchor + w * max(TERMINAL_MARGIN_FLOOR, min(ceil, cur))
-            return tm, (f"terminal margin {tm*100:.1f}% ({1-w:.0%} industry margin, Damodaran "
-                        f"{industry or 'industry'}, held to {STAGE_MARGIN_END*100:.0f}% - "
-                        f"today's {cur*100:.1f}% is a stage)"), w >= 0.5
         if cur > 0:
-            # the FCFF DCF's ceiling (_dcf_target_margin): pricing and value must read
-            # the same steady state, or LLY's 43% is valued at 43% and priced at 40%
+            # E132: the FCFF DCF's own blend (stage_blend: the 5-year median weighted in
+            # across 3%-7%, the industry margin held to 10%), clamped to [5%, ceiling].
+            # Before, a separate formula blended with today's margin floored at 5% and
+            # dropped the industry anchor once today crossed it: a health insurer (3%
+            # industry, own 5.2%) jumped 4.11% -> 5.00% as today crossed 3%. The ceiling
+            # is the FCFF DCF's (_dcf_target_margin): pricing and value must read the same
+            # steady state, or LLY's 43% is valued at 43% and priced at 40%.
             ceil = max(TERMINAL_MARGIN_CAP, 2 * industry_margin) if industry_margin else TERMINAL_MARGIN_CAP
-            tm = max(TERMINAL_MARGIN_FLOOR, min(ceil, cur))
-            if tm < cur - 1e-9:
-                return tm, (f"terminal margin CAPPED {cur*100:.0f}% -> {tm*100:.0f}% "
+            raw, w, anchor, stage, ownp = stage_blend(cur, own_margin, industry_margin)
+            tm = max(TERMINAL_MARGIN_FLOOR, min(ceil, raw))
+            if tm < raw - 1e-9:
+                return tm, (f"terminal margin CAPPED {raw*100:.0f}% -> {tm*100:.0f}% "
                             f"(ceiling {ceil*100:.0f}%) - RevDCF asks for more "
                             f"growth than the firm's own margin implies"), True
-            if tm > cur + 1e-9:
-                return tm, (f"terminal margin FLOORED {cur*100:.0f}% -> {tm*100:.0f}% "
+            if tm > raw + 1e-9:
+                return tm, (f"terminal margin FLOORED {raw*100:.0f}% -> {tm*100:.0f}% "
                             f"(floor {TERMINAL_MARGIN_FLOOR*100:.0f}%) - a thin-margin business "
                             f"is credited with more than it earns"), True
+            if raw > cur + 1e-9:
+                return tm, (f"terminal margin {tm*100:.1f}% (E128 blend: {w:.0%} own 5y median, "
+                            f"{1-w:.0%} industry margin, Damodaran {industry or 'industry'}, held to "
+                            f"{STAGE_MARGIN_END*100:.0f}% - today's {cur*100:.1f}% is a stage)"), w >= 0.5
             return tm, f"terminal margin {tm*100:.0f}% (from current op margin {cur*100:.0f}%)", True
     if industry_margin is not None and industry_margin > 0:
         tm = max(TERMINAL_MARGIN_FLOOR, min(TERMINAL_MARGIN_CAP, industry_margin))
@@ -1455,7 +1457,9 @@ class _Capital(NamedTuple):
     roic_ebit: Optional[float] = None       # scoring_oi: the EBIT roic / roic_scored read (E127)
     roic_ic: Optional[float] = None         # its capital: book + the add-back inside that EBIT (E126)
     roic_ic_addback: float = 0.0
-    scoring_basis: str = "ttm"              # "normal" while the newest quarter is up YoY, else "ttm"
+    scoring_basis: str = "ttm"              # "normal" at w 1, "blend" for 0 < w < 1, "ttm" at w 0 (E130)
+    trend_w: float = 0.0                    # E130 trend weight (trend_weight)
+    trend_d: Optional[float] = None         # its d, pt (None with no year-ago quarter)
 
 
 def relevered_beta(beta_unlevered, debt, equity_mktcap, marginal_tax=None):
@@ -1580,20 +1584,16 @@ def _capital(f, rf, notes, ctype=CompanyType.STANDARD):
     ic_book = ic - f.one_time_addback
     oi_r, in_r = roic_basis(f, ctype, valuation_oi)
     oi_s, in_s = roic_basis(f, ctype, scoring_oi)
+    trend = trend_weight(f)
     ic_r, ic_s = ic_book + in_r, ic_book + in_s
     if oi_r is not None and f.operating_income is not None and oi_r < f.operating_income - 1e-6:
         _add_flag(f, (f"cyclical at a peak: ROIC measured on EBIT ${oi_r/1e9:.2f}B (margin held "
                       f"to {CYCLE_PEAK_MARGIN_X}x normal), not today's ${f.operating_income/1e9:.2f}B"))
     elif oi_r is not None and f.operating_income is not None and oi_r > f.operating_income + 1e-6:
-        if oi_s is not None and oi_s > f.operating_income + 1e-6:
-            _add_flag(f, (f"ROIC and Economics on EBIT ${oi_s/1e9:.2f}B ({oi_s/f.revenue*100:.1f}% "
-                          f"margin, the DCF's normal): the newest quarter's margin is above the "
-                          f"same quarter a year earlier"))
-        else:
-            _add_flag(f, (f"Economics and the card's ROIC on the TTM EBIT "
-                          f"${f.operating_income/1e9:.2f}B; the DCF's terminal ROIC on its normal "
-                          f"${oi_r/1e9:.2f}B ({oi_r/f.revenue*100:.1f}%): the newest quarter is "
-                          f"not above the same quarter a year earlier"))
+        _add_flag(f, trend_flag(f, trend, oi_s, oi_r))
+    elif trend.reason == "no_quarters" and ctype is not CompanyType.FINANCIAL:
+        # E133: a 20-F/40-F filer files no quarters; say so even when the TTM is its normal
+        _add_flag(f, NO_QUARTERS_FLAG)
     nopat_r = oi_r * (1 - tax) if oi_r is not None else None
     nopat_s = oi_s * (1 - tax) if oi_s is not None else None
     roic_v = (nopat_r / ic_r) if (nopat_r is not None and ic_r and ic_r > 0) else None
@@ -1649,8 +1649,8 @@ def _capital(f, rf, notes, ctype=CompanyType.STANDARD):
                     kd_pre=kd_pre, coverage=coverage, beta_t=beta_t, wacc_term=w_term, ke_term=ke_term,
                     ic_val=(rd_v[1] if rd_v else ic_r), roic_measured=roic_measured,
                     roic_ebit=oi_s, roic_ic=ic_s, roic_ic_addback=in_s,
-                    scoring_basis=("normal" if (oi_s is not None and oi_m is not None
-                                                and oi_s > oi_m + 1e-6) else "ttm"))
+                    scoring_basis=_scoring_basis(oi_s, oi_m, oi_r),
+                    trend_w=trend.w, trend_d=trend.d_pts)
 
 
 def _financial_capital(f, rf, beta, tax, crp):
@@ -2340,9 +2340,11 @@ def _normal_margin(f):
     return own_normal_margin(_margin_history(f))
 
 
-# E127: the synthetic rating's coverage reads the scoring EBIT ("scoring") or the DCF's
-# normal ("valuation"); see SPEC R93 for the evidence
-COVERAGE_ON = "scoring"
+# E127/E131: the synthetic rating's coverage reads the scoring EBIT ("scoring") or the DCF's
+# normal ("valuation"). E131 (N2): "valuation", as in E119: the DCF values the normal, so
+# its discount rate reads the same EBIT; on "scoring" each trend-weight step moved FV
+# (AMCX $41.41 <-> $78.76, MOH $272.52 <-> $566.22). See SPEC R96.
+COVERAGE_ON = "valuation"
 
 # E122: a firm with no margin of its own is at a stage: its target is at least its
 # industry's margin, held to STAGE_MARGIN_END, whatever today's margin (the old rule
@@ -2371,6 +2373,20 @@ def stage_floor(industry_margin):
     return min(industry_margin, STAGE_MARGIN_END)
 
 
+def stage_blend(today, own, industry_margin):
+    """The E128 blend, one function for the FCFF DCF's target and the reverse DCF's
+    terminal margin (E132):
+        w = stage_weight(own);  own' = max(today, own) (today with no own median)
+        stage = max(today, min(industry, 10%)), own' with no industry margin
+        blend = (1 - w) x stage + w x own'
+    Returns (blend, w, anchor, stage, own'). No ceiling: each caller applies its own."""
+    w = stage_weight(own)
+    anchor = stage_floor(industry_margin)
+    ownp = max(today, own) if own is not None else today
+    stage = max(today, anchor) if anchor is not None else ownp
+    return (1 - w) * stage + w * ownp, w, anchor, stage, ownp
+
+
 def _dcf_target_margin(f, m_now, own=None, m_adj=0.0):
     """Where today's margin goes in the FCFF DCF (E128):
         w = stage_weight(own)
@@ -2385,12 +2401,11 @@ def _dcf_target_margin(f, m_now, own=None, m_adj=0.0):
     Returns (margin, label)."""
     ind = getattr(f, "industry_margin", None)
     hi = max(TERMINAL_MARGIN_CAP, 2 * ind) if ind and ind > 0 else None
-    w = stage_weight(own)
-    anchor = stage_floor(ind)
-    ownp = max(m_now, own + m_adj) if own is not None else m_now
     # no industry margin: the stage has no anchor but the firm's own normal (E112's
-    # reversion to the 5-year median, as before E128)
-    stage = max(m_now, anchor) if anchor is not None else ownp
+    # reversion to the 5-year median, as before E128). The weight reads the own median
+    # raw; the lease add-back is added to the median it blends in.
+    target, _, anchor, stage, ownp = stage_blend(m_now, None if own is None else own + m_adj, ind)
+    w = stage_weight(own)
     target = (1 - w) * stage + w * ownp
     if hi is not None and target > hi:
         return hi, f"own {m_now*100:.1f}% held to 2x industry {hi*100:.1f}%"
@@ -2471,31 +2486,58 @@ def valuation_oi(f, ctype, oi=None):
     return max(oi_r, plan.target * f.revenue)
 
 
-def quarter_margin_up(f):
-    """True when the newest reported quarter's operating margin (as filed) is above the
-    same quarter a year earlier (330-400 days before); False when either is missing."""
+# E130: the trend weight's two ramps, in percentage points of margin. w rises from 0 at
+# d = 0 to 1 at d = TREND_FULL_D (the newest quarter's one-time-adjusted margin over the
+# same quarter a year earlier), times a ramp from 0 at a 0% newest margin to 1 at
+# TREND_FULL_M (a quarter at a loss is never "up"). K3's switch flipped on ELV's 0.09 pt.
+TREND_FULL_D, TREND_FULL_M = 2.0, 1.0
+
+
+class Trend(NamedTuple):
+    w: float                        # weight of the DCF's normal in the scoring EBIT, 0..1
+    d_pts: Optional[float]          # newest minus year-ago adjusted margin, pt
+    m_last: Optional[float]         # newest quarter's adjusted margin (decimal)
+    m_prior: Optional[float]        # the year-ago quarter's (decimal)
+    last: Optional[str]
+    prior: Optional[str]
+    reason: str                     # "ok" | "no_quarters" | "no_year_ago"
+
+
+def trend_weight(f):
+    """The E130 trend weight: compare the newest reported quarter with the same quarter a
+    year earlier (330-400 days before), both after the TTM's one-time add-back rule
+    (one_time.quarter_addbacks; a fiscal Q4 is FY - 9M), and return
+        w = clamp(d / 2pt, 0, 1) x clamp(m_last / 1pt, 0, 1)
+    with d the margin change in points. w is 0 with no quarters or no year-ago quarter."""
     from datetime import date
     oq, rq = f.operating_income_quarters or {}, f.revenue_quarters or {}
     ds = sorted(d for d in oq if oq.get(d) is not None and rq.get(d))
-    if len(ds) < 2:
-        return False
+    if not ds:
+        return Trend(0.0, None, None, None, None, None, "no_quarters")
     try:
         last = date.fromisoformat(str(ds[-1])[:10])
         prior = [(abs((last - date.fromisoformat(str(d)[:10])).days - 364), d) for d in ds[:-1]
                  if 330 <= (last - date.fromisoformat(str(d)[:10])).days <= 400]
     except ValueError:
-        return False
+        prior = []
+    from domain.one_time import quarter_addbacks
+    add = quarter_addbacks(f)
+    m_last = (oq[ds[-1]] + add.get(ds[-1], 0.0)) / rq[ds[-1]]
     if not prior:
-        return False
+        return Trend(0.0, None, m_last, None, ds[-1], None, "no_year_ago")
     p = min(prior)[1]
-    return oq[ds[-1]] / rq[ds[-1]] > oq[p] / rq[p]
+    m_prior = (oq[p] + add.get(p, 0.0)) / rq[p]
+    d = (m_last - m_prior) * 100
+    w = min(1.0, max(0.0, d / TREND_FULL_D)) * min(1.0, max(0.0, m_last * 100 / TREND_FULL_M))
+    return Trend(w, d, m_last, m_prior, ds[-1], p, "ok")
 
 
 def scoring_oi(f, ctype, oi=None):
-    """The operating income Economics scores and the card's ROIC reads (E127): the DCF's
-    normal (valuation_oi) only when the trend is up - the newest quarter's margin above
-    the same quarter a year earlier - otherwise min(TTM, that normal), which is the TTM
-    (valuation_oi is never below it). A trough scored on a normal it is not climbing
+    """The operating income Economics scores and the card's ROIC reads (E127, E130):
+        TTM + w x (the DCF's normal - TTM),  w = trend_weight(f).w
+    valuation_oi is never below the TTM, so this runs from the TTM (no recovery in the
+    adjusted quarters) to the normal (the newest quarter 2 pt or more above a year
+    earlier, at a margin of 1% or more). A trough scored on a normal it is not climbing
     back to lifted ELV (margins falling every year since 2021) from ROIC < WACC to a
     +5.75 spread and HOLD -> HOLD/Accumulate."""
     oi = f.operating_income if oi is None else oi
@@ -2503,7 +2545,39 @@ def scoring_oi(f, ctype, oi=None):
     norm = valuation_oi(f, ctype, oi)
     if ttm is None or norm is None:
         return ttm
-    return norm if (norm > ttm and quarter_margin_up(f)) else min(ttm, norm)
+    if norm <= ttm:
+        return norm
+    return ttm + trend_weight(f).w * (norm - ttm)
+
+
+def _scoring_basis(oi_s, oi_m, oi_r):
+    """"ttm" when the scoring EBIT is the TTM, "normal" when it is the DCF's normal,
+    "blend" between (E130)."""
+    if oi_s is None or oi_m is None or oi_s <= oi_m + 1e-6:
+        return "ttm"
+    return "normal" if (oi_r is None or oi_s >= oi_r - 1e-6) else "blend"
+
+
+NO_QUARTERS_FLAG = "ไม่มีข้อมูลรายไตรมาส ให้คะแนนจาก TTM"
+
+
+def trend_flag(f, t, oi_s, oi_r):
+    """The card's line for the E130 trend weight (Thai), with w and d."""
+    rev = f.revenue
+    tail = (f"terminal ROIC ของ DCF ใช้ margin ปกติ ${oi_r/1e9:.2f}B ({oi_r/rev*100:.1f}%)")
+    if t.reason == "no_quarters":
+        return (NO_QUARTERS_FLAG + f": Economics และ ROIC บนการ์ดใช้ EBIT TTM "
+                f"${f.operating_income/1e9:.2f}B (w = 0); " + tail)
+    if t.reason == "no_year_ago":
+        return (f"ไม่มีไตรมาสเดียวกันของปีก่อนให้เทียบ ให้คะแนนจาก TTM: Economics และ ROIC บนการ์ดใช้ EBIT TTM "
+                f"${f.operating_income/1e9:.2f}B (w = 0); " + tail)
+    why = ("ไตรมาสล่าสุดขาดทุน จึงไม่นับว่าฟื้น" if t.m_last <= 0 else
+           "ไม่สูงกว่าปีก่อน" if t.d_pts <= 0 else
+           f"w = clamp(d/{TREND_FULL_D:.0f}) x clamp(margin/{TREND_FULL_M:.0f}%)")
+    return (f"Economics และ ROIC บนการ์ดใช้ EBIT ${oi_s/1e9:.2f}B ({oi_s/rev*100:.1f}%) = TTM + w x "
+            f"(margin ปกติ − TTM), w = {t.w:.2f}: margin ไตรมาสล่าสุด {t.last} หลังปรับรายการครั้งเดียว "
+            f"{t.m_last*100:.2f}% เทียบไตรมาสเดียวกันปีก่อน {t.prior} {t.m_prior*100:.2f}% "
+            f"(d = {t.d_pts:+.2f} จุด; {why}); " + tail)
 
 
 def roic_basis(f, ctype, ebit_of):
@@ -3173,6 +3247,8 @@ def _key_metrics(f, cap, gr, dil, pv, pi, ex, fv_disagreement, ctype=CompanyType
             "roic_measured_pct": _pct(cap.roic_measured, 2) if cap.rd else None,
             "roic_valuation_pct": _pct(cap.roic_used, 2),
             "roic_scoring_basis": cap.scoring_basis,
+            "roic_trend_w": round(cap.trend_w, 4),
+            "roic_trend_d_pts": None if cap.trend_d is None else round(cap.trend_d, 3),
             "roic_ebit": round(cap.roic_ebit, 0) if cap.roic_ebit is not None else None,
             "roic_ic": round(cap.roic_ic, 0) if cap.roic_ic is not None else None,
             "roic_ic_addback": round(cap.roic_ic_addback, 0),
