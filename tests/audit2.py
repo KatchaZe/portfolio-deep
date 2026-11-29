@@ -1583,8 +1583,10 @@ def _a29():
         bad.append(("a loss quarter counted as up", w))
     a = _A29._facts("ABBV")
     t = E.trend_weight(a)
-    if t.m_prior is None or t.m_prior < a.operating_income_quarters[t.prior] / a.revenue_quarters[t.prior] + 0.02:
-        bad.append(("ABBV year-ago quarter compared with its IPR&D in", t.m_prior))
+    # K5 (E134, E137): ABBV's Q3 2025 carries a third of its $847M 9M-only impairment; its IPR&D is
+    # run-rate for its trailing year, so the adjusted quarter sits ~1.9 pt above the filed one
+    if t.m_prior is None or t.m_prior < a.operating_income_quarters[t.prior] / a.revenue_quarters[t.prior] + 0.01:
+        bad.append(("ABBV year-ago quarter compared as filed", t.m_prior))
     dip = _A29._dip_quarters("ABBV", 0.02)
     fv = [_A29._with_w(x, lambda: _A29._value("ABBV", **dip).anchor_value) for x in (0.0, 1.0)]
     if abs(fv[1] - fv[0]) > 0.01:
@@ -1600,13 +1602,13 @@ def _a29():
     return bad
 
 
-def _a29_switch(f):
-    t = _a29_tw(f)
+def _a29_switch(f, *a):
+    t = _a29_tw(f, *a)
     return t._replace(w=1.0 if (t.d_pts or 0) > 0 else 0.0)
 
 
-def _a29_no_loss_ramp(f):
-    t = _a29_tw(f)
+def _a29_no_loss_ramp(f, *a):
+    t = _a29_tw(f, *a)
     return t._replace(w=min(1.0, max(0.0, (t.d_pts or 0) / 2.0)) if t.reason == "ok" else 0.0)
 
 
@@ -1636,6 +1638,64 @@ for _name, _attrs, _mod in (
         setattr(_mod, k, v)
     try:
         _hit = _a29()
+    finally:
+        for k, v in saved.items():
+            setattr(_mod, k, v)
+    print(f"  mutation for {_name}: {len(_hit)} violation(s) found, e.g. {str(_hit[:1])[:160]}")
+    if not _hit:
+        flag("HIGH", f"{_name} cannot fire: its mutant produced no violation")
+
+hdr("A30", "round K5: quarter add-back on the trailing year, level test + guarded base + seasonality, RevDCF shows its margin, raw extraction (E134-E137)")
+from tests import test_round_k5 as _A30  # noqa: E402
+_a30_tw = E.trend_weight
+
+
+def _a30():
+    bad = []
+    g = _A30._facts("GILD")
+    win = _A27_OT.window_addbacks(g, max(g.revenue_quarters))
+    if abs(sum(win.values()) - g.one_time_addback) > 0.01 * g.one_time_addback:
+        bad.append(("GILD TTM window does not sum to the TTM add-back", round(sum(win.values()) / 1e9, 2)))
+    if E.trend_weight(g).w < 0.99:
+        bad.append(("GILD newest quarter above its normal not scored near it", E.trend_weight(g).w))
+    for t in ("HOG", "BIIB", "F"):
+        f = _A30._facts(t)
+        ds = sorted(d for d in f.operating_income_quarters if f.revenue_quarters.get(d))
+        f2, _ = _A30._next_quarter(f, min(_A30._adj(f, d) for d in ds[-3:]))
+        w = E.trend_weight(f2, E._classified(f)[0]).w
+        if w >= 0.5:
+            bad.append((t + " flat next quarter lifted", round(w, 2)))
+    if E.trend_weight(_A30._facts("LYV")).w > 0.05:
+        bad.append(("LYV seasonal Q3 read as a recovery", E.trend_weight(_A30._facts("LYV")).w))
+    v = _A30._value("ELV")
+    if abs(v.key_metrics["terminal_margin_pct"] - v.key_metrics["dcf_margin_target_pct"]) > 0.051 or \
+            any("terminal margin FLOORED" in x for x in v.flags):
+        bad.append(("ELV RevDCF display is not the margin it runs on", v.key_metrics["terminal_margin_pct"]))
+    from pipeline import normalize as _N
+    q = _N.build("ZZZ", _A30._cf()).impairment_quarters or {}
+    if abs(q.get("2026-06-30", 0) - 200) > 1e-6 or abs(q.get("2025-09-30", 0) - 100) > 1e-6:
+        bad.append(("raw companyfacts: YTD-only quarters not extracted", q))
+    return bad
+
+
+def _a30_no_level(f, *a):
+    t = _a30_tw(f, *a)
+    return t._replace(w=t.w_trend * min(1.0, max(0.0, (t.m_last or 0) * 100))) if t.reason == "ok" else t
+
+
+_hit = _a30()
+print(f"  A30: {len(_hit)} violation(s): GILD window + level, HOG/BIIB/F flat next quarter, LYV season, ELV RevDCF margin, raw YTD")
+if _hit:
+    flag("HIGH", f"A30 round-k5 guard: {_hit[:2]}")
+for _name, _attrs, _mod in (
+        ("A30 X1 quarter cap on the quarter's own revenue", {"WINDOW_DAYS": 0}, _A27_OT),
+        ("A30 X2 no level test", {"trend_weight": _a30_no_level}, E),
+        ("A30 X3 no seasonality", {"is_seasonal": lambda adj, ds: False}, E)):
+    saved = {k: getattr(_mod, k) for k in _attrs}
+    for k, v in _attrs.items():
+        setattr(_mod, k, v)
+    try:
+        _hit = _a30()
     finally:
         for k, v in saved.items():
             setattr(_mod, k, v)

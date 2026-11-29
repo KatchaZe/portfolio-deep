@@ -53,7 +53,7 @@ def _pair(f):
 
 def _with_w(w, fn):
     orig = E.trend_weight
-    E.trend_weight = lambda f: orig(f)._replace(w=w)
+    E.trend_weight = lambda f, *a, **k: orig(f, *a, **k)._replace(w=w)
     try:
         return fn()
     finally:
@@ -166,7 +166,8 @@ def test_E130_elv_does_not_flip_on_a_tenth_of_a_point():
           f"{lo.recommendation} / {hi.recommendation}")
     check(abs((hi.composite or 0) - (lo.composite or 0)) <= 0.1 and abs((hi.E_econ or 0) - (lo.E_econ or 0)) <= 0.25,
           "ELV +-0.09 pt: composite and Economics barely move", f"{lo.composite}/{hi.composite} {lo.E_econ}/{hi.E_econ}")
-    check(abs(hi.key_metrics["roic_trend_w"] - 0.045) < 0.002, "ELV +0.09 pt: w = 0.045", str(hi.key_metrics["roic_trend_w"]))
+    # E135: ELV is seasonal, so its base is the median of its Q3s (3.2%), not Q3 2025 alone: w 0 both sides (K4: 0.045)
+    check(hi.key_metrics["roic_trend_w"] <= 0.05, "ELV +0.09 pt: w <= 0.05", str(hi.key_metrics["roic_trend_w"]))
 
 
 def test_E130_amcx_loss_quarter_gets_no_uplift():
@@ -183,15 +184,18 @@ def test_E130_amcx_loss_quarter_gets_no_uplift():
 
 
 def test_E130_abbv_up_is_not_last_years_iprd():
+    """E134: the year-ago quarter takes its share of its own trailing year's add-back. ABBV's 2025 IPR&D is
+    within 3x its median for that year (run-rate under the TTM rule), so the guard (E135) carries the case:
+    the base is the median of the 4 quarters before, above the year-ago quarter's 12-14%."""
     f = _facts("ABBV")
     last, prior = _pair(f)
-    filed = f.operating_income_quarters[prior] / f.revenue_quarters[prior]
-    check(_adj(f, prior) > filed + 0.02, "ABBV's year-ago quarter (Q3 2025) is compared after its IPR&D add-back",
-          f"{_adj(f, prior):.4f} vs filed {filed:.4f}")
+    check(abs(one_time.quarter_addbacks(f).get(prior, 0.0) - one_time.window_addbacks(f, prior).get(prior, 0.0)) < 1.0,
+          "ABBV's year-ago quarter is adjusted on its own trailing year", prior)
     t = E.trend_weight(f)
+    filed = f.operating_income_quarters[prior] / f.revenue_quarters[prior]
     filed_d = (f.operating_income_quarters[last] / f.revenue_quarters[last] - filed) * 100
-    check(t.d_pts < filed_d - 2.0, "ABBV: d on adjusted quarters is smaller than on the filed ones",
-          f"{t.d_pts:.2f} vs filed {filed_d:.2f}")
+    check(t.m_base > t.m_prior + 0.05 and t.d_pts < filed_d - 2.0,
+          "ABBV: d is read on the guarded base, not the depressed Q3 2025", f"{t.d_pts:.2f} vs filed {filed_d:.2f}")
 
 
 def test_E130_gild_compares_clean_quarters():
@@ -203,15 +207,17 @@ def test_E130_gild_compares_clean_quarters():
     q2 = "2026-06-30"
     check(_adj(f, q2) > f.operating_income_quarters[q2] / f.revenue_quarters[q2] + 0.2,
           "GILD Q2 2026 (filed only as 6M YTD) gets its IPR&D add-back", f"{_adj(f, q2):.4f}")
-    check(t.w == 0.0 and _value("GILD").key_metrics["roic_scoring_basis"] == "ttm",
-          "GILD: clean Q3 2026 below clean Q3 2025 (d -1.1 pt): w 0, scored on the TTM", f"{t.d_pts:.2f} {t.w}")
+    check(t.w_trend == 0.0 and t.w_level >= 0.99 and _value("GILD").key_metrics["roic_scoring_basis"] == "normal",
+          "GILD: clean Q3 2026 below clean Q3 2025 (no trend), but above its normal (E135 level): scored on the normal",
+          f"{t.d_pts:.2f} {t.w_trend} {t.w_level}")
 
 
 def test_E130_unh_keeps_its_uplift():
+    """E135: UNH's Q3 2026 (5.8%) is above Q3 2025 but below the median of the 4 quarters before it (the
+    H1 2026 rebound, 8.1% and 7.1%) and at its TTM: neither test sees a climb to its 8.3% normal."""
     t = E.trend_weight(_facts("UNH"))
-    v = _value("UNH")
-    check(t.d_pts > 1.9 and t.w > 0.95 and v.key_metrics["roic_scoring_basis"] in ("normal", "blend"),
-          "UNH Q3 2026 5.8% vs 3.8%: w ~1, scored on its normal", f"{t.d_pts:.2f} {t.w:.3f}")
+    check(abs(t.w - max(t.w_trend, t.w_level)) < 1e-12 and t.w < 0.5 and t.m_base > t.m_prior,
+          "UNH: w = max(trend, level) on the guarded base, below 0.5", f"{t.d_pts:.2f} {t.w:.3f} base {t.m_base:.4f}")
 
 
 def test_E130_flag_names_w_and_d_in_thai():

@@ -175,8 +175,9 @@ def test_E127_elv_meli_scored_on_the_ttm_unh_keeps_its_rebound():
           "ELV: HOLD on ROIC < WACC (6.85% vs 7.37%), as at main", f"{v.recommendation} {v.key_metrics['spread_pct']}")
     check(_value3("MELI").recommendation == "HOLD / Accumulate", "MELI back to HOLD / Accumulate")
     u = _value3("UNH")
-    check(E.trend_weight(_facts3("UNH")).w >= 0.99 and u.key_metrics["roic_scoring_basis"] in ("normal", "blend"),
-          "UNH: Q3 2026 above Q3 2025, so it keeps the normal-margin score", u.key_metrics["roic_scoring_basis"])
+    # E135 (round K5): UNH's Q3 2026 sits at its TTM and below the 4 quarters before it, so its weight is small
+    check(E.trend_weight(_facts3("UNH")).w < 0.5 and u.key_metrics["roic_scoring_basis"] in ("ttm", "blend"),
+          "UNH: Q3 2026 at its TTM, scored mostly on the TTM (E135)", u.key_metrics["roic_scoring_basis"])
     a = _value3("AMCX")
     check(a.key_metrics["roic_scoring_basis"] == "ttm" and a.E_econ <= 1.25,
           "AMCX (secular decline): Economics not lifted", f"{a.key_metrics['roic_scoring_basis']} {a.E_econ}")
