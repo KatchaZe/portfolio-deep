@@ -1474,7 +1474,7 @@ def _a27_keep_comp(f, scores, notes, unc=None, anc=None):
 
 
 for _name, _attrs, _mod in (
-        ("A27 X1 Kd on raw TTM EBIT", {"valuation_oi": lambda f, ctype: E.returns_oi(f, f.operating_income, f.revenue)}, E),
+        ("A27 X1 Kd on raw TTM EBIT", {"valuation_oi": lambda f, ctype, oi=None: E.returns_oi(f, f.operating_income if oi is None else oi, f.revenue)}, E),
         ("A27 X2 no spike rule", {"SPIKE_MULTIPLE": 1e9}, _A27_OT),
         ("A27 X3 no router guards", {"STANDARD_MIN_REVENUE": 0.0, "STANDARD_MIN_TTM_MARGIN": -1e9}, _A24_CT),
         ("A27 X4 5% cliff back", {"_dcf_target_margin": _a27_cliff}, E),
