@@ -42,8 +42,10 @@ def run():
         for s in (v.D, v.E_exec, v.E_econ, v.P):
             if s is not None and not (0 <= s <= 5):
                 failures.append(f"{t}: score {s} out of 0-5")
-        if v.composite is None or not (0 <= v.composite <= 5):
-            failures.append(f"{t}: composite {v.composite} invalid")
+        # E125: a NOT RATED row carries no composite
+        if (v.composite is None) != (v.recommendation == "NOT RATED") or \
+                (v.composite is not None and not (0 <= v.composite <= 5)):
+            failures.append(f"{t}: composite {v.composite} invalid for {v.recommendation}")
         if not v.recommendation or not v.verdict:
             failures.append(f"{t}: missing recommendation/verdict")
         if v.signal not in ("BUY", "HOLD", "SELL", None):

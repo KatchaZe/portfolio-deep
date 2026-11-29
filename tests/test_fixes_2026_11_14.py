@@ -697,7 +697,7 @@ def test_not_rated_each_reason():
         assert why, (name, why)
         f.flags = list(flags)
         comp, reco = E._overall(f, dict(_GOOD), [], kw["unc"], kw["anc"])
-        assert reco == "NOT RATED" and comp is not None, (name, comp, reco)
+        assert reco == "NOT RATED" and comp is None, (name, comp, reco)     # E125: withheld
         assert any(x.startswith("NOT RATED") for x in f.flags), (name, f.flags)
     # the share the primary model does NOT use cannot rate a row out
     f = FinancialFacts("NRX")
@@ -720,7 +720,8 @@ def test_floored_young_engine_row_is_not_rated():
     v = E.DeepV82Engine().evaluate(FinancialFacts("YNGCO", **kw), rf=RF)
     assert v.young_dcf["floored"] is True
     assert v.recommendation == "NOT RATED" and v.signal is None, (v.recommendation, v.signal)
-    assert v.composite is not None and v.stars, v.composite        # fundamentals still shown
+    assert v.composite is None and not v.stars, v.composite        # E125: withheld
+    assert None not in (v.D, v.E_exec, v.E_econ), (v.D, v.E_exec, v.E_econ)   # pillars still shown
     assert any("liquidation" in x for x in v.flags if x.startswith("NOT RATED")), v.flags
     assert v.verdict.startswith("NOT RATED"), v.verdict
     print("floored young engine row -> NOT RATED, signal None OK")
