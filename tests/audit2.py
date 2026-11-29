@@ -1458,7 +1458,7 @@ if _hit:
 _a27_old_target = E._dcf_target_margin
 
 
-def _a27_cliff(f, m_now, own=None):
+def _a27_cliff(f, m_now, own=None, m_adj=0.0):
     ind = getattr(f, "industry_margin", None)
     if m_now < E.TERMINAL_MARGIN_FLOOR and ind and ind > m_now:
         return ind, "mutant"
@@ -1486,6 +1486,74 @@ for _name, _attrs, _mod in (
         setattr(_mod, k, v)
     try:
         _hit = _a27()
+    finally:
+        for k, v in saved.items():
+            setattr(_mod, k, v)
+    print(f"  mutation for {_name}: {len(_hit)} violation(s) found, e.g. {str(_hit[:1])[:160]}")
+    if not _hit:
+        flag("HIGH", f"{_name} cannot fire: its mutant produced no violation")
+
+hdr("A28", "round K3: spike add-back continuous at 3x, ROIC capital = add-back inside its EBIT, Economics on the normal only on an up quarter, coverage on the scored EBIT, own/industry blend, fallback held to 10% (E126-E129)")
+from tests import test_round_k3 as _A28  # noqa: E402
+
+
+def _a28():
+    bad = []
+    run = _A28._gild_run()
+    e = [_A28._gild_charge(run * k)[0].operating_income for k in (2.99, 3.01)]
+    if abs(e[1] - e[0]) > 0.03 * run:
+        bad.append(("GILD EBIT jumps across 3x", round((e[1] - e[0]) / 1e9, 2)))
+    f = _A28._facts("GILD")
+    _, inside = E.roic_basis(f, E._company_type(f), E.valuation_oi)
+    if abs(inside) > 1.0:
+        bad.append(("GILD valuation capital carries an add-back its lifted EBIT does not", round(inside / 1e9, 2)))
+    if _A28._value3("ELV").key_metrics.get("roic_scoring_basis") != "ttm":
+        bad.append(("ELV scored on a normal it is not climbing back to",))
+    c = _A28._dip("COST", -0.02).key_metrics.get("kd_coverage_x")
+    if c is None or c > 0:
+        bad.append(("COST at -2% keeps a positive coverage", c))
+    cost = _A28._facts("COST")
+    cost.industry_margin = 0.10
+    tg = [E._dcf_target_margin(cost, 0.03, own)[0] for own in (0.049, 0.051)]
+    if abs(tg[1] - tg[0]) > 0.005:
+        bad.append(("target jumps at own median 5%", [round(x, 4) for x in tg]))
+    ax = _A28._value("AXON", net_income=-1e6, **_A28._margin("AXON", 0.10, clean=True))
+    if (ax.anchor_value or 0) > 50:
+        bad.append(("AXON EPS<=0 fallback on the full 33% industry margin", ax.anchor_value))
+    return bad
+
+
+_hit = _a28()
+print(f"  A28: {len(_hit)} violation(s): GILD 3x, GILD capital, ELV basis, COST coverage, own 5%, AXON fallback")
+if _hit:
+    flag("HIGH", f"A28 round-k3 guard: {_hit[:2]}")
+_a28_rb = E.roic_basis
+
+
+def _a28_full_ic(f, ctype, ebit_of):
+    e, _ = _a28_rb(f, ctype, ebit_of)
+    return e, f.one_time_addback
+
+
+def _a28_old_spike(value, revenue, median_share):
+    if not value or value <= 0 or not revenue or revenue <= 0 or median_share is None:
+        return 0.0
+    run = median_share * revenue
+    return value - run if value > _A27_OT.SPIKE_MULTIPLE * run else 0.0
+
+
+for _name, _attrs, _mod in (
+        ("A28 X1 spike excess over 1x once past 3x", {"spike_excess": _a28_old_spike}, _A27_OT),
+        ("A28 X2 capital takes the whole add-back", {"roic_basis": _a28_full_ic}, E),
+        ("A28 X3 Economics on the normal whatever the trend", {"scoring_oi": lambda f, c, oi=None: E.valuation_oi(f, c, oi)}, E),
+        ("A28 X4 coverage on the DCF normal", {"COVERAGE_ON": "valuation"}, E),
+        ("A28 X5 own weight switches at 5%", {"stage_weight": lambda own: 1.0 if (own or 0) >= 0.05 else 0.0}, E),
+        ("A28 X6 fallback on the full industry margin", {"STAGE_MARGIN_END": 1.0}, E)):
+    saved = {k: getattr(_mod, k) for k in _attrs}
+    for k, v in _attrs.items():
+        setattr(_mod, k, v)
+    try:
+        _hit = _a28()
     finally:
         for k, v in saved.items():
             setattr(_mod, k, v)
