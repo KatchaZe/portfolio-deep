@@ -729,6 +729,7 @@ class _Anchor:
         self.fy_ends = fy_ends        # income-statement fiscal-year ends, newest first
         self.prior_fallbacks = set()  # tags whose prior-year value is the prior FY end
         self.notes = []               # flags raised while a field was read
+        self.quarter_calendar = {}    # {quarter end: revenue}, set by _extract (E137)
 
 
 def _live_tags(x, ladder, at):
@@ -780,11 +781,20 @@ def _annual(x, ladder, at):
     return _or(x.annual_series(t, p) for t, p in _live_tags(x, ladder, at))
 
 
-def _ytd_quarters(x, t, p):
+def _ytd_quarters(x, t, p, cal=None):
     """x.quarters(t, p) plus each quarter filed only inside a year-to-date figure: the
     YTD to that quarter's end less the YTD to the quarter before it, same start (GILD's
     2026 10-Qs tag acquired IPR&D for 6M and 9M only; its $12.04B Q2 charge had no
-    quarter of its own)."""
+    quarter of its own).
+
+    E137 (V6): with the filer's quarter calendar `cal` ({quarter end: revenue}), a
+    year-to-date or full-year figure with no earlier one to difference against (ABBV's
+    2025 intangible impairment, $847M, filed for 9M and FY only) is attributed too. Its
+    residual (the figure less the quarters already known inside it) goes to the one
+    quarter inside it that has no value when there is one (pinned by differencing
+    against the reported quarters), else it is spread over the quarters without a value
+    in proportion to their revenue. Nothing is attributed when the residual is not
+    positive or every quarter inside the figure already has a value."""
     out = dict(x.quarters(t, p))
     es = [e for e in x.entries(t, p) if e.get("start") and e.get("val") is not None]
     for e in es:
@@ -793,20 +803,36 @@ def _ytd_quarters(x, t, p):
         prev = [b for b in es if b["start"] == e["start"] and 80 <= _days(b["end"], e["end"]) <= 100]
         if prev:
             out[e["end"]] = e["val"] - max(prev, key=lambda b: b["end"])["val"]
+    if cal:
+        cal_ds = sorted(d for d in cal if cal.get(d))
+        for e in sorted((e for e in es if 150 <= _span(e) <= 380), key=lambda e: (e["end"], _span(e))):
+            inside = [d for d in cal_ds if _days(e["start"], d) >= 75 and _days(d, e["end"]) >= -7]
+            if not inside:
+                continue
+            known = {d: next((v for k, v in out.items() if abs(_days(k, d)) <= 7), None) for d in inside}
+            free = [d for d, v in known.items() if v is None]
+            resid = e["val"] - sum(v for v in known.values() if v is not None)
+            if not free or resid <= 0:
+                continue
+            rv = sum(cal[d] for d in free)
+            for d in free:
+                out[d] = resid * cal[d] / rv if rv > 0 else resid / len(free)
     return dict(sorted(out.items(), reverse=True))
 
 
 def _quarters_max(x, ladder, at):
     """Per quarter end, the largest value among the live tags of one group of
     overlapping concepts (the quarterly twin of _ttm_max), a fiscal Q4 derived as
-    FY - 9M like every quarter series (E130: a year-end impairment lands in its Q4).
+    FY - 9M like every quarter series (E130: a year-end impairment lands in its Q4), a
+    YTD or FY figure with no earlier one attributed on the revenue calendar (E137).
     The derived-Q4 bookkeeping is left as it was: these series do not name the
     income statement's quarters."""
     keep = set(x.q4_derived)
+    cal = getattr(at, "quarter_calendar", None)
     out = {}
     try:
         for t, p in _live_tags(x, ladder, at):
-            for d, v in _ytd_quarters(x, t, p).items():
+            for d, v in _ytd_quarters(x, t, p, cal).items():
                 if v and (d not in out or v > out[d]):
                     out[d] = v
     finally:
@@ -1732,6 +1758,8 @@ def _extract(x, splits, cash_excludes_securities):
     fy_ends = [e for e, _ in (operating["operating_income_annuals_dated"]
                               or revenue["revenue_annuals_dated"])][:12]
     at = _Anchor(x.latest_end(rev_concept), fy_ends)
+    # E137: the revenue quarters are the calendar a YTD-only charge is attributed on
+    at.quarter_calendar = revenue.get("revenue_quarters") or {}
     out = {
         "currency": x.currency(rev_concept) or "USD",
         "accounting_standard": x.standard,
