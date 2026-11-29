@@ -1424,7 +1424,7 @@ def _a27():
     v = _A27._value("AXON")
     if (v.key_metrics.get("kd_coverage_x") or 0) < 3:
         bad.append(("AXON coverage on the trough TTM", v.key_metrics.get("kd_coverage_x")))
-    if not any("above its median" in x for x in _A27._facts("GILD").flags):
+    if not any("above 3x its median" in x for x in _A27._facts("GILD").flags):
         bad.append(("GILD IPR&D spike kept whole",))
     if _A24_CT.classify("Drugs (Biotechnology)", -15.4e6, 70e3, [16.9, -150.4, 17.9, 0.1, 0.2])[0] is not _A24_CT.CompanyType.YOUNG:
         bad.append(("GCTK shape routed standard",))

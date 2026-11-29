@@ -1248,7 +1248,7 @@ class DeepV82Engine(DeepEngine):
         # EVA on ONE basis: the measured return on the capital it was measured on
         # (R&D-capitalized ROIC x R&D-capitalized capital). The median-damped scoring
         # spread x raw capital mixed two bases and read ~43% low for R&D-heavy names.
-        ic_basis = cap.rd[1] if cap.rd else cap.ic
+        ic_basis = cap.ic_val
         eva = ((cap.roic_used - cap.wacc) * ic_basis
                if (cap.roic_used is not None and ic_basis and ic_basis > 0) else None)
         v = Valuation(
@@ -1437,7 +1437,7 @@ class _Capital(NamedTuple):
     roic: Optional[float]           # raw NOPAT / IC
     rd: Optional[tuple]             # rd_capitalize() result when R&D is capitalized
     roic_used: Optional[float]      # ROIC on valuation_oi (R&D/leases capitalized): what the valuation uses
-    roic_scored: Optional[float]    # median-damped ROIC: what Economics scores and the card shows
+    roic_scored: Optional[float]    # median-damped ROIC on scoring_oi: what Economics scores and the card shows
     spread: Optional[float]         # roic_scored - wacc
     roic_map: dict                  # raw per-year ROIC from the trend series
     mcap: Optional[float]
@@ -1448,6 +1448,12 @@ class _Capital(NamedTuple):
     beta_t: float                   # stable-phase beta
     wacc_term: float
     ke_term: float
+    ic_val: Optional[float] = None          # capital of roic_used (R&D-capitalized when it is): EVA's basis
+    roic_measured: Optional[float] = None   # TTM EBIT on capital with the whole add-back (E127)
+    roic_ebit: Optional[float] = None       # scoring_oi: the EBIT roic / roic_scored read (E127)
+    roic_ic: Optional[float] = None         # its capital: book + the add-back inside that EBIT (E126)
+    roic_ic_addback: float = 0.0
+    scoring_basis: str = "ttm"              # "normal" while the newest quarter is up YoY, else "ttm"
 
 
 def relevered_beta(beta_unlevered, debt, equity_mktcap, marginal_tax=None):
@@ -1562,25 +1568,46 @@ def _capital(f, rf, notes, ctype=CompanyType.STANDARD):
                      f"capital as well as EBIT")
     if lease:
         _add_flag(f, f"operating leases ${lease/1e9:.1f}B capitalized into debt+IC (S5)")
-    # Returns and the cost of debt read the operating income the DCF values (E119,
-    # valuation_oi): a cyclical's held to its peak line (E106, E113), and a trough the
-    # DCF reverts away from lifted to the DCF's normal (AXON coverage 0.6x on a 2.6% TTM
-    # while its DCF ran at 33%; ABBV at a forced +2% TTM went HOLD -> SELL on a trough
-    # ROIC its own DCF does not believe). NOPAT itself stays as measured (EPS,
-    # reinvestment and FCFF read it).
-    oi_r = valuation_oi(f, ctype)
-    nopat_r = oi_r * (1 - tax) if oi_r is not None else None
+    # Two ROICs, each on its own EBIT and the capital that EBIT implies (E126, E127):
+    # - valuation (roic_used: terminal ROIC, growth cap, EVA) on the operating income the
+    #   DCF values (E119, valuation_oi): a cyclical's held to its peak line (E106, E113),
+    #   a trough the DCF reverts away from lifted to the DCF's normal;
+    # - scoring (roic, roic_scored: Economics, the card) on scoring_oi: that normal only
+    #   while the newest quarter is above the same quarter a year earlier, else the TTM.
+    # NOPAT itself stays as measured (EPS, reinvestment and FCFF read it).
+    ic_book = ic - f.one_time_addback
+    oi_r, in_r = roic_basis(f, ctype, valuation_oi)
+    oi_s, in_s = roic_basis(f, ctype, scoring_oi)
+    ic_r, ic_s = ic_book + in_r, ic_book + in_s
     if oi_r is not None and f.operating_income is not None and oi_r < f.operating_income - 1e-6:
         _add_flag(f, (f"cyclical at a peak: ROIC measured on EBIT ${oi_r/1e9:.2f}B (margin held "
                       f"to {CYCLE_PEAK_MARGIN_X}x normal), not today's ${f.operating_income/1e9:.2f}B"))
     elif oi_r is not None and f.operating_income is not None and oi_r > f.operating_income + 1e-6:
-        _add_flag(f, (f"ROIC and cost of debt on EBIT ${oi_r/1e9:.2f}B ({oi_r/f.revenue*100:.1f}% "
-                      f"margin, the DCF's normal), not the TTM ${f.operating_income/1e9:.2f}B"))
-    roic = (nopat_r / ic) if (nopat_r is not None and ic and ic > 0) else None
-    rd = rd_capitalize(f.rnd_annuals, oi_r, ic, tax)
+        if oi_s is not None and oi_s > f.operating_income + 1e-6:
+            _add_flag(f, (f"ROIC and Economics on EBIT ${oi_s/1e9:.2f}B ({oi_s/f.revenue*100:.1f}% "
+                          f"margin, the DCF's normal): the newest quarter's margin is above the "
+                          f"same quarter a year earlier"))
+        else:
+            _add_flag(f, (f"Economics and the card's ROIC on the TTM EBIT "
+                          f"${f.operating_income/1e9:.2f}B; the DCF's terminal ROIC on its normal "
+                          f"${oi_r/1e9:.2f}B ({oi_r/f.revenue*100:.1f}%): the newest quarter is "
+                          f"not above the same quarter a year earlier"))
+    nopat_r = oi_r * (1 - tax) if oi_r is not None else None
+    nopat_s = oi_s * (1 - tax) if oi_s is not None else None
+    roic_v = (nopat_r / ic_r) if (nopat_r is not None and ic_r and ic_r > 0) else None
+    roic = (nopat_s / ic_s) if (nopat_s is not None and ic_s and ic_s > 0) else None
+    rd_v = rd_capitalize(f.rnd_annuals, oi_r, ic_r, tax)
+    rd = rd_capitalize(f.rnd_annuals, oi_s, ic_s, tax)
     if rd:
         notes.append(f"R&D-capitalized ROIC {rd[2]*100:.1f}%")
-    roic_used = rd[2] if rd else roic
+    roic_used = rd_v[2] if rd_v else roic_v
+    # a measured ROIC: the TTM EBIT (a cyclical's held to its line) on the capital
+    # carrying the whole add-back, R&D capitalized like the headline
+    oi_m = returns_oi(f, f.operating_income, f.revenue)
+    rd_m = rd_capitalize(f.rnd_annuals, oi_m, ic, tax) if rd else None
+    roic_measured = (rd_m[2] if rd_m else (oi_m * (1 - tax) / ic if (oi_m is not None and ic and ic > 0)
+                                          else None))
+    oi_cov = oi_s if COVERAGE_ON == "scoring" else oi_r
 
     # Prefer the REPORTED market cap: for a depositary listing price x SEC share
     # count is in the wrong unit.
@@ -1590,15 +1617,15 @@ def _capital(f, rf, notes, ctype=CompanyType.STANDARD):
     # the returns: on raw EBIT a bigger peak lowered a levered cyclical's Kd and WACC
     # and raised its fair value above the line (APPS x1.25 -> x3.0: WACC 12.5% -> 10.6%)
     w, ke, kd_pre, wacc_note = wacc_true(rf, beta, mcap, debt_eff or None, f.cash, tax,
-                                         f.interest_expense, oi_r, crp=crp)
-    coverage = (oi_r / f.interest_expense if (oi_r is not None and f.interest_expense
-                                              and f.interest_expense > 0) else None)
+                                         f.interest_expense, oi_cov, crp=crp)
+    coverage = (oi_cov / f.interest_expense if (oi_cov is not None and f.interest_expense
+                                                and f.interest_expense > 0) else None)
     if ("default spread" in wacc_note and debt_eff) or "no debt/weights" in wacc_note:
         _add_flag(f, "WACC: " + wacc_note)              # every degraded-WACC path
     # terminal WACC: same capital structure and Kd, Ke at a stable-growth beta
     beta_t = terminal_beta(beta)
     w_term, ke_term, _, _ = wacc_true(rf, beta, mcap, debt_eff or None, f.cash, tax,
-                                      f.interest_expense, oi_r,
+                                      f.interest_expense, oi_cov,
                                       beta_override=beta_t, crp=crp)
     if abs(beta_t - beta) > 0.4:
         _add_flag(f, (f"terminal beta {beta:.2f} -> {beta_t:.2f} (stable-phase risk fade) - "
@@ -1609,7 +1636,7 @@ def _capital(f, rf, notes, ctype=CompanyType.STANDARD):
     # the measured `roic_used`: damping is prudence in scoring a moat, not a claim
     # about the returns the business earns.
     roic_map = _trend_roic_map(f, tax)
-    roic_scored, norm_note = normalized_roic(roic_used, roic_map)
+    roic_scored, norm_note = normalized_roic(rd[2] if rd else roic, roic_map)
     if norm_note:
         _add_flag(f, norm_note + " — คะแนน Economics และ ROIC บนการ์ดใช้ค่าที่ normalize แล้ว "
                                  "(การประเมินมูลค่ายังใช้ค่าที่วัดได้จริง)")
@@ -1617,7 +1644,11 @@ def _capital(f, rf, notes, ctype=CompanyType.STANDARD):
     return _Capital(beta=beta, tax=tax, nopat=nopat, lease=lease, debt_eff=debt_eff, ic=ic,
                     roic=roic, rd=rd, roic_used=roic_used, roic_scored=roic_scored,
                     spread=spread, roic_map=roic_map, mcap=mcap, wacc=w, ke=ke,
-                    kd_pre=kd_pre, coverage=coverage, beta_t=beta_t, wacc_term=w_term, ke_term=ke_term)
+                    kd_pre=kd_pre, coverage=coverage, beta_t=beta_t, wacc_term=w_term, ke_term=ke_term,
+                    ic_val=(rd_v[1] if rd_v else ic_r), roic_measured=roic_measured,
+                    roic_ebit=oi_s, roic_ic=ic_s, roic_ic_addback=in_s,
+                    scoring_basis=("normal" if (oi_s is not None and oi_m is not None
+                                                and oi_s > oi_m + 1e-6) else "ttm"))
 
 
 def _financial_capital(f, rf, beta, tax, crp):
@@ -1638,7 +1669,8 @@ def _financial_capital(f, rf, beta, tax, crp):
                     ic=eq or 0.0, roic=roe, rd=None, roic_used=roe, roic_scored=roe,
                     spread=(roe - ke) if roe is not None else None, roic_map={}, mcap=mcap,
                     wacc=ke, ke=ke, kd_pre=None, coverage=None, beta_t=beta_t, wacc_term=ke_term,
-                    ke_term=ke_term)
+                    ke_term=ke_term, ic_val=eq or 0.0, roic_measured=roe, roic_ebit=None,
+                    roic_ic=None, roic_ic_addback=0.0, scoring_basis="roe")
 
 
 def _reinvestment(f, nopat, ctype=CompanyType.STANDARD):
@@ -2306,6 +2338,10 @@ def _normal_margin(f):
     return own_normal_margin(_margin_history(f))
 
 
+# E127: the synthetic rating's coverage reads the scoring EBIT ("scoring") or the DCF's
+# normal ("valuation"); see SPEC R93 for the evidence
+COVERAGE_ON = "scoring"
+
 # E122: a firm with no margin of its own above 5% (5-year median under 5%, or none) is
 # at a stage: its target is at least its industry's margin, held to STAGE_MARGIN_END,
 # whatever today's margin. The old rule switched on TODAY's margin (under 5% -> the full
@@ -2354,14 +2390,15 @@ class _MarginPlan(NamedTuple):
     cyc: Optional[object]           # the Cycle, cyclicals only
 
 
-def _margin_plan(f, ctype, m_adj=0.0):
+def _margin_plan(f, ctype, m_adj=0.0, oi=None):
     """The FCFF DCF's margin path, start and target, from facts alone (no capital):
     the DCF reads it with the lease add-back `m_adj`, the cost of debt and the terminal
     ROIC with none (valuation_oi), so both see the same normalization. A cyclical starts
     at today's margin held to its peak line and reverts to its own multi-year median;
     any other firm keeps its own (_dcf_target_margin), or its 5-year median when today
-    sits below it. None when a loss-making firm has no positive median to revert to."""
-    m_now = f.operating_income / f.revenue + m_adj
+    sits below it. None when a loss-making firm has no positive median to revert to.
+    `oi` replaces the TTM operating income (the ROIC basis reads it without the add-back)."""
+    m_now = (f.operating_income if oi is None else oi) / f.revenue + m_adj
     cyc = cycle_of(f) if ctype is CompanyType.CYCLICAL else None
     if cyc is not None:
         norm = cyc.normal_margin
@@ -2387,21 +2424,72 @@ def _margin_plan(f, ctype, m_adj=0.0):
     return _MarginPlan(m_now, target, t_label, 5, 0.0, None)
 
 
-def valuation_oi(f, ctype):
+def valuation_oi(f, ctype, oi=None):
     """The operating income the cost of debt (synthetic rating) and the terminal ROIC
     read (E119): the DCF's start margin (a cyclical's held to its peak line, E113) or,
     when the DCF reverts upward, its target, times today's revenue. A trough TTM the
     DCF does not value is not the firm's debt capacity or its stable-phase return.
     Lease add-back excluded on both sides: interest_expense excludes lease interest.
-    Other firms, and any without a margin plan: returns_oi as before."""
-    oi_r = returns_oi(f, f.operating_income, f.revenue)
+    Other firms, and any without a margin plan: returns_oi as before. `oi` replaces
+    the TTM operating income (E126: the same EBIT without the one-time add-back)."""
+    oi = f.operating_income if oi is None else oi
+    oi_r = returns_oi(f, oi, f.revenue)
     if (ctype not in (CompanyType.STANDARD, CompanyType.CYCLICAL) or oi_r is None
             or not f.revenue or f.revenue <= 0):
         return oi_r
-    plan = _margin_plan(f, ctype)
+    plan = _margin_plan(f, ctype, oi=oi)
     if plan is None:
         return oi_r
     return max(oi_r, plan.target * f.revenue)
+
+
+def quarter_margin_up(f):
+    """True when the newest reported quarter's operating margin (as filed) is above the
+    same quarter a year earlier (330-400 days before); False when either is missing."""
+    from datetime import date
+    oq, rq = f.operating_income_quarters or {}, f.revenue_quarters or {}
+    ds = sorted(d for d in oq if oq.get(d) is not None and rq.get(d))
+    if len(ds) < 2:
+        return False
+    try:
+        last = date.fromisoformat(str(ds[-1])[:10])
+        prior = [(abs((last - date.fromisoformat(str(d)[:10])).days - 364), d) for d in ds[:-1]
+                 if 330 <= (last - date.fromisoformat(str(d)[:10])).days <= 400]
+    except ValueError:
+        return False
+    if not prior:
+        return False
+    p = min(prior)[1]
+    return oq[ds[-1]] / rq[ds[-1]] > oq[p] / rq[p]
+
+
+def scoring_oi(f, ctype, oi=None):
+    """The operating income Economics scores and the card's ROIC reads (E127): the DCF's
+    normal (valuation_oi) only when the trend is up - the newest quarter's margin above
+    the same quarter a year earlier - otherwise min(TTM, that normal), which is the TTM
+    (valuation_oi is never below it). A trough scored on a normal it is not climbing
+    back to lifted ELV (margins falling every year since 2021) from ROIC < WACC to a
+    +5.75 spread and HOLD -> HOLD/Accumulate."""
+    oi = f.operating_income if oi is None else oi
+    ttm = returns_oi(f, oi, f.revenue)
+    norm = valuation_oi(f, ctype, oi)
+    if ttm is None or norm is None:
+        return ttm
+    return norm if (norm > ttm and quarter_margin_up(f)) else min(ttm, norm)
+
+
+def roic_basis(f, ctype, ebit_of):
+    """(EBIT, the part of the TTM one-time add-back inside it) for a ROIC whose EBIT is
+    ebit_of(f, ctype, oi) (E126). The capital takes the add-back exactly as far as the
+    EBIT does: all of it when the EBIT is the TTM, none when the EBIT is a normal margin
+    the add-back does not move. Before, the add-back reached invested capital but not a
+    NOPAT lifted to the target, so a bigger GILD charge raised FV and lowered the rating."""
+    e = ebit_of(f, ctype)
+    a = f.one_time_addback
+    if e is None or not a or f.operating_income is None:
+        return e, 0.0
+    e0 = ebit_of(f, ctype, f.operating_income - a)
+    return e, (e - e0) if e0 is not None else a
 
 
 def _dcf_inputs(f, cap, gr, ctype, rf):
@@ -3046,7 +3134,13 @@ def _key_metrics(f, cap, gr, dil, pv, pi, ex, fv_disagreement, ctype=CompanyType
             # requires the same number
             "roic_adj_pct": _pct(cap.roic_scored, 2) if cap.rd else None,
             # before median damping, so the normalisation is inspectable
-            "roic_measured_pct": _pct(cap.roic_used, 2) if cap.rd else None,
+            # the TTM measured, not a normal: R&D-capitalized like the headline (E127)
+            "roic_measured_pct": _pct(cap.roic_measured, 2) if cap.rd else None,
+            "roic_valuation_pct": _pct(cap.roic_used, 2),
+            "roic_scoring_basis": cap.scoring_basis,
+            "roic_ebit": round(cap.roic_ebit, 0) if cap.roic_ebit is not None else None,
+            "roic_ic": round(cap.roic_ic, 0) if cap.roic_ic is not None else None,
+            "roic_ic_addback": round(cap.roic_ic_addback, 0),
             "spread_pct": _pct(cap.spread, 2),
             # anything comparing two ROICs must first agree on this basis
             "roic_basis": ("roe_book_equity" if ctype is CompanyType.FINANCIAL

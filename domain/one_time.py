@@ -9,8 +9,9 @@ describe the past, not the run-rate, come out of EBIT first:
   acquired IPR&D    last 4 fiscal years at > 1% of revenue is how the firm operates
                     (Damodaran: a "one-time" charge every year is an operating expense).
                     A recurring charge that spikes above SPIKE_MULTIPLE x its own 4-year
-                    median share of revenue has only the excess over that median added
-                    back (E120): the median is the run-rate, the spike is the deal (GILD
+                    median share of revenue has only the excess over that 3x added back
+                    (E120, E126): 3x the median is what the firm's own run-rate can
+                    explain, the rest is the deal, and the add-back rises from 0 (GILD
                     TTM acquired IPR&D $12.71B, 41% of revenue, vs a ~3.9% median:
                     Arcellx, Tubulis, Ouro in Q2 2026).
   one-time gain     the mirror (E79): a gain the filer's own lines put inside operating
@@ -28,9 +29,9 @@ MAX_ADDBACK_SHARE = 0.25
 # the charges were deducted for tax, so the add-back comes back taxed at the marginal
 # rate they saved (Damodaran's US marginal rate, sources.damodaran.MARGINAL_TAX_US)
 ADDBACK_TAX_RATE = 0.25
-# E120: a recurring charge above this multiple of its own median share of revenue (the
-# newest RECURRING_OF fiscal years) is a spike; only the excess over the median is added
-# back, and the total add-back still stops at MAX_ADDBACK_SHARE of revenue
+# E120/E126: a recurring charge above this multiple of its own median share of revenue
+# (the newest RECURRING_OF fiscal years) is a spike; only the excess over this multiple
+# is added back, and the total add-back still stops at MAX_ADDBACK_SHARE of revenue
 SPIKE_MULTIPLE = 3.0
 
 
@@ -53,12 +54,13 @@ def _median_share(dated, revenue_dated):
 
 
 def spike_excess(value, revenue, median_share):
-    """The part of a recurring charge above its run-rate: value - median x revenue when
-    value is over SPIKE_MULTIPLE x that run-rate, else 0.0."""
+    """The part of a recurring charge above SPIKE_MULTIPLE x its run-rate (median share
+    x revenue): max(0, value - 3 x run-rate). It rises from 0 at 3x with the charge (E126:
+    excess over 1x once past 3x jumped from 0 to 2x the run-rate, +$2.38B GILD EBIT for a
+    +$40M charge)."""
     if not value or value <= 0 or not revenue or revenue <= 0 or median_share is None:
         return 0.0
-    run = median_share * revenue
-    return value - run if value > SPIKE_MULTIPLE * run else 0.0
+    return max(0.0, value - SPIKE_MULTIPLE * median_share * revenue)
 
 
 def _gain(ff):
@@ -92,9 +94,10 @@ def normalize_operating_income(ff):
             if ex > 0:
                 ff.flags.append(f"{name} ${ttm/1e9:.2f}B recurs but spikes "
                                 f"{ttm/(med*rev):.1f}x its {RECURRING_OF}-year median "
-                                f"({med:.1%} of revenue): ${(ttm-ex)/1e9:.2f}B kept in EBIT as "
-                                f"the run-rate, the ${ex/1e9:.2f}B excess added back")
-                parts.append((name + " above its median", ex))
+                                f"({med:.1%} of revenue): ${(ttm-ex)/1e9:.2f}B kept in EBIT "
+                                f"({SPIKE_MULTIPLE:.0f}x the run-rate), the ${ex/1e9:.2f}B "
+                                f"excess added back")
+                parts.append((name + f" above {SPIKE_MULTIPLE:.0f}x its median", ex))
                 continue
             ff.flags.append(f"{name} ${ttm/1e9:.2f}B kept in EBIT: it recurs (filed in "
                             f"{RECURRING_YEARS}+ of the last {RECURRING_OF} years), so it is "

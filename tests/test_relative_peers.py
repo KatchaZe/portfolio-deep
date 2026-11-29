@@ -303,7 +303,7 @@ class IndustryAndOneTime(unittest.TestCase):
         self.assertEqual((add, y["operating_income"]), (0.0, -2.4e9))   # recurs at its run-rate: an operating cost
         x["acquired_iprd_ttm"] = 10e9                                    # E120: 3.2x its median share
         y, add = peers.normalized(x)
-        self.assertAlmostEqual(add, 10e9 - 3e9 / 29e9 * 30e9)           # only the excess over the median
+        self.assertAlmostEqual(add, 10e9 - 3 * 3e9 / 29e9 * 30e9)       # only the excess over 3x the median (E126)
 
     def test_mixed_industry_fit_is_marked_weak(self):
         pts = [dict(pt(f"C{i}", 1 + 10 * m, m, .1), sic=["2844", "cosmetics"])
