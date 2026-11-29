@@ -187,7 +187,8 @@ def test_ref_thresholds_equal_the_code():
     # DCF length and caps
     hi_, tot = E.MOAT_PERIODS["wide"]
     _has("dcf", f"WACC + {pc(E.WIDE_SPREAD)}%", f"โต {hi_} ปี + fade ถึงปีที่ {tot}", f"≤{pc(E.GROWTH_CAP)}%",
-         f"− {pc(E.WACC_G_MIN_SPREAD)}%", f"เกิน {g(E.DCF_TERMINAL_HEAVY)}%", f"ต่ำกว่า {pc(E.TERMINAL_MARGIN_FLOOR)}%",
+         f"− {pc(E.WACC_G_MIN_SPREAD)}%", f"เกิน {g(E.DCF_TERMINAL_HEAVY)}%", f"(มัธยฐาน − {pc(E.STAGE_BLEND[0])}%) ÷ {pc(E.STAGE_BLEND[1] - E.STAGE_BLEND[0])}%",
+         f"อุตสาหกรรมไม่เกิน {pc(E.STAGE_MARGIN_END)}%",
          f"มี ≥{E.NORMALIZE_MIN_YEARS - 1}" if False else "ประวัติไม่ถึง 4 ปี")
     for at, name in E.ACCELERATION_VERDICTS[:3]:
         _has("revdcf", name, f"{g(at)}×")
