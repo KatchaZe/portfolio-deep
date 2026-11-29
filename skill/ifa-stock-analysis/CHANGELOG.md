@@ -1,3 +1,13 @@
+# v9.0 build 2026-11-29d (engine copy rebuilt: round K3, K2 verifier F1-F4)
+- One-off spike: add back the excess over 3x the 4-year median (from 0 at 3x, no jump);
+  ROIC capital carries the add-back only as far as its EBIT does. GILD still at the 25% cap.
+- Economics and Kd coverage read the DCF's normal margin only when the newest quarter is above
+  the same quarter a year earlier, else the TTM: ELV HOLD, MELI HOLD / Accumulate; UNH keeps
+  its rebound. The DCF and terminal ROIC keep the normal margin. roic_measured_pct is measured again.
+- Thin-margin target blends industry (held to 10%) and own 5y median across an own median of
+  3%-7%; the 5% switch is gone. No-equity fallback holds the industry margin to 10% (AXON
+  EPS <= 0 no longer $107.92 on 33%).
+
 # v9.0 build 2026-11-29c (engine copy rebuilt: round K2, one margin view)
 - Kd coverage, terminal ROIC and scored ROIC read the DCF's own margin, not a trough TTM:
   AXON coverage 0.60x -> Kd 4.9%; GILD WACC 9.9% -> 8.1%; ABBV at a +2% TTM stays HOLD.

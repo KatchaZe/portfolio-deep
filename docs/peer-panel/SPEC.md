@@ -568,3 +568,28 @@ its normal margin with the full consensus path (sources.cycle.normal_floor).
 
 R90 NOT RATED composite (E125, amends B1). A NOT RATED row carries no composite and no stars; D, E, E and P stay.
 
+## Resolutions 2026-11-29c (round K3; K2 verifier F1-F4; user decisions; scored)
+
+R91 Spike add-back (E126, amends R85). A recurring restructuring or acquired IPR&D series adds back
+max(0, TTM - SPIKE_MULTIPLE x its 4-year median share x revenue), the same per fiscal year; the total stays under 25%
+of revenue. Every ROIC (scored and valuation) puts into invested capital exactly the part of the add-back its EBIT
+carries (roic_basis): all of it on the TTM, none on a normal margin the add-back does not move.
+
+R92 Scoring margin (E127, amends R84). Economics, the card's ROIC, the spread and the sector-relative leg read
+scoring_oi: the DCF's normal (valuation_oi) only when the newest reported quarter's operating margin (as filed) is
+above the same quarter a year earlier (330-400 days), otherwise the TTM (min(TTM, normal)). Missing quarters = not up.
+The FCFF DCF's margin path, the terminal ROIC, the growth cap and EVA keep valuation_oi. "normal margin" here is the
+DCF's normal (valuation_oi), never below the TTM; a literal min(TTM, 5-year median) would also cut every firm above
+its median, which no finding asked for.
+
+R93 Coverage basis (E127). The synthetic rating's coverage, Kd and both WACCs read the scoring EBIT
+(deep_v82.COVERAGE_ON = "scoring"). Evidence (round_k2 fixtures, TTM and the newest 4 quarters forced together):
+COST at -2% coverage -41.8x (the DCF basis kept 142x / 131x); ABBV at +2% with its filed quarters (newest up YoY)
+stays HOLD $121.71 on either basis; ABBV at +2% in every quarter is SELL on either basis (Economics 0), with FV $72.76
+(scoring) vs $121.71 (valuation). The DCF basis would keep a trough's debt priced at the normal margin it is not
+climbing back to.
+
+R94 Stage blend (E128, replaces R87's own-median gate). w = clamp((own 5y median - 3%) / 4%, 0, 1);
+target = (1 - w) x max(today, min(industry, 10%)) + w x max(today, own), at most max(40%, 2x industry); no industry
+margin: the anchor is max(today, own). The reverse DCF's terminal margin blends (1 - w) x min(industry, 10%) with w x
+its clamped own margin when today is below the anchor. The no-equity fallback (R88) reads max(own, min(industry, 10%)).

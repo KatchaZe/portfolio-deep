@@ -28,10 +28,13 @@ FINANCIAL → Excess-return model (`scripts/value.py`)
 STANDARD → FCFF DCF (`scripts/value.py`) — PRIMARY anchor
             revenue growth: consensus revenue growth (avg of next and far year), 5 yrs, fade to g_stable by yr 10
             margin: own operating margin (US GAAP: + lease interest), held to <= 2x industry;
-                    own 5y median under 5% (or none) → at least min(industry, 10%);
-                    never below the own 5y median (monotone in today's margin)
-            Kd coverage, terminal ROIC and scored ROIC: on the DCF's start margin, or its
-                    target when the DCF reverts upward (not a trough TTM)
+                    target = (1 − w) × max(today, min(industry, 10%)) + w × max(today, own 5y median),
+                    w = clamp((own − 3%) / 4%, 0, 1); no industry margin → max(today, own)
+            terminal ROIC: on the DCF's start margin, or its target when the DCF reverts upward
+            scored ROIC (Economics, card) and Kd coverage: that normal only when the newest
+                    quarter's margin is above the same quarter a year earlier, else the TTM
+            one-off spike: add back max(0, charge − 3 × its 4y median share × revenue), ≤ 25%;
+                    ROIC capital carries the add-back only as far as its EBIT does
             reinvestment = Δrevenue / sales-to-capital (own, held to 0.5–2x industry)
             WACC fades to the stable WACC in yrs 6–10; tax → marginal 25% in yrs 6–10
             terminal = NOPAT₁₁ × (1 − g/ROIC_stable) / (WACC_stable − g)
