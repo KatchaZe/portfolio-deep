@@ -229,6 +229,10 @@ def test_E133_no_quarters_flag():
     check(not any("not above the same quarter" in x or "ไม่สูงกว่าไตรมาสเดียวกัน" in x for x in v.flags),
           "NVO: no 'newest quarter is not above' text")
     check(v.key_metrics["roic_trend_w"] == 0.0, "NVO: w 0")
+    raw = _raw("NVO")
+    hi = _value("NVO", operating_income=0.60 * raw["revenue"])      # TTM above its normal (ASML/TSM case)
+    check(any("ไม่มีข้อมูลรายไตรมาส ให้คะแนนจาก TTM" in x for x in hi.flags),
+          "a no-quarters filer whose TTM is its normal still says so", str([x for x in hi.flags if "ROIC" in x][:2]))
 
 
 # --- E131 (N2): coverage, Kd and WACC read the DCF's margin, not the trend weight ---
