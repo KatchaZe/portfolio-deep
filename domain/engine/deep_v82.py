@@ -1434,7 +1434,7 @@ class _Capital(NamedTuple):
     ic: float                       # invested capital: debt_eff + equity - cash
     roic: Optional[float]           # raw NOPAT / IC
     rd: Optional[tuple]             # rd_capitalize() result when R&D is capitalized
-    roic_used: Optional[float]      # measured ROIC: what the valuation uses
+    roic_used: Optional[float]      # ROIC on valuation_oi (R&D/leases capitalized): what the valuation uses
     roic_scored: Optional[float]    # median-damped ROIC: what Economics scores and the card shows
     spread: Optional[float]         # roic_scored - wacc
     roic_map: dict                  # raw per-year ROIC from the trend series
@@ -1442,6 +1442,7 @@ class _Capital(NamedTuple):
     wacc: float
     ke: float
     kd_pre: Optional[float]
+    coverage: Optional[float]       # EBIT / interest the synthetic rating read (E119)
     beta_t: float                   # stable-phase beta
     wacc_term: float
     ke_term: float
@@ -1559,13 +1560,20 @@ def _capital(f, rf, notes, ctype=CompanyType.STANDARD):
                      f"capital as well as EBIT")
     if lease:
         _add_flag(f, f"operating leases ${lease/1e9:.1f}B capitalized into debt+IC (S5)")
-    # returns on the peak-line operating income for a cyclical (E106); NOPAT itself
-    # stays as measured (EPS, reinvestment and FCFF read it)
-    oi_r = returns_oi(f, f.operating_income, f.revenue)
+    # Returns and the cost of debt read the operating income the DCF values (E119,
+    # valuation_oi): a cyclical's held to its peak line (E106, E113), and a trough the
+    # DCF reverts away from lifted to the DCF's normal (AXON coverage 0.6x on a 2.6% TTM
+    # while its DCF ran at 33%; ABBV at a forced +2% TTM went HOLD -> SELL on a trough
+    # ROIC its own DCF does not believe). NOPAT itself stays as measured (EPS,
+    # reinvestment and FCFF read it).
+    oi_r = valuation_oi(f, ctype)
     nopat_r = oi_r * (1 - tax) if oi_r is not None else None
     if oi_r is not None and f.operating_income is not None and oi_r < f.operating_income - 1e-6:
         _add_flag(f, (f"cyclical at a peak: ROIC measured on EBIT ${oi_r/1e9:.2f}B (margin held "
                       f"to {CYCLE_PEAK_MARGIN_X}x normal), not today's ${f.operating_income/1e9:.2f}B"))
+    elif oi_r is not None and f.operating_income is not None and oi_r > f.operating_income + 1e-6:
+        _add_flag(f, (f"ROIC and cost of debt on EBIT ${oi_r/1e9:.2f}B ({oi_r/f.revenue*100:.1f}% "
+                      f"margin, the DCF's normal), not the TTM ${f.operating_income/1e9:.2f}B"))
     roic = (nopat_r / ic) if (nopat_r is not None and ic and ic > 0) else None
     rd = rd_capitalize(f.rnd_annuals, oi_r, ic, tax)
     if rd:
@@ -1581,6 +1589,8 @@ def _capital(f, rf, notes, ctype=CompanyType.STANDARD):
     # and raised its fair value above the line (APPS x1.25 -> x3.0: WACC 12.5% -> 10.6%)
     w, ke, kd_pre, wacc_note = wacc_true(rf, beta, mcap, debt_eff or None, f.cash, tax,
                                          f.interest_expense, oi_r, crp=crp)
+    coverage = (oi_r / f.interest_expense if (oi_r is not None and f.interest_expense
+                                              and f.interest_expense > 0) else None)
     if ("default spread" in wacc_note and debt_eff) or "no debt/weights" in wacc_note:
         _add_flag(f, "WACC: " + wacc_note)              # every degraded-WACC path
     # terminal WACC: same capital structure and Kd, Ke at a stable-growth beta
@@ -1605,7 +1615,7 @@ def _capital(f, rf, notes, ctype=CompanyType.STANDARD):
     return _Capital(beta=beta, tax=tax, nopat=nopat, lease=lease, debt_eff=debt_eff, ic=ic,
                     roic=roic, rd=rd, roic_used=roic_used, roic_scored=roic_scored,
                     spread=spread, roic_map=roic_map, mcap=mcap, wacc=w, ke=ke,
-                    kd_pre=kd_pre, beta_t=beta_t, wacc_term=w_term, ke_term=ke_term)
+                    kd_pre=kd_pre, coverage=coverage, beta_t=beta_t, wacc_term=w_term, ke_term=ke_term)
 
 
 def _financial_capital(f, rf, beta, tax, crp):
@@ -1625,7 +1635,7 @@ def _financial_capital(f, rf, beta, tax, crp):
     return _Capital(beta=beta, tax=tax, nopat=f.net_income, lease=0.0, debt_eff=0.0,
                     ic=eq or 0.0, roic=roe, rd=None, roic_used=roe, roic_scored=roe,
                     spread=(roe - ke) if roe is not None else None, roic_map={}, mcap=mcap,
-                    wacc=ke, ke=ke, kd_pre=None, beta_t=beta_t, wacc_term=ke_term,
+                    wacc=ke, ke=ke, kd_pre=None, coverage=None, beta_t=beta_t, wacc_term=ke_term,
                     ke_term=ke_term)
 
 
@@ -2302,6 +2312,65 @@ def _dcf_target_margin(f, m_now):
     return m_now, f"own margin {m_now*100:.1f}%"
 
 
+class _MarginPlan(NamedTuple):
+    start: float                    # the margin the DCF starts at (a cyclical's held to its line)
+    target: float                   # where it reverts
+    label: str
+    years: int                      # years to revert
+    weight: float                   # a cyclical's peak weight (0 otherwise)
+    cyc: Optional[object]           # the Cycle, cyclicals only
+
+
+def _margin_plan(f, ctype, m_adj=0.0):
+    """The FCFF DCF's margin path, start and target, from facts alone (no capital):
+    the DCF reads it with the lease add-back `m_adj`, the cost of debt and the terminal
+    ROIC with none (valuation_oi), so both see the same normalization. A cyclical starts
+    at today's margin held to its peak line and reverts to its own multi-year median;
+    any other firm keeps its own (_dcf_target_margin), or its 5-year median when today
+    sits below it. None when a loss-making firm has no positive median to revert to."""
+    m_now = f.operating_income / f.revenue + m_adj
+    cyc = cycle_of(f) if ctype is CompanyType.CYCLICAL else None
+    if cyc is not None:
+        norm = cyc.normal_margin
+        target = norm + m_adj
+        # E105: ONE fair value. Above the peak line the DCF starts at the line, so a
+        # bigger peak never raises the value (MU OI x0.6..x2.0: $440.32 throughout),
+        # and at the line the start is today's margin, so the value is continuous.
+        start = min(m_now, peak_line(cyc) + m_adj)
+        return _MarginPlan(start, target, f"normalized median {norm*100:.1f}% ({cyc.margin_years}y)",
+                           CYCLICAL_MARGIN_YEARS, peak_weight(cyc, start - m_adj), cyc)
+    norm = _normal_margin(f)
+    # a profitable firm with a TTM loss (E112, classify) reverts to its own 5-year
+    # median below; with no such median there is nothing to revert to
+    if m_now <= 0 and (norm is None or norm <= 0):
+        return None
+    target, t_label = _dcf_target_margin(f, m_now)
+    if norm is not None and norm + m_adj > target:
+        hi = max(TERMINAL_MARGIN_CAP, 2 * f.industry_margin) if (
+            getattr(f, "industry_margin", None) or 0) > 0 else None
+        target = min(norm + m_adj, hi) if hi else norm + m_adj
+        t_label = (f"5y median {norm*100:.1f}% (today's {m_now*100:.1f}% is below the "
+                   f"firm's own normal)")
+    return _MarginPlan(m_now, target, t_label, 5, 0.0, None)
+
+
+def valuation_oi(f, ctype):
+    """The operating income the cost of debt (synthetic rating) and the terminal ROIC
+    read (E119): the DCF's start margin (a cyclical's held to its peak line, E113) or,
+    when the DCF reverts upward, its target, times today's revenue. A trough TTM the
+    DCF does not value is not the firm's debt capacity or its stable-phase return.
+    Lease add-back excluded on both sides: interest_expense excludes lease interest.
+    Other firms, and any without a margin plan: returns_oi as before."""
+    oi_r = returns_oi(f, f.operating_income, f.revenue)
+    if (ctype not in (CompanyType.STANDARD, CompanyType.CYCLICAL) or oi_r is None
+            or not f.revenue or f.revenue <= 0):
+        return oi_r
+    plan = _margin_plan(f, ctype)
+    if plan is None:
+        return oi_r
+    return max(oi_r, plan.target * f.revenue)
+
+
 def _dcf_inputs(f, cap, gr, ctype, rf):
     """Everything the FCFF DCF runs on, built once so the reverse DCF can solve the
     SAME model: (fcff_dcf.value kwargs, sources dict, growth basis), or None. A
@@ -2311,41 +2380,22 @@ def _dcf_inputs(f, cap, gr, ctype, rf):
         return None
     addback = _lease_ebit_addback(f, cap, rf)
     m_adj = addback / f.revenue
-    m_now = f.operating_income / f.revenue + m_adj
-    years = 5
-    cyc = cycle_of(f) if ctype is CompanyType.CYCLICAL else None
+    plan = _margin_plan(f, ctype, m_adj)
+    if plan is None:
+        return None
+    m_now, target, t_label, years, weight, cyc = plan
+    raw_now = f.operating_income / f.revenue + m_adj
     if cyc is not None:
-        norm = cyc.normal_margin
-        target, t_label = norm + m_adj, f"normalized median {norm*100:.1f}% ({cyc.margin_years}y)"
-        years = CYCLICAL_MARGIN_YEARS
-        # E105: ONE fair value. Above the peak line the DCF starts at the line, so a
-        # bigger peak never raises the value (MU OI x0.6..x2.0: $440.32 throughout),
-        # and at the line the start is today's margin, so the value is continuous.
-        line = peak_line(cyc) + m_adj
-        if m_now > line:
-            _add_flag(f, (f"cyclical at a peak: today's {m_now*100:.1f}% is valued from "
-                          f"{line*100:.1f}% ({CYCLE_PEAK_MARGIN_X}x normal), the highest "
+        if raw_now > m_now + 1e-12:
+            _add_flag(f, (f"cyclical at a peak: today's {raw_now*100:.1f}% is valued from "
+                          f"{m_now*100:.1f}% ({CYCLE_PEAK_MARGIN_X}x normal), the highest "
                           f"margin the cycle is credited with"))
-            m_now = line
-        weight = peak_weight(cyc, m_now - m_adj)
         _add_flag(f, (f"cyclical: operating margin {m_now*100:.1f}% reverts to its "
                       f"normalized {target*100:.1f}% over {years}y"))
-    else:
-        norm = _normal_margin(f)
-        # a profitable firm with a TTM loss (E112, classify) reverts to its own 5-year
-        # median below; with no such median there is nothing to revert to
-        if m_now <= 0 and (norm is None or norm <= 0):
-            return None
-        target, t_label = _dcf_target_margin(f, m_now)
-        if norm is not None and norm + m_adj > target:
-            hi = max(TERMINAL_MARGIN_CAP, 2 * f.industry_margin) if (
-                getattr(f, "industry_margin", None) or 0) > 0 else None
-            target = min(norm + m_adj, hi) if hi else norm + m_adj
-            t_label = (f"5y median {norm*100:.1f}% (today's {m_now*100:.1f}% is below the "
-                       f"firm's own normal)")
-            _add_flag(f, (f"margin target: today's {m_now*100:.1f}% reverts to the 5-year "
-                          f"median {target*100:.1f}% over 5y - a trough year is not the "
-                          f"firm's steady state"))
+    elif t_label.startswith("5y median"):
+        _add_flag(f, (f"margin target: today's {m_now*100:.1f}% reverts to the 5-year "
+                      f"median {target*100:.1f}% over 5y - a trough year is not the "
+                      f"firm's steady state"))
     moat, moat_note = moat_class(cap.roic_map, cap.wacc)
     high_years, total_years = MOAT_PERIODS[moat or "narrow"]
     g_path, g_src, g_basis = _dcf_revenue_growth(f, gr, cyc, weight if cyc is not None else 0.0,
@@ -2905,6 +2955,7 @@ def _key_metrics(f, cap, gr, dil, pv, pi, ex, fv_disagreement, ctype=CompanyType
             "ke_pct": round(cap.ke * 100, 2),
             "kd_pct": _pct(cap.kd_pre, 2),                       # pre-tax
             "kd_after_pct": _pct(cap.kd_pre * (1 - cap.tax), 2) if cap.kd_pre else None,
+            "kd_coverage_x": round(cap.coverage, 2) if cap.coverage is not None else None,
             "roic_pct": _pct(cap.roic, 2),
             # what the card prints beside WACC and the spread was built from: I2
             # requires the same number
