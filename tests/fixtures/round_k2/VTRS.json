@@ -3,6 +3,7 @@
 "accounts_payable": 1653300000,
 "accounts_payable_prior": 1793400000,
 "acquired_iprd_annuals_dated": [],
+"acquired_iprd_quarters": {},
 "acquired_iprd_ttm": null,
 "acquisitions_annuals_dated": [
 [
@@ -281,6 +282,7 @@
 "fwd_growth_near": null,
 "fwd_growth_y1": null,
 "gain_annuals_dated": [],
+"gain_quarters": {},
 "gain_ttm": null,
 "gross_profit_annuals_dated": [
 [
@@ -413,6 +415,16 @@
 117000000
 ]
 ],
+"impairment_quarters": {
+"2021-03-31": 83400000,
+"2023-03-31": 32000000,
+"2023-12-31": 580100000,
+"2024-06-30": 321000000,
+"2025-03-31": 2936800000,
+"2025-06-30": 2200000,
+"2026-06-30": 7400000,
+"2026-09-30": 31000000
+},
 "impairment_ttm": null,
 "income_before_tax": -526400000,
 "industry": null,
@@ -623,6 +635,21 @@
 104600000
 ]
 ],
+"restructuring_quarters": {
+"2021-03-31": 313600000,
+"2021-06-30": 251900000,
+"2021-09-30": 172800000,
+"2021-12-31": -687800000,
+"2022-03-31": 16800000,
+"2022-06-30": 9800000,
+"2022-09-30": 14900000,
+"2023-03-31": 9700000,
+"2023-06-30": 74000000,
+"2023-09-30": 14900000,
+"2026-03-31": 77900000,
+"2026-06-30": 27300000,
+"2026-09-30": 52100000
+},
 "restructuring_ttm": null,
 "rev_estimate_curq": null,
 "rev_growth_path": [],

@@ -3,6 +3,7 @@
 "accounts_payable": 39560000000,
 "accounts_payable_prior": 36033000000,
 "acquired_iprd_annuals_dated": [],
+"acquired_iprd_quarters": {},
 "acquired_iprd_ttm": null,
 "acquisitions_annuals_dated": [
 [
@@ -549,6 +550,7 @@
 "fwd_growth_near": 0.033,
 "fwd_growth_y1": 0.0017,
 "gain_annuals_dated": [],
+"gain_quarters": {},
 "gain_ttm": null,
 "gross_profit_annuals_dated": [],
 "gross_profit_fy_dated": [],
@@ -633,6 +635,7 @@
 172000000
 ]
 ],
+"impairment_quarters": {},
 "impairment_ttm": null,
 "income_before_tax": 19735000000,
 "industry": "Medical - Healthcare Plans",
@@ -1008,6 +1011,7 @@
 2500000000
 ]
 ],
+"restructuring_quarters": {},
 "restructuring_ttm": 2500000000,
 "rev_estimate_curq": null,
 "rev_growth_path": [

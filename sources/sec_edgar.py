@@ -780,6 +780,41 @@ def _annual(x, ladder, at):
     return _or(x.annual_series(t, p) for t, p in _live_tags(x, ladder, at))
 
 
+def _ytd_quarters(x, t, p):
+    """x.quarters(t, p) plus each quarter filed only inside a year-to-date figure: the
+    YTD to that quarter's end less the YTD to the quarter before it, same start (GILD's
+    2026 10-Qs tag acquired IPR&D for 6M and 9M only; its $12.04B Q2 charge had no
+    quarter of its own)."""
+    out = dict(x.quarters(t, p))
+    es = [e for e in x.entries(t, p) if e.get("start") and e.get("val") is not None]
+    for e in es:
+        if not 150 <= _span(e) <= 300 or any(abs(_days(e["end"], d)) <= 7 for d in out):
+            continue
+        prev = [b for b in es if b["start"] == e["start"] and 80 <= _days(b["end"], e["end"]) <= 100]
+        if prev:
+            out[e["end"]] = e["val"] - max(prev, key=lambda b: b["end"])["val"]
+    return dict(sorted(out.items(), reverse=True))
+
+
+def _quarters_max(x, ladder, at):
+    """Per quarter end, the largest value among the live tags of one group of
+    overlapping concepts (the quarterly twin of _ttm_max), a fiscal Q4 derived as
+    FY - 9M like every quarter series (E130: a year-end impairment lands in its Q4).
+    The derived-Q4 bookkeeping is left as it was: these series do not name the
+    income statement's quarters."""
+    keep = set(x.q4_derived)
+    out = {}
+    try:
+        for t, p in _live_tags(x, ladder, at):
+            for d, v in _ytd_quarters(x, t, p).items():
+                if v and (d not in out or v > out[d]):
+                    out[d] = v
+    finally:
+        x.q4_derived.clear()
+        x.q4_derived.update(keep)
+    return dict(sorted(out.items(), reverse=True))
+
+
 def _annual_or_ytd_dated(x, ladder, at):
     """Annual series per fiscal year end, merged across the live tags, and for a fiscal
     year with no full-year value the largest year-to-date figure inside it. CELH's
@@ -1227,6 +1262,9 @@ FIELD_LADDERS = {
     "acquisitions_annuals_dated": (_annual_or_ytd_dated, ACQUISITION_TAGS),
     "impairment_ttm": (_ttm_max, IMPAIRMENT_TAGS),
     "impairment_annuals_dated": (_annual_max_dated, IMPAIRMENT_TAGS),
+    "impairment_quarters": (_quarters_max, IMPAIRMENT_TAGS),
+    "restructuring_quarters": (_quarters_max, RESTRUCTURING_TAGS),
+    "acquired_iprd_quarters": (_quarters_max, ACQUIRED_IPRD_TAGS),
     "restructuring_ttm": (_ttm_max, RESTRUCTURING_TAGS),
     "restructuring_annuals_dated": (_annual_dated, RESTRUCTURING_TAGS),
     "acquired_iprd_ttm": (_ttm_max, ACQUIRED_IPRD_TAGS),
@@ -1721,6 +1759,8 @@ def _extract(x, splits, cash_excludes_securities):
     out["gain_ttm"], out["gain_concept"], note = _gain_ttm(
         x, rev, oi if op_concept else (ebit or {}).get("operating_income"), at)
     out["xbrl_flags"] += [note] if note else []
+    # E130: the quarters of the TTM's gain concept, when the TTM gain is inside EBIT
+    out["gain_quarters"] = _quarters_max(x, ((out["gain_concept"], USD),), at) if out["gain_concept"] else {}
     out["gain_annuals_dated"] = _gain_annuals(x, at, out.get("operating_income_annuals_dated"),
                                               out.get("revenue_annuals_dated"))
     out["prior_fallbacks"] = sorted(at.prior_fallbacks)
@@ -1933,6 +1973,7 @@ POPULATED = (
     "acquisitions_annuals_dated", "impairment_ttm", "impairment_annuals_dated", "restructuring_ttm",
     "restructuring_annuals_dated", "acquired_iprd_ttm", "acquired_iprd_annuals_dated",
     "gain_ttm", "gain_annuals_dated",
+    "impairment_quarters", "restructuring_quarters", "acquired_iprd_quarters", "gain_quarters",
     "revenue_fy_dated", "gross_profit_fy_dated", "cost_of_revenue_fy_dated",
     "operating_income_fy_dated")
 EBIT_DERIVED = ("operating_income", "operating_income_annuals", "operating_income_quarters")

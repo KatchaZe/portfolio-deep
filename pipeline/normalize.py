@@ -75,7 +75,9 @@ def build(ticker, sec_companyfacts=None, fmp_profile=None, yahoo_qs=None, fx_rat
             # would sit in DKK/EUR beside USD operating income.
             for fields, convert in (
                     (("revenue_annuals", "rnd_annuals", "operating_income_annuals"), _fx_each),
-                    (("revenue_quarters", "operating_income_quarters"), _fx_by_period),
+                    (("revenue_quarters", "operating_income_quarters", "impairment_quarters",
+                      "restructuring_quarters", "acquired_iprd_quarters", "gain_quarters"),
+                     _fx_by_period),
                     (_MONEY_SERIES_DATED, _fx_dated),
                     (("ic_components_dated",), _fx_ic)):
                 for k in fields:
