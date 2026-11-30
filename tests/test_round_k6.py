@@ -290,5 +290,48 @@ def test_E140_no_seasonality_cliff():
         check(dw <= 0.1, f"{t}: a 0.25 pt shift in an old quarter moves w by <= 0.1 (K5: up to 1)", f"w {w0:.2f}, |dw| {dw:.3f} at {at}")
 
 
+
+# --- E142: a negative ROIC lags a positive industry ROC (Economics monotone in the margin) ---
+
+def test_E142_economics_monotone_on_the_abbv_ladder():
+    from tests import test_round_k2 as K2
+    raw = json.load(open(os.path.join(HERE, "fixtures", "round_k2", "ABBV.json")))
+    prev, bad, seen = None, [], []
+    for i in range(-10, 11):
+        m = i / 100
+        over = K2._margin("ABBV", m, clean=True)
+        oq, rq = dict(raw["operating_income_quarters"]), raw["revenue_quarters"]
+        for d in sorted(oq)[-4:]:
+            oq[d] = m * rq[d]
+        over["operating_income_quarters"] = oq
+        for k in K4.QCH:
+            over[k] = {}
+        v = K2._value("ABBV", **over)
+        seen.append((m, v.E_econ, v.key_metrics.get("roic_pct")))
+        if prev is not None and v.E_econ is not None and prev[1] is not None and v.E_econ < prev[1] - 1e-9:
+            bad.append((prev, seen[-1]))
+        prev = seen[-1]
+    check(not bad, "ABBV ladder -10..+10% margin: Economics never falls as the margin rises (K5: 0.5 at ROIC -1.6%, 0.0 above)",
+          str(bad[:2]))
+
+
+
+# --- E141 (N5): the trend base's guard is the median of the FOUR quarters before the newest ---
+
+def test_E141_guard_is_the_median_of_four():
+    ds = ["2025-09-30", "2025-12-31", "2026-03-31", "2026-06-30", "2026-09-30"]
+    m = {"2025-09-30": 1.0, "2025-12-31": 2.0, "2026-03-31": 8.0, "2026-06-30": 9.0, "2026-09-30": 7.0}
+    f = K5._ff(revenue_quarters={d: 100.0 for d in ds}, operating_income_quarters=m, revenue=400.0, operating_income=26.0)
+    orig = E.valuation_oi
+    E.valuation_oi = lambda f, ctype, oi=None: 26.0                  # normal = TTM: no level
+    try:
+        t = E.trend_weight(f, E.CompanyType.STANDARD)
+    finally:
+        E.valuation_oi = orig
+    check(t.season == 0.0 and abs(t.m_base - 0.05) < 1e-12 and t.w == 1.0,
+          "base = max(year-ago 1%, median(1, 2, 8, 9) = 5%) = 5%: a 7% quarter is up 2 pt (the last two alone: 8.5%, w 0)",
+          f"s {t.season} base {t.m_base} w {t.w}")
+
+
 if __name__ == "__main__":
     run_suite(globals(), "ALL test_round_k6 PASSED")

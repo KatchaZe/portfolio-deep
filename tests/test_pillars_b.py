@@ -141,7 +141,16 @@ def test_sector_relative():
     check(E.sector_relative(0.16, 0.15)[0] == 0.0, "in line -> 0.0")
     check(E.sector_relative(0.20, None) == (0.0, None), "no industry figure -> silent")
     check(E.sector_relative(None, 0.15) == (0.0, None), "no ROIC -> silent")
-    check(E.sector_relative(-0.05, 0.15) == (0.0, None), "a negative ROIC is not a ratio")
+    # E142 (round K6): a ROIC at or below 0 lags a positive industry ROC; with no positive industry ROC it is silent
+    check(E.sector_relative(-0.05, 0.15)[0] == -0.5, "a negative ROIC lags a positive industry ROC -> -0.5")
+    check(E.sector_relative(0.0, 0.15)[0] == -0.5, "a zero ROIC lags a positive industry ROC -> -0.5")
+    check(E.sector_relative(-0.05, -0.02) == (0.0, None) and E.sector_relative(-0.05, 0.0) == (0.0, None),
+          "industry ROC <= 0 -> silent")
+    prev = None
+    for r in [x / 100 for x in range(-20, 40)]:
+        a = E.sector_relative(r, 0.15)[0]
+        check(prev is None or a >= prev, f"a lower ROIC never scores higher ({r:+.2f})", f"{prev} -> {a}")
+        prev = a
 
 
 def test_competitive_advantage_period():

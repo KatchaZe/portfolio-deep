@@ -927,9 +927,16 @@ def sector_relative(roic_used, sector_roc):
 
     Basis caveat: the industry figure is not lease- or R&D-adjusted, unlike our ROIC,
     so this leans harsh; hence the wide 1.5x / 0.7x thresholds.
+    E142: a ROIC at or below 0 lags a positive industry ROC (-0.5): it is at or below
+    0.7x of it trivially. K5 left it silent, so on ABBV's margin ladder Economics read
+    0.5 at ROIC -1.6% and 0.0 from -0.8% to +4%. An industry ROC at or below 0 gives no
+    yardstick: silent.
+
     Returns (adjustment, note)."""
-    if roic_used is None or roic_used <= 0 or not sector_roc or sector_roc <= 0:
+    if roic_used is None or not sector_roc or sector_roc <= 0:
         return 0.0, None
+    if roic_used <= 0:
+        return -0.5, (f"ROIC {roic_used*100:.0f}% ≤ 0 เทียบอุตสาหกรรม ({sector_roc*100:.0f}%) — ต่ำกว่าเพื่อน")
     ratio = roic_used / sector_roc
     if ratio >= SECTOR_BEAT:
         return 0.5, f"ROIC {roic_used*100:.0f}% = {ratio:.1f}x ของอุตสาหกรรม ({sector_roc*100:.0f}%)"
