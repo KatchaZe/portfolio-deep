@@ -2588,17 +2588,27 @@ def trend_weight(f, ctype=None):
         seasonal = is_seasonal(adj, ds)
     except ValueError:
         seasonal = False
-    # the level: the newest quarter against the TTM and the normal the DCF values
+    # the level: the newest quarter against the TTM and the normal the DCF values. E139:
+    # the TTM it reads is the window of the same quarters m_last comes from (filed + the
+    # add-back each was allocated, one_time.window_addbacks), so the two sides share one
+    # base. The TTM tags can disagree: a charge tag whose last figure is the prior FY
+    # reads that FY as its TTM (PEP's $1.99B 2025 impairment in a TTM to September 2026),
+    # and K5's level divided that gap by (normal - TTM).
+    from domain.one_time import _window
     lvl = m_ttm = m_norm = None
     w_level = 0.0
     rev = getattr(f, "revenue", None)
-    if rev and rev > 0 and getattr(f, "operating_income", None) is not None:
+    win = _window(ds, ds[-1])
+    r_win = sum(rq[d] for d in win)
+    if rev and rev > 0 and getattr(f, "operating_income", None) is not None and r_win > 0:
         ct = ctype if ctype is not None else _classified(f)[0]
         ttm_oi = returns_oi(f, f.operating_income, rev)
         norm_oi = valuation_oi(f, ct)
         if ttm_oi is not None and norm_oi is not None:
-            m_ttm, m_norm = ttm_oi / rev, norm_oi / rev
-            if m_norm > m_ttm + 1e-12:
+            m_ttm = returns_oi(f, sum(oq[d] + add.get(d, 0.0) for d in win), r_win) / r_win
+            m_norm = norm_oi / rev
+            # the level runs only where the normal is above the TTM the score blends from
+            if norm_oi > ttm_oi * (1 + 1e-12) + 1e-9 and m_norm > m_ttm + 1e-12:
                 lvl = (m_last - m_ttm) / (m_norm - m_ttm)
     try:
         last = _qdate(ds[-1])

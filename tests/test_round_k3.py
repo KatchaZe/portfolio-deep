@@ -179,7 +179,9 @@ def test_E127_elv_meli_scored_on_the_ttm_unh_keeps_its_rebound():
     check(E.trend_weight(_facts3("UNH")).w < 0.5 and u.key_metrics["roic_scoring_basis"] in ("ttm", "blend"),
           "UNH: Q3 2026 at its TTM, scored mostly on the TTM (E135)", u.key_metrics["roic_scoring_basis"])
     a = _value3("AMCX")
-    check(a.key_metrics["roic_scoring_basis"] == "ttm" and a.E_econ <= 1.25,
+    # E139 (round K6): the level reads Q3 2026 (7.0%) against the 5.9% window TTM, normal 16.7%: w ~0.1
+    check(a.key_metrics["roic_scoring_basis"] in ("ttm", "blend") and E.trend_weight(_facts3("AMCX")).w < 0.15
+          and a.E_econ <= 1.25,
           "AMCX (secular decline): Economics not lifted", f"{a.key_metrics['roic_scoring_basis']} {a.E_econ}")
 
 

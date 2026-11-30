@@ -157,5 +157,61 @@ def test_E138_real_filers_pep_achc_f():
           "F: the FY-only $9.4B impairment sits in Q4 2025; Q3 2025 reads 3.08% (K5: 8.12%)", f"{K5._adj(f, '2025-09-30') * 100:.2f}")
 
 
+
+# --- E139 (N2): one base: the trend test's TTM is the TTM window of the quarters it scores ---
+
+def _window_margin(f):
+    rq, oq = f.revenue_quarters, f.operating_income_quarters
+    ds = sorted(d for d in oq if oq.get(d) is not None and rq.get(d))
+    win = one_time._window(ds, ds[-1])
+    add = one_time.quarter_addbacks(f)
+    R = sum(rq[d] for d in win)
+    return E.returns_oi(f, sum(oq[d] + add.get(d, 0.0) for d in win), R) / R
+
+
+def _fixtures():
+    for d in FIXDIRS:
+        for n in sorted(os.listdir(d)) if os.path.isdir(d) else []:
+            if n.endswith(".json"):
+                yield n[:-5]
+
+
+def test_E139_trend_ttm_is_the_window_of_its_quarters():
+    bad = []
+    for t in _fixtures():
+        f = _facts(t)
+        tr = E.trend_weight(f)
+        if tr.m_ttm is None or not f.operating_income_quarters:
+            continue
+        if abs(tr.m_ttm - _window_margin(f)) > 1e-9:
+            bad.append((t, round(tr.m_ttm * 100, 3), round(_window_margin(f) * 100, 3)))
+    check(not bad, "every fixture: the level test's TTM = the window sum of the quarters m_last is read from", str(bad[:4]))
+
+
+def test_E139_stale_ttm_charge_does_not_lift_the_level():
+    # the TTM add-back carries a $30 charge from before the window (a tag whose last figure is the prior FY)
+    ds = K5.Q8 + ["2026-12-31"]
+    rq = {d: 100.0 for d in ds}
+    oq = {d: 10.0 for d in ds}
+    oq["2026-12-31"] = 10.5
+    f = K5._ff(revenue_quarters=rq, operating_income_quarters=oq, revenue=400.0, operating_income=40.0 + 30.0,
+               operating_income_gaap=40.0)
+    orig = E.valuation_oi
+    E.valuation_oi = lambda f, ctype, oi=None: 80.0          # a normal of 20%
+    try:
+        t = E.trend_weight(f, E.CompanyType.STANDARD)
+    finally:
+        E.valuation_oi = orig
+    m = (30.0 + 10.5) / 400
+    check(abs(t.m_ttm - m) < 1e-12 and t.level is not None and abs(t.level - (0.105 - m) / (0.20 - m)) < 1e-9,
+          "level reads the window TTM (10.1%), not a TTM lifted by a charge outside the window (17.5%)", f"{t.m_ttm} {t.level}")
+
+
+def test_E139_pfe_unh_fv_invariant_in_w():
+    for t in ("PFE", "UNH", "PEP", "ACHC"):
+        fv = {round(K4._with_w(w, lambda: _value(t).anchor_value), 4) for w in (0.0, 0.5, 1.0)}
+        check(len(fv) == 1, f"{t}: FV does not move with w", str(fv))
+
+
 if __name__ == "__main__":
     run_suite(globals(), "ALL test_round_k6 PASSED")

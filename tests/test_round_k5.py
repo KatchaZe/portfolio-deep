@@ -119,10 +119,14 @@ def _level_case(newest, ttm_m=0.05, norm_m=0.10, prior=0.06, between=(0.05, 0.05
 
 
 def test_E135_level_weight_formula():
-    for newest, want in ((0.05, 0.0), (0.06, 0.2), (0.075, 0.5), (0.10, 1.0), (0.12, 1.0)):
+    # E139 (round K6): the level's TTM is the window of the quarters (3 at 5% + the newest), not the TTM field
+    for newest in (0.05, 0.06, 0.075, 0.10, 0.12):
+        m_win = (0.15 + newest) / 4
+        want = min(1.0, max(0.0, (newest - m_win) / (0.10 - m_win)))
         t = _level_case(newest)
         check(abs(t.w_level - want) < 1e-9 and abs(t.w - max(t.w_trend, want)) < 1e-9,
-              f"newest {newest:.1%}, TTM 5%, normal 10%: w_level {want}, w = max(trend, level)", f"{t.w_level} {t.w}")
+              f"newest {newest:.1%}, window TTM {m_win:.2%}, normal 10%: w_level {want:.3f}, w = max(trend, level)",
+              f"{t.w_level} {t.w}")
     t = _level_case(0.10, ttm_m=0.12, norm_m=0.10)
     check(t.level is None and t.w_level == 0.0, "normal <= TTM: no level", str(t.level))
     t = _level_case(-0.01, ttm_m=-0.05, norm_m=0.10, prior=-0.08, between=(-0.06, -0.06, -0.06))
