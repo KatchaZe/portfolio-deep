@@ -1,0 +1,161 @@
+"""test_round_k6: the K5-verify findings N1-N7 and the negative-ROIC decision (E138-E144). Fixtures
+tests/fixtures/round_k2..round_k6 (round_k6: PEP, ACHC, CMCSA, DRS, HIMS: cached companyfacts, nominal P/B 3 price)."""
+import json
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from domain import one_time                                # noqa: E402
+from domain.facts import FinancialFacts                   # noqa: E402
+from domain.engine import deep_v82 as E                   # noqa: E402
+from tests._harness import check, run_suite                # noqa: E402
+from tests import test_round_k4 as K4                      # noqa: E402
+from tests import test_round_k5 as K5                      # noqa: E402
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+FIX6 = os.path.join(HERE, "fixtures", "round_k6")
+FIXDIRS = [os.path.join(HERE, "fixtures", d) for d in ("round_k2", "round_k3", "round_k4", "round_k5", "round_k6")]
+RANK = E._RECO_RANK
+
+
+def _raw(t):
+    p = os.path.join(FIX6, t + ".json")
+    return json.load(open(p)) if os.path.exists(p) else K5._raw(t)
+
+
+def _facts(t, **over):
+    d = _raw(t)
+    d.update(over)
+    ff = FinancialFacts(**{k: v for k, v in d.items() if k in K4.FIELDS})
+    ff.flags = []
+    one_time.normalize_operating_income(ff)
+    return ff
+
+
+def _value(t, **over):
+    return E.DeepV82Engine().evaluate(_facts(t, **over), rf=0.045)
+
+
+_e = K5._e
+_usd = lambda xs: {"units": {"USD": xs}}
+QS = [("-01-01", "-03-31", "Q1"), ("-04-01", "-06-30", "Q2"), ("-07-01", "-09-30", "Q3")]
+
+
+def _cf(charges, years=(2024, 2025, 2026)):
+    """Raw companyfacts: revenue 1000 / OI 100 a quarter (Q4 = FY - 9M), and `charges` {tag: [entries]}."""
+    rev, oi = [], []
+    for y in years:
+        for s, e, fp in QS:
+            rev.append(_e(f"{y}{s}", f"{y}{e}", 1000, fp))
+            oi.append(_e(f"{y}{s}", f"{y}{e}", 100, fp))
+        if y < years[-1]:
+            rev.append(_e(f"{y}-01-01", f"{y}-12-31", 4000, "FY", "10-K"))
+            oi.append(_e(f"{y}-01-01", f"{y}-12-31", 400, "FY", "10-K"))
+    g = {"Revenues": _usd(rev), "OperatingIncomeLoss": _usd(oi)}
+    g.update({t: _usd(es) for t, es in charges.items()})
+    return {"cik": 1, "entityName": "Z", "facts": {"us-gaap": g}}
+
+
+def _imp(charges):
+    from pipeline import normalize
+    return normalize.build("ZZZ", _cf(charges)).impairment_quarters or {}
+
+
+def _fy_sum(q, y):
+    return sum(max(0.0, v) for d, v in q.items() if d.startswith(str(y)))
+
+
+# --- E138 (N1): a YTD or FY residual is taken against the GROUP's known quarters ---
+
+def test_E138_sibling_tag_pins_the_quarters_no_phantom():
+    # PEP 2025: one tag files Q2 and Q3 (1900, 100); a sibling files only 9M and Q3 (1993, 133), FY 1993 on a third
+    imp = _imp({
+        "AssetImpairmentCharges": [_e("2025-04-01", "2025-06-30", 1900, "Q2"), _e("2025-07-01", "2025-09-30", 100, "Q3"),
+                                   _e("2025-01-01", "2025-09-30", 1900, "Q3")],
+        "ImpairmentOfIntangibleAssetsIndefinitelivedExcludingGoodwill": [
+            _e("2025-01-01", "2025-09-30", 1993, "Q3"), _e("2025-07-01", "2025-09-30", 133, "Q3")],
+        "ImpairmentOfIntangibleAssetsExcludingGoodwill": [_e("2025-01-01", "2025-12-31", 1993, "FY", "10-K")]})
+    check(abs(imp.get("2025-03-31", 0)) < 1e-6, "PEP pattern: no phantom Q1 from a 9M-only sibling", str(imp))
+    check(_fy_sum(imp, 2025) <= 1993 * 1.01, "PEP pattern: 2025 quarters do not exceed the FY group figure",
+          f"{_fy_sum(imp, 2025):.0f}")
+
+
+def test_E138_fy_only_sibling_with_q4_pinned():
+    # ACHC 2025: AssetImpairmentCharges 9M 1.5 and FY 1007.9 (Q4 = 1006.4); GoodwillImpairmentLoss FY-only 996.2
+    imp = _imp({
+        "AssetImpairmentCharges": [_e("2025-04-01", "2025-06-30", 1.5, "Q2"), _e("2025-01-01", "2025-06-30", 1.5, "Q2"),
+                                   _e("2025-01-01", "2025-09-30", 1.5, "Q3"), _e("2025-01-01", "2025-12-31", 1007.9, "FY", "10-K")],
+        "GoodwillImpairmentLoss": [_e("2025-01-01", "2025-12-31", 996.2, "FY", "10-K")]})
+    q123 = sum(imp.get(d, 0) for d in ("2025-03-31", "2025-06-30", "2025-09-30"))
+    check(q123 < 2 and abs(imp.get("2025-12-31", 0) - 1006.4) < 1e-6,
+          "ACHC pattern: an FY-only sibling adds nothing to Q1-Q3 when the group already places the charge in Q4", str(imp))
+
+
+def test_E138_fy_only_with_no_9m_goes_to_q4():
+    # F 2025: $9.4B filed for the full year only; no 10-Q of the year carries the group
+    imp = _imp({"AssetImpairmentCharges": [_e("2025-01-01", "2025-12-31", 9435, "FY", "10-K")]})
+    check(abs(imp.get("2025-12-31", 0) - 9435) < 1e-6 and not any(imp.get(d) for d in ("2025-03-31", "2025-06-30", "2025-09-30")),
+          "FY-only with the 9M absent: the whole charge in Q4 (FY - 9M, 9M = 0)", str(imp))
+    imp = _imp({"GoodwillImpairmentLoss": [_e("2025-01-01", "2025-09-30", 0, "Q3")],
+                "AssetImpairmentCharges": [_e("2025-01-01", "2025-12-31", 500, "FY", "10-K")]})
+    check(abs(imp.get("2025-12-31", 0) - 500) < 1e-6 and not any(imp.get(d) for d in ("2025-03-31", "2025-06-30", "2025-09-30")),
+          "FY-only with the group's 9M filed as 0: Q4", str(imp))
+
+
+def test_E138_restated_quarter_capped_to_its_fy():
+    # INTC 2025: a Q1 10-Q filed $2.8B of goodwill impairment; the 10-K's FY on the same tag is 0
+    imp = _imp({"GoodwillImpairmentLoss": [_e("2025-01-01", "2025-03-31", 2800, "Q1"), _e("2025-01-01", "2025-12-31", 0, "FY", "10-K")],
+                "AssetImpairmentCharges": [_e("2025-04-01", "2025-06-30", 400, "Q2"), _e("2025-01-01", "2025-06-30", 403, "Q2"),
+                                           _e("2025-01-01", "2025-12-31", 522, "FY", "10-K")]})
+    check(_fy_sum(imp, 2025) <= 522 * 1.01 and imp.get("2025-03-31", 0) < 10,
+          "a quarter its own tag's FY restates away is not kept", str(imp))
+
+
+def test_E138_9m_without_earlier_ytd_still_spread():
+    # ABBV 2025 ($847M, 9M and FY only): no quarter pins it, so it stays on the revenue calendar (E137)
+    imp = _imp({"ImpairmentOfIntangibleAssetsExcludingGoodwill": [
+        _e("2025-01-01", "2025-09-30", 300, "Q3"), _e("2025-01-01", "2025-12-31", 300, "FY", "10-K")]})
+    sp = [imp.get(d, 0) for d in ("2025-03-31", "2025-06-30", "2025-09-30")]
+    check(all(abs(x - 100) < 1e-6 for x in sp) and abs(imp.get("2025-12-31", 0)) < 1e-6, "9M with no earlier YTD: spread", str(imp))
+
+
+def _fy_violations(f):
+    """[(group, FY end, FY figure, quarters' sum)] where a fixture's quarters inside a fiscal year sum to more than 1%
+    above the FY group figure (impairment: the max over the group's tags, the field itself)."""
+    out = []
+    q = getattr(f, "impairment_quarters", None) or {}
+    for end, v in getattr(f, "impairment_annuals_dated", None) or []:
+        if v is None:
+            continue
+        s = sum(max(0.0, x) for d, x in q.items() if 0 <= (E._qdate(end) - E._qdate(d)).days <= 300)
+        if s > max(v, 0.0) * 1.01 + 1e6:
+            out.append(("impairment", end, v, s))
+    return out
+
+
+def test_E138_fixture_quarters_never_exceed_their_fy():
+    bad = []
+    for d in FIXDIRS:
+        for n in sorted(os.listdir(d)) if os.path.isdir(d) else []:
+            if n.endswith(".json"):
+                f = FinancialFacts(**{k: v for k, v in json.load(open(os.path.join(d, n))).items() if k in K4.FIELDS})
+                bad += [(n[:-5],) + x for x in _fy_violations(f)]
+    check(not bad, "every fixture: quarters inside a fiscal year <= its FY group figure (1%)", str(bad[:4]))
+
+
+def test_E138_real_filers_pep_achc_f():
+    pep = _facts("PEP").impairment_quarters
+    check(not pep.get("2025-03-22"), "PEP Q1 2025: no phantom $820M", str(pep.get("2025-03-22")))
+    check(_fy_sum({d: v for d, v in pep.items() if "2024-12-29" <= d <= "2025-12-31"}, "") <= 1.993e9 * 1.01,
+          "PEP 2025 quarters <= the FY's $1.993B", str({d: v for d, v in pep.items() if d.startswith("2025")}))
+    a = _facts("ACHC")
+    check(abs(K5._adj(a, "2025-09-30") * 100 - 4.70) < 0.05, "ACHC year-ago Q3 2025 reads 4.70% adjusted (K5: 34.77%)",
+          f"{K5._adj(a, '2025-09-30') * 100:.2f}")
+    f = _facts("F")
+    check(abs(K5._adj(f, "2025-09-30") * 100 - 3.08) < 0.05 and abs(f.impairment_quarters.get("2025-12-31", 0) - 9.435e9) < 1e6,
+          "F: the FY-only $9.4B impairment sits in Q4 2025; Q3 2025 reads 3.08% (K5: 8.12%)", f"{K5._adj(f, '2025-09-30') * 100:.2f}")
+
+
+if __name__ == "__main__":
+    run_suite(globals(), "ALL test_round_k6 PASSED")

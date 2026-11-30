@@ -1,0 +1,726 @@
+{
+"accounting_standard": "us-gaap",
+"accounts_payable": 257000000,
+"accounts_payable_prior": 342000000,
+"acquired_iprd_annuals_dated": [],
+"acquired_iprd_quarters": {},
+"acquired_iprd_ttm": null,
+"acquisitions_annuals_dated": [],
+"acquisitions_net": null,
+"as_of": null,
+"beta": null,
+"beta_industry": null,
+"beta_unlevered_industry": null,
+"capex": 146000000,
+"capex_annuals_dated": [
+[
+"2025-12-31",
+139000000
+],
+[
+"2024-12-31",
+85000000
+],
+[
+"2023-12-31",
+60000000
+],
+[
+"2022-12-31",
+65000000
+],
+[
+"2021-12-31",
+60000000
+],
+[
+"2020-12-31",
+56000000
+],
+[
+"2019-12-31",
+55000000
+]
+],
+"cash": 294000000,
+"cash_prior": 309000000,
+"cfo": 490000000,
+"cfo_annuals_dated": [
+[
+"2025-12-31",
+366000000
+],
+[
+"2024-12-31",
+271000000
+],
+[
+"2023-12-31",
+205000000
+],
+[
+"2022-12-31",
+33000000
+],
+[
+"2021-12-31",
+178000000
+],
+[
+"2020-12-31",
+125000000
+],
+[
+"2019-12-31",
+157000000
+]
+],
+"company": null,
+"confidence": 92,
+"confidence_tier": "green",
+"consensus_as_of": null,
+"consensus_sources": {},
+"cost_of_revenue_annuals_dated": [
+[
+"2025-12-31",
+2779000000
+],
+[
+"2024-12-31",
+2498000000
+],
+[
+"2023-12-31",
+2178000000
+],
+[
+"2022-12-31",
+2118000000
+],
+[
+"2021-12-31",
+2332000000
+],
+[
+"2020-12-31",
+2284000000
+],
+[
+"2019-12-31",
+2255000000
+]
+],
+"cost_of_revenue_fy_dated": [
+[
+"2025-12-31",
+2779000000
+],
+[
+"2024-12-31",
+2498000000
+],
+[
+"2023-12-31",
+2178000000
+],
+[
+"2022-12-31",
+2118000000
+],
+[
+"2021-12-31",
+2332000000
+],
+[
+"2020-12-31",
+2284000000
+],
+[
+"2019-12-31",
+2255000000
+]
+],
+"country": "US",
+"crp": 0.0,
+"crp_basis": "United States",
+"crp_mix": null,
+"crp_mix_source": null,
+"currency": "USD",
+"damodaran_industry": null,
+"deferred_revenue": 594000000,
+"deferred_revenue_prior": 440000000,
+"dep_amort": 79000000,
+"dividend_ps": null,
+"earnings_surprises": [],
+"eps_annuals_dated": [
+[
+"2025-12-31",
+1.03
+],
+[
+"2024-12-31",
+0.8
+],
+[
+"2023-12-31",
+0.64
+],
+[
+"2022-12-31",
+1.88
+],
+[
+"2021-12-31",
+0.73
+],
+[
+"2020-12-31",
+0.4
+],
+[
+"2019-12-31",
+0.52
+]
+],
+"eps_gaap": 1.3599999999999999,
+"eps_quarters": {
+"2020-03-31": 0.07,
+"2020-06-30": 0.09,
+"2020-09-30": 0.1,
+"2020-12-31": 0.14,
+"2021-03-31": 0.2,
+"2021-06-30": 0.22,
+"2021-09-30": 0.24,
+"2021-12-31": 0.07,
+"2022-03-31": 0.17,
+"2022-06-30": 0.12,
+"2022-09-30": 1.33,
+"2022-12-31": 0.26,
+"2023-03-31": 0.05,
+"2023-06-30": 0.13,
+"2023-09-30": 0.18,
+"2023-12-31": 0.28,
+"2024-03-31": 0.11,
+"2024-06-30": 0.14,
+"2024-09-30": 0.21,
+"2024-12-31": 0.34,
+"2025-03-31": 0.19,
+"2025-06-30": 0.2,
+"2025-09-30": 0.26,
+"2025-12-31": 0.38,
+"2026-03-31": 0.23,
+"2026-06-30": 0.32,
+"2026-09-30": 0.43
+},
+"eps_surprises_backfill": [],
+"equity": 2890000000,
+"equity_prior": 2648000000,
+"fiscal_year": "2026-09-30",
+"flags": [],
+"forward_eps": 1.43,
+"forward_eps_as_of": null,
+"forward_eps_high": null,
+"forward_eps_low": null,
+"forward_eps_n": 0,
+"forward_eps_raw": null,
+"forward_eps_sources": {},
+"forward_eps_spread_pct": null,
+"fwd_growth_far": null,
+"fwd_growth_near": null,
+"fwd_growth_y1": null,
+"gain_annuals_dated": [],
+"gain_quarters": {},
+"gain_ttm": null,
+"gross_profit_annuals_dated": [
+[
+"2025-12-31",
+869000000
+],
+[
+"2024-12-31",
+736000000
+],
+[
+"2023-12-31",
+648000000
+],
+[
+"2022-12-31",
+575000000
+],
+[
+"2021-12-31",
+547000000
+],
+[
+"2020-12-31",
+494000000
+],
+[
+"2019-12-31",
+459000000
+]
+],
+"gross_profit_fy_dated": [
+[
+"2025-12-31",
+869000000
+],
+[
+"2024-12-31",
+736000000
+],
+[
+"2023-12-31",
+648000000
+],
+[
+"2022-12-31",
+575000000
+],
+[
+"2021-12-31",
+547000000
+],
+[
+"2020-12-31",
+494000000
+],
+[
+"2019-12-31",
+459000000
+]
+],
+"growth_lt": 0.05600145758927022,
+"ic_components_dated": {
+"2020-12-31": {
+"cash": 61000000,
+"debt": 427000000,
+"equity": 1427000000,
+"lt_source": "LongTermDebtAndCapitalLeaseObligations+DebtCurrent"
+},
+"2021-12-31": {
+"cash": 240000000,
+"debt": 393000000,
+"equity": 1593000000,
+"lt_source": "LongTermDebtAndCapitalLeaseObligations+DebtCurrent"
+},
+"2022-12-31": {
+"cash": 306000000,
+"debt": 394000000,
+"equity": 2127000000,
+"lt_source": "LongTermDebtAndCapitalLeaseObligations+DebtCurrent"
+},
+"2023-12-31": {
+"cash": 467000000,
+"debt": 406000000,
+"equity": 2325000000,
+"lt_source": "LongTermDebtAndCapitalLeaseObligations+DebtCurrent"
+},
+"2024-12-31": {
+"cash": 598000000,
+"debt": 365000000,
+"equity": 2557000000,
+"lt_source": "LongTermDebtAndCapitalLeaseObligations+DebtCurrent"
+},
+"2025-12-31": {
+"cash": 647000000,
+"debt": 347000000,
+"equity": 2730000000,
+"lt_source": "LongTermDebtAndCapitalLeaseObligations+DebtCurrent"
+}
+},
+"impairment_annuals_dated": [],
+"impairment_quarters": {},
+"impairment_ttm": null,
+"income_before_tax": 417000000,
+"industry": null,
+"industry_basis": null,
+"industry_margin": null,
+"industry_sales_to_capital": null,
+"interest_expense": null,
+"inventory": 374000000,
+"inventory_prior": 404000000,
+"market_cap": null,
+"minority_interest": null,
+"n_analysts": null,
+"n_analysts_y2": null,
+"net_income": 365000000,
+"operating_income": 421000000,
+"operating_income_annuals": [
+348000000,
+293000000,
+231000000,
+561000000,
+236000000,
+181000000,
+163000000
+],
+"operating_income_annuals_dated": [
+[
+"2025-12-31",
+348000000
+],
+[
+"2024-12-31",
+293000000
+],
+[
+"2023-12-31",
+231000000
+],
+[
+"2022-12-31",
+561000000
+],
+[
+"2021-12-31",
+236000000
+],
+[
+"2020-12-31",
+181000000
+],
+[
+"2019-12-31",
+163000000
+]
+],
+"operating_income_fy_dated": [
+[
+"2025-12-31",
+348000000
+],
+[
+"2024-12-31",
+293000000
+],
+[
+"2023-12-31",
+231000000
+],
+[
+"2022-12-31",
+561000000
+],
+[
+"2021-12-31",
+236000000
+],
+[
+"2020-12-31",
+181000000
+],
+[
+"2019-12-31",
+163000000
+]
+],
+"operating_income_gaap": null,
+"operating_income_quarters": {
+"2020-03-31": 35000000,
+"2020-06-30": 30000000,
+"2020-09-30": 37000000,
+"2020-12-31": 79000000,
+"2021-03-31": 51000000,
+"2021-06-30": 51000000,
+"2021-09-30": 53000000,
+"2021-12-31": 81000000,
+"2022-03-31": 56000000,
+"2022-06-30": 42000000,
+"2022-09-30": 376000000,
+"2022-12-31": 87000000,
+"2023-03-31": 25000000,
+"2023-06-30": 42000000,
+"2023-09-30": 59000000,
+"2023-12-31": 105000000,
+"2024-03-31": 43000000,
+"2024-06-30": 55000000,
+"2024-09-30": 75000000,
+"2024-12-31": 120000000,
+"2025-03-31": 59000000,
+"2025-06-30": 70000000,
+"2025-09-30": 93000000,
+"2025-12-31": 126000000,
+"2026-03-31": 77000000,
+"2026-06-30": 102000000,
+"2026-09-30": 116000000
+},
+"operating_leases": 111000000,
+"operating_leases_prior": 121000000,
+"own_pe_pctile": null,
+"peer_median_growth": null,
+"peers": [],
+"per_share_unit_ok": true,
+"price": 32.278481012658226,
+"provenance": {
+"accounting_standard": "sec",
+"accounts_payable": "sec",
+"accounts_payable_prior": "sec",
+"acquired_iprd_quarters": "sec",
+"acquisitions_annuals_dated": "sec",
+"capex": "sec",
+"capex_annuals_dated": "sec",
+"cash": "sec",
+"cash_prior": "sec",
+"cfo": "sec",
+"cfo_annuals_dated": "sec",
+"cost_of_revenue_annuals_dated": "sec",
+"cost_of_revenue_fy_dated": "sec",
+"country": "harness",
+"crp": "damodaran-ctryprem",
+"crp_basis": "damodaran-ctryprem",
+"currency": "sec",
+"deferred_revenue": "sec",
+"deferred_revenue_prior": "sec",
+"dep_amort": "sec",
+"eps_annuals_dated": "sec",
+"eps_gaap": "sec",
+"eps_quarters": "sec + derived Q4 (FY - 9M YTD) for 2020-12-31, 2021-12-31, 2022-12-31, 2023-12-31, 2024-12-31, 2025-12-31",
+"equity": "sec",
+"equity_prior": "sec",
+"fiscal_year": "sec",
+"forward_eps": "sec-derived (no consensus)",
+"gain_annuals_dated": "sec",
+"gain_quarters": "sec",
+"gross_profit_annuals_dated": "sec",
+"gross_profit_fy_dated": "sec",
+"growth_lt": "sec-cagr(min 3y/5y)",
+"ic_components_dated": "sec",
+"impairment_annuals_dated": "sec",
+"impairment_quarters": "sec",
+"income_before_tax": "sec",
+"inventory": "sec",
+"inventory_prior": "sec",
+"net_income": "sec",
+"operating_income": "sec + one-time add-back",
+"operating_income_annuals": "sec",
+"operating_income_annuals_dated": "sec",
+"operating_income_fy_dated": "sec",
+"operating_income_quarters": "sec + derived Q4 (FY - 9M YTD) for 2020-12-31, 2021-12-31, 2022-12-31, 2023-12-31, 2024-12-31, 2025-12-31",
+"operating_leases": "sec",
+"operating_leases_prior": "sec",
+"price": "nominal P/B 3",
+"receivables": "sec",
+"receivables_prior": "sec",
+"restructuring_annuals_dated": "sec",
+"restructuring_quarters": "sec",
+"restructuring_ttm": "sec",
+"revenue": "sec",
+"revenue_annuals": "sec",
+"revenue_annuals_dated": "sec",
+"revenue_fy_dated": "sec",
+"revenue_quarters": "sec + derived Q4 (FY - 9M YTD) for 2020-12-31, 2021-12-31, 2022-12-31, 2023-12-31, 2024-12-31, 2025-12-31",
+"rnd_annuals": "sec",
+"rnd_expense": "sec",
+"sbc": "sec",
+"sbc_annuals_dated": "sec",
+"shares_diluted": "sec",
+"shares_diluted_annuals": "sec",
+"tax_expense": "sec",
+"total_assets": "sec",
+"total_debt": "sec",
+"total_debt_prior": "sec"
+},
+"receivables": 358000000,
+"receivables_prior": 327000000,
+"restructuring_annuals_dated": [
+[
+"2025-12-31",
+2000000
+],
+[
+"2024-12-31",
+8000000
+],
+[
+"2023-12-31",
+11000000
+],
+[
+"2022-12-31",
+3000000
+],
+[
+"2021-12-31",
+5000000
+],
+[
+"2020-12-31",
+12000000
+],
+[
+"2019-12-31",
+20000000
+]
+],
+"restructuring_quarters": {
+"2020-03-31": 2000000,
+"2020-09-30": 2000000,
+"2020-12-31": 8000000,
+"2021-09-30": 1000000,
+"2021-12-31": 4000000,
+"2022-12-31": 3000000,
+"2023-06-30": 8000000,
+"2023-09-30": 2000000,
+"2023-12-31": 1000000,
+"2024-03-31": 4000000,
+"2024-06-30": 1000000,
+"2024-12-31": 3000000,
+"2025-12-31": 2000000
+},
+"restructuring_ttm": 2000000,
+"rev_estimate_curq": null,
+"rev_growth_path": [],
+"rev_surprises_fmp": [],
+"revenue": 3885000000,
+"revenue_annuals": [
+3648000000,
+3234000000,
+2826000000,
+2693000000,
+2879000000,
+2778000000,
+2714000000
+],
+"revenue_annuals_dated": [
+[
+"2025-12-31",
+3648000000
+],
+[
+"2024-12-31",
+3234000000
+],
+[
+"2023-12-31",
+2826000000
+],
+[
+"2022-12-31",
+2693000000
+],
+[
+"2021-12-31",
+2879000000
+],
+[
+"2020-12-31",
+2778000000
+],
+[
+"2019-12-31",
+2714000000
+]
+],
+"revenue_fy_dated": [
+[
+"2025-12-31",
+3648000000
+],
+[
+"2024-12-31",
+3234000000
+],
+[
+"2023-12-31",
+2826000000
+],
+[
+"2022-12-31",
+2693000000
+],
+[
+"2021-12-31",
+2879000000
+],
+[
+"2020-12-31",
+2778000000
+],
+[
+"2019-12-31",
+2714000000
+]
+],
+"revenue_quarters": {
+"2020-03-31": 583000000,
+"2020-06-30": 650000000,
+"2020-09-30": 719000000,
+"2020-12-31": 826000000,
+"2021-03-31": 681000000,
+"2021-06-30": 658000000,
+"2021-09-30": 720000000,
+"2021-12-31": 820000000,
+"2022-03-31": 612000000,
+"2022-06-30": 627000000,
+"2022-09-30": 634000000,
+"2022-12-31": 820000000,
+"2023-03-31": 569000000,
+"2023-06-30": 628000000,
+"2023-09-30": 703000000,
+"2023-12-31": 926000000,
+"2024-03-31": 688000000,
+"2024-06-30": 753000000,
+"2024-09-30": 812000000,
+"2024-12-31": 981000000,
+"2025-03-31": 799000000,
+"2025-06-30": 829000000,
+"2025-09-30": 960000000,
+"2025-12-31": 1060000000,
+"2026-03-31": 846000000,
+"2026-06-30": 913000000,
+"2026-09-30": 1066000000
+},
+"rnd_annuals": [
+129000000,
+92000000,
+82000000,
+58000000,
+48000000,
+41000000,
+31000000
+],
+"rnd_expense": 139000000,
+"sbc": 30000000,
+"sbc_annuals_dated": [
+[
+"2025-12-31",
+32000000
+],
+[
+"2024-12-31",
+22000000
+],
+[
+"2023-12-31",
+17000000
+],
+[
+"2022-12-31",
+5000000
+],
+[
+"2021-12-31",
+0
+]
+],
+"sec_gap": null,
+"sector": null,
+"shares_diluted": 268600000,
+"shares_diluted_annuals": [
+268700000,
+267700000,
+264200000,
+215100000,
+210000000,
+210000000
+],
+"sic": null,
+"tax_expense": 52000000,
+"terminal_roic_sector": null,
+"ticker": "DRS",
+"total_assets": 4374000000,
+"total_debt": 175000000,
+"total_debt_prior": 350000000
+}

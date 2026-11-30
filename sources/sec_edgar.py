@@ -781,20 +781,11 @@ def _annual(x, ladder, at):
     return _or(x.annual_series(t, p) for t, p in _live_tags(x, ladder, at))
 
 
-def _ytd_quarters(x, t, p, cal=None):
+def _ytd_quarters(x, t, p):
     """x.quarters(t, p) plus each quarter filed only inside a year-to-date figure: the
     YTD to that quarter's end less the YTD to the quarter before it, same start (GILD's
     2026 10-Qs tag acquired IPR&D for 6M and 9M only; its $12.04B Q2 charge had no
-    quarter of its own).
-
-    E137 (V6): with the filer's quarter calendar `cal` ({quarter end: revenue}), a
-    year-to-date or full-year figure with no earlier one to difference against (ABBV's
-    2025 intangible impairment, $847M, filed for 9M and FY only) is attributed too. Its
-    residual (the figure less the quarters already known inside it) goes to the one
-    quarter inside it that has no value when there is one (pinned by differencing
-    against the reported quarters), else it is spread over the quarters without a value
-    in proportion to their revenue. Nothing is attributed when the residual is not
-    positive or every quarter inside the figure already has a value."""
+    quarter of its own). A quarter that differences to 0 is kept: it is known to be 0."""
     out = dict(x.quarters(t, p))
     es = [e for e in x.entries(t, p) if e.get("start") and e.get("val") is not None]
     for e in es:
@@ -803,42 +794,105 @@ def _ytd_quarters(x, t, p, cal=None):
         prev = [b for b in es if b["start"] == e["start"] and 80 <= _days(b["end"], e["end"]) <= 100]
         if prev:
             out[e["end"]] = e["val"] - max(prev, key=lambda b: b["end"])["val"]
-    if cal:
-        cal_ds = sorted(d for d in cal if cal.get(d))
-        for e in sorted((e for e in es if 150 <= _span(e) <= 380), key=lambda e: (e["end"], _span(e))):
-            inside = [d for d in cal_ds if _days(e["start"], d) >= 75 and _days(d, e["end"]) >= -7]
-            if not inside:
-                continue
-            known = {d: next((v for k, v in out.items() if abs(_days(k, d)) <= 7), None) for d in inside}
-            free = [d for d, v in known.items() if v is None]
-            resid = e["val"] - sum(v for v in known.values() if v is not None)
-            if not free or resid <= 0:
-                continue
-            rv = sum(cal[d] for d in free)
-            for d in free:
-                out[d] = resid * cal[d] / rv if rv > 0 else resid / len(free)
-    return dict(sorted(out.items(), reverse=True))
+    return out
+
+
+# E138: the quarters a charge group places inside a fiscal year never sum to more than
+# FY_CAP_TOL above that year's group figure (the largest FY value among its tags).
+FY_CAP_TOL = 0.01
+
+
+def _inside(start, end, ds):
+    return [d for d in ds if _days(start, d) >= 75 and _days(d, end) >= -7]
+
+
+def _fy_capped(q, fys):
+    """Scale the positive quarters inside each fiscal year (start, end, figure) down to
+    the figure when they sum to more than FY_CAP_TOL above it (E138). A later 10-K
+    restates what a 10-Q filed: INTC's Q1 2025 10-Q put $2.8B on GoodwillImpairmentLoss,
+    its 10-K files the year at 0."""
+    for st, end, v in fys:
+        ins = [d for d in _inside(st, end, q) if q[d] and q[d] > 0]
+        tot, cap = sum(q[d] for d in ins), max(v, 0.0)
+        if tot > cap * (1 + FY_CAP_TOL):
+            for d in ins:
+                q[d] = q[d] * cap / tot
+    return q
+
+
+def _fy_figures(es):
+    """[(start, end, value)] per fiscal year among `es`, the largest value where two
+    entries end within 7 days of each other."""
+    out = []
+    for e in sorted((e for e in es if _is_annual(e)), key=lambda e: e["end"]):
+        if out and abs(_days(out[-1][1], e["end"])) <= 7:
+            if e["val"] > out[-1][2]:
+                out[-1] = (e["start"], e["end"], e["val"])
+        else:
+            out.append((e["start"], e["end"], e["val"]))
+    return out
+
+
+def _attribute_ytd(q, es, cal):
+    """E137/E138: a year-to-date or full-year figure of the group with no earlier one to
+    difference against (ABBV's 2025 intangible impairment, $847M, filed for 9M and FY
+    only) is attributed to the group's quarters on the revenue calendar `cal`. Its
+    residual is the figure less the quarters the GROUP already knows inside it (after the
+    max over the sibling tags: K5 read the known quarters from the one tag, so PEP's
+    9M-only indefinite-lived tag spread $1.86B over a Q1 its siblings had left empty and
+    Q1 2025 read an $820M charge). A full-year figure whose 9M is absent or 0 for every
+    tag of the group goes to its Q4 (FY - 9M, the 9M being 0): F's $9.4B 2025
+    impairment, filed in no 10-Q. Otherwise the residual goes to the one quarter without
+    a value when there is one, else is spread over those quarters by revenue. Nothing is
+    attributed when the residual is not positive or every quarter has a value."""
+    cal_ds = sorted(d for d in cal if cal.get(d))
+    for e in sorted((e for e in es if 150 <= _span(e) <= 380), key=lambda e: (e["end"], _span(e))):
+        inside = _inside(e["start"], e["end"], cal_ds)
+        if not inside:
+            continue
+        known = {d: next((v for k, v in q.items() if abs(_days(k, d)) <= 7), None) for d in inside}
+        free = [d for d, v in known.items() if v is None]
+        resid = e["val"] - sum(v for v in known.values() if v is not None)
+        if not free or resid <= 0:
+            continue
+        last = inside[-1] if abs(_days(inside[-1], e["end"])) <= 7 else None
+        if _is_annual(e) and last in free and not any(
+                b["val"] > 0 for b in es if abs(_days(b["start"], e["start"])) <= 7
+                and 250 <= _span(b) <= 290 and 80 <= _days(b["end"], e["end"]) <= 100):
+            q[last] = resid
+            continue
+        rv = sum(cal[d] for d in free)
+        for d in free:
+            q[d] = resid * cal[d] / rv if rv > 0 else resid / len(free)
 
 
 def _quarters_max(x, ladder, at):
     """Per quarter end, the largest value among the live tags of one group of
     overlapping concepts (the quarterly twin of _ttm_max), a fiscal Q4 derived as
-    FY - 9M like every quarter series (E130: a year-end impairment lands in its Q4), a
-    YTD or FY figure with no earlier one attributed on the revenue calendar (E137).
-    The derived-Q4 bookkeeping is left as it was: these series do not name the
-    income statement's quarters."""
+    FY - 9M like every quarter series (E130: a year-end impairment lands in its Q4), each
+    tag's quarters held to that tag's own FY (E138), a YTD or FY figure with no earlier
+    one attributed against the group's quarters on the revenue calendar (E137, E138), and
+    the group's quarters held to the group's FY figure (E138). The derived-Q4
+    bookkeeping is left as it was: these series do not name the income statement's
+    quarters."""
     keep = set(x.q4_derived)
     cal = getattr(at, "quarter_calendar", None)
+    tags = _live_tags(x, ladder, at)
+    es = [e for t, p in tags for e in x.entries(t, p) if e.get("start") and e.get("val") is not None]
     out = {}
     try:
-        for t, p in _live_tags(x, ladder, at):
-            for d, v in _ytd_quarters(x, t, p, cal).items():
-                if v and (d not in out or v > out[d]):
+        for t, p in tags:
+            own = [e for e in x.entries(t, p) if e.get("start") and e.get("val") is not None]
+            for d, v in _fy_capped(_ytd_quarters(x, t, p), _fy_figures(own)).items():
+                if v is not None and (d not in out or v > out[d]):
                     out[d] = v
     finally:
         x.q4_derived.clear()
         x.q4_derived.update(keep)
-    return dict(sorted(out.items(), reverse=True))
+    if cal:
+        _attribute_ytd(out, es, cal)
+    _fy_capped(out, _fy_figures(es))
+    return {d: v for d, v in sorted(out.items(), reverse=True) if v}
 
 
 def _annual_or_ytd_dated(x, ladder, at):
