@@ -2516,19 +2516,26 @@ class Trend(NamedTuple):
     level: Optional[float] = None   # the unclamped level, None when normal <= TTM
     m_ttm: Optional[float] = None   # the TTM margin the level reads (decimal)
     m_norm: Optional[float] = None  # the DCF's normal margin the level reads (decimal)
-    seasonal: bool = False          # E135: compared same quarter with same quarter only (is_seasonal)
+    season: float = 0.0             # E140: seasonal strength s in [0, 1] (seasonal_strength)
 
 
-# E135: seasonality. A quarter's offset is its adjusted margin less the median of the
-# four quarters around it (one before, two after). A slot (the quarter's end month) is
-# seasonal when SEASON_MIN_OBS or more of its offsets in the last SEASON_QUARTERS
-# quarters share one sign, the smallest is SEASON_MIN_PT or more and the largest at most
-# SEASON_RATIO x the smallest (a repeated pattern, not one charge); a filer with
-# SEASON_MIN_SLOTS such slots is seasonal. Measured on the 184 cached filers: ELV and LYV
-# (Q1 high / Q4 low; LYV's concert Q3); not HOG (its Q4s run -16% to -77%: charges),
-# GILD, UNH, MOH, CI, BIIB, F. The level test read LYV's Q3 (8.8%) against a 3.2% TTM as
-# level 5.1, so a seasonal filer compares same quarter with same quarter only.
-SEASON_QUARTERS, SEASON_MIN_OBS, SEASON_MIN_PT, SEASON_RATIO, SEASON_MIN_SLOTS = 17, 3, 0.005, 3.0, 2
+# E140: seasonality is a strength, not a switch. A quarter's offset is its adjusted margin
+# less the median of the four quarters around it (one before, two after), over the last
+# SEASON_QUARTERS quarters (the newest takes no part). Per slot (the quarter's end month)
+# with 2+ offsets: the median offset, centred on the mean over the slots (a margin that
+# rises every quarter, whose offsets share one sign in every slot, is not seasonal).
+# A^2 = the mean square of the centred slot medians (the pattern), N^2 = the mean over
+# the slots of the mean square distance of an offset from its slot's median (how far a
+# year strays; a charge in one year counts in full, so GILD's -36 pt Q1 2024 or HOG's
+# -77 pt Q4 2025 weigh against the pattern):
+#     s = A^2 / (A^2 + (SEASON_K x N)^2 + SEASON_FLOOR^2)
+# s is continuous in every quarter: K5's switch (3 same-sign offsets, the largest at
+# most 3x the smallest, 2 such slots) moved CMCSA's w 0 -> 1 when its June 2025 quarter
+# moved 0.25 pt, and flagged 17 of the 180 cached filers, not the 2 its comment named.
+# SEASON_K 0.75 (tried 0.5-2 on CMCSA, LYV, PEP, DRS, ELV, GILD, UNH, HOG, BIIB, F): the
+# largest move of w from a 0.25 pt shift in an old quarter is 0.09 (PEP), LYV's Q3
+# scores w 0.08 (its level, blended at s 0.90), GILD 0.14, UNH 0.11.
+SEASON_QUARTERS, SEASON_K, SEASON_FLOOR = 17, 0.75, 0.005
 
 
 def _slot(d):
@@ -2536,10 +2543,11 @@ def _slot(d):
     return (_qdate(d) - timedelta(days=7)).month
 
 
-def is_seasonal(adj, ds):
-    """True when the filer's adjusted quarter margins repeat a seasonal pattern (E135).
-    `adj` {quarter: adjusted margin}, `ds` its quarters oldest first. The newest quarter
-    takes no part (no window around it reaches past ds[-2])."""
+def seasonal_strength(adj, ds):
+    """s in [0, 1]: how consistently each fiscal quarter's offset repeats (E140).
+    `adj` {quarter: adjusted margin}, `ds` its quarters oldest first. 0 with fewer than
+    three slots of 2+ offsets."""
+    import math
     import statistics
     hist = ds[-SEASON_QUARTERS:-1]
     offs = {}
@@ -2548,13 +2556,15 @@ def is_seasonal(adj, ds):
         if (_qdate(win[-1]) - _qdate(win[0])).days > 300:
             continue
         offs.setdefault(_slot(hist[i]), []).append(adj[hist[i]] - statistics.median(adj[d] for d in win))
-    strong = 0
-    for v in offs.values():
-        m = [abs(x) for x in v]
-        if (len(v) >= SEASON_MIN_OBS and (all(x > 0 for x in v) or all(x < 0 for x in v))
-                and min(m) >= SEASON_MIN_PT and max(m) <= SEASON_RATIO * min(m)):
-            strong += 1
-    return strong >= SEASON_MIN_SLOTS
+    slots = {k: v for k, v in offs.items() if len(v) >= 2}
+    if len(slots) < 3:
+        return 0.0
+    med = {k: statistics.median(v) for k, v in slots.items()}
+    mu = sum(med.values()) / len(med)
+    a2 = sum((m - mu) ** 2 for m in med.values()) / len(med)
+    n2 = sum(sum((o - med[k]) ** 2 for o in v) / len(v) for k, v in slots.items()) / len(slots)
+    den = a2 + SEASON_K ** 2 * n2 + SEASON_FLOOR ** 2
+    return a2 / den if den > 0 else 0.0
 
 
 def _qdate(d):
@@ -2563,16 +2573,18 @@ def _qdate(d):
 
 
 def trend_weight(f, ctype=None):
-    """The E130/E135 trend weight. The newest reported quarter, after the TTM's one-time
-    add-back rule (one_time.quarter_addbacks: its share of the TTM add-back, E134), is
-    tested two ways:
-      trend  d = newest - base, base = max(the same quarter a year earlier (330-400 days
-             before), the median of the 4 quarters before the newest) (E135: a year-ago
-             quarter depressed by a one-off outside the four tag groups cannot buy full
-             lift: HOG -72.8%, BIIB 1.0%); w_trend = clamp(d / 2pt, 0, 1)
-      level  (newest - TTM) / (normal - TTM) when the DCF's normal is above the TTM
-             (E135: GILD's clean 42.2% quarter sits above its 36.3% normal while the TTM
-             carries $7.25B of charges); w_level = clamp(level, 0, 1)
+    """The E130/E135/E139/E140 trend weight. The newest reported quarter, after the TTM's
+    one-time add-back rule (one_time.quarter_addbacks: its share of its trailing year's
+    add-back, E134), is tested two ways, s = seasonal_strength (E140):
+      trend  d = newest - base, base = s x the same-quarter base (max(year-ago, median of
+             the same quarter 1-3 years before)) + (1 - s) x max(the same quarter a year
+             earlier (330-400 days before), the median of the 4 quarters before the
+             newest) (E135: a year-ago quarter depressed by a one-off outside the four tag
+             groups cannot buy full lift: HOG -72.8%, BIIB 1.0%); w_trend = clamp(d / 2pt, 0, 1)
+      level  (newest - (s x same-quarter base + (1 - s) x TTM)) / (normal - TTM) when the
+             DCF's normal is above the TTM (E135: GILD's clean 42.2% quarter sits above
+             its 36.3% normal while the TTM carries $7.25B of charges); the TTM is the
+             window of the same quarters (E139); w_level = clamp(level, 0, 1)
     w = max(w_trend, w_level) x clamp(newest / 1pt, 0, 1) (a quarter at a loss is never
     up). w is 0 with no quarters or no year-ago quarter (the flag says so, E133)."""
     oq, rq = f.operating_income_quarters or {}, f.revenue_quarters or {}
@@ -2585,9 +2597,9 @@ def trend_weight(f, ctype=None):
     m_last = adj[ds[-1]]
     ramp_m = min(1.0, max(0.0, m_last * 100 / TREND_FULL_M))
     try:
-        seasonal = is_seasonal(adj, ds)
+        season = seasonal_strength(adj, ds)
     except ValueError:
-        seasonal = False
+        season = 0.0
     # the level: the newest quarter against the TTM and the normal the DCF values. E139:
     # the TTM it reads is the window of the same quarters m_last comes from (filed + the
     # add-back each was allocated, one_time.window_addbacks), so the two sides share one
@@ -2619,27 +2631,28 @@ def trend_weight(f, ctype=None):
         prior, before = [], []
     if not prior:
         return Trend(0.0, None, m_last, None, ds[-1], None, "no_year_ago",
-                     m_ttm=m_ttm, m_norm=m_norm, seasonal=seasonal)
+                     m_ttm=m_ttm, m_norm=m_norm, season=season)
     p = min(prior)[1]
     m_prior = adj[p]
     import statistics
-    if seasonal:
-        # the same quarter in the years before: a depressed year-ago quarter cannot buy
-        # full lift, and no other season enters the comparison
-        same = [adj[q] for q in ds[:-1] if any(lo <= (last - _qdate(q)).days <= hi
-                                               for lo, hi in ((330, 400), (695, 765), (1060, 1130)))]
-        m_base = max(m_prior, statistics.median(same)) if len(same) >= 2 else m_prior
-        if lvl is not None:
-            lvl = (m_last - m_base) / (m_norm - m_ttm)
-    else:
-        m_base = (max(m_prior, statistics.median(adj[q] for q in before[-4:])) if len(before) >= 4
-                  else m_prior)
+    # E140: the base blends the same-quarter base (the same quarter in the years before:
+    # a depressed year-ago quarter cannot buy full lift, no other season enters) and the
+    # non-seasonal base (max(year-ago, median of the 4 quarters before)) by s; the level
+    # compares with s x the same-quarter base + (1 - s) x the TTM
+    same = [adj[q] for q in ds[:-1] if any(lo <= (last - _qdate(q)).days <= hi
+                                           for lo, hi in ((330, 400), (695, 765), (1060, 1130)))]
+    m_same = max(m_prior, statistics.median(same)) if len(same) >= 2 else m_prior
+    m_ns = (max(m_prior, statistics.median(adj[q] for q in before[-4:])) if len(before) >= 4
+            else m_prior)
+    m_base = season * m_same + (1.0 - season) * m_ns
+    if lvl is not None:
+        lvl = (m_last - (season * m_same + (1.0 - season) * m_ttm)) / (m_norm - m_ttm)
     w_level = min(1.0, max(0.0, lvl)) if lvl is not None else 0.0
     d = (m_last - m_base) * 100
     w_trend = min(1.0, max(0.0, d / TREND_FULL_D))
     w = max(w_trend, w_level) * ramp_m
     return Trend(w, d, m_last, m_prior, ds[-1], p, "ok", m_base=m_base, w_trend=w_trend,
-                 w_level=w_level, level=lvl, m_ttm=m_ttm, m_norm=m_norm, seasonal=seasonal)
+                 w_level=w_level, level=lvl, m_ttm=m_ttm, m_norm=m_norm, season=season)
 
 
 def scoring_oi(f, ctype, oi=None):
@@ -2683,11 +2696,12 @@ def trend_flag(f, t, oi_s, oi_r):
                 f"${f.operating_income/1e9:.2f}B (w = 0); " + tail)
     why = ("ไตรมาสล่าสุดขาดทุน จึงไม่นับว่าฟื้น" if t.m_last <= 0 else
            f"w = max(w_trend {t.w_trend:.2f}, w_level {t.w_level:.2f}) x clamp(margin/{TREND_FULL_M:.0f}%)")
-    base = ("ฐาน = ไตรมาสเดียวกันของปีก่อน ๆ (ธุรกิจตามฤดูกาล)" if t.seasonal else
-            "ฐาน = max(ไตรมาสเดียวกันปีก่อน, มัธยฐาน 4 ไตรมาสก่อนหน้า)")
+    base = ("ฐาน = max(ไตรมาสเดียวกันปีก่อน, มัธยฐาน 4 ไตรมาสก่อนหน้า)" if t.season < 0.005 else
+            f"ฐาน = {t.season:.2f} x ฐานไตรมาสเดียวกันของปีก่อน ๆ + {1 - t.season:.2f} x max(ไตรมาสเดียวกันปีก่อน, มัธยฐาน 4 ไตรมาสก่อนหน้า) "
+            f"(ความเป็นฤดูกาล s = {t.season:.2f})")
     lvl = ("" if t.level is None else
            f"; level = {t.level:.2f} (margin ล่าสุดเทียบ TTM {t.m_ttm*100:.1f}% → margin ปกติ {t.m_norm*100:.1f}%"
-           + (", ธุรกิจตามฤดูกาลวัดจากฐานไตรมาสเดียวกัน" if t.seasonal else "") + ")")
+           + (f", ฐานผสมไตรมาสเดียวกันตาม s = {t.season:.2f}" if t.season >= 0.005 else "") + ")")
     return (f"Economics และ ROIC บนการ์ดใช้ EBIT ${oi_s/1e9:.2f}B ({oi_s/rev*100:.1f}%) = TTM + w x "
             f"(margin ปกติ − TTM), w = {t.w:.2f}: margin ไตรมาสล่าสุด {t.last} หลังปรับรายการครั้งเดียว "
             f"{t.m_last*100:.2f}% เทียบไตรมาสเดียวกันปีก่อน {t.prior} {t.m_prior*100:.2f}%, "

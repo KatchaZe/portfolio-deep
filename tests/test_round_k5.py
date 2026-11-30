@@ -163,8 +163,13 @@ def test_E135_hog_biib_f_no_lift_on_a_flat_next_quarter():
         ds = sorted(d for d in f.operating_income_quarters if f.revenue_quarters.get(d))
         worst = min(_adj(f, d) for d in ds[-3:])
         f2, _ = _next_quarter(f, worst)
+        # E140 (round K6): seasonality is a strength s, so "flat" is the base the blend gives the new quarter
+        # (HOG's Q4s run ~16 pt below its other quarters in clean years: a 2% Q4 is above its season)
+        flat = E.trend_weight(f2, ct).m_base
+        f2, _ = _next_quarter(f, min(worst, flat))
         w = E.trend_weight(f2, ct).w
-        check(w < 0.5, f"{t}: the next quarter at its worst 2026 margin ({worst:.2%}) gets w < 0.5 (K4: w 1)", f"{w:.2f}")
+        check(w < 0.5, f"{t}: the next quarter flat at min(worst 2026 margin {worst:.2%}, its base {flat:.2%}) gets w < 0.5 "
+              "(K4: w 1)", f"{w:.2f}")
 
 
 def test_E135_gild_scored_near_its_normal():
@@ -179,17 +184,20 @@ def test_E135_gild_scored_near_its_normal():
 
 
 def test_E135_seasonal_filers_compare_same_quarter():
-    for t, want in (("ELV", True), ("LYV", True), ("GILD", False), ("UNH", False), ("HOG", False), ("BIIB", False), ("F", False)):
+    # E140 (round K6): seasonality is a strength s in [0, 1] (seasonal_strength), not a switch
+    for t, lo, hi in (("ELV", 0.85, 1.0), ("LYV", 0.85, 1.0), ("GILD", 0.0, 0.2), ("UNH", 0.0, 0.2), ("HOG", 0.3, 0.7),
+                      ("BIIB", 0.3, 0.7), ("F", 0.3, 0.7)):
         f = _facts(t)
         oq, rq = f.operating_income_quarters, f.revenue_quarters
         ds = sorted(d for d in oq if oq.get(d) is not None and rq.get(d))
         adj = {d: _adj(f, d) for d in ds}
-        check(E.is_seasonal(adj, ds) is want, f"{t}: seasonal {want}", str(E.is_seasonal(adj, ds)))
+        s = E.seasonal_strength(adj, ds)
+        check(lo <= s <= hi, f"{t}: seasonal strength in [{lo}, {hi}]", f"{s:.3f}")
     t = E.trend_weight(_facts("LYV"))
-    check(t.seasonal and t.w == 0.0, "LYV: its concert-season Q3 (8.8%) vs a 3.2% TTM is not a recovery (level off-season)",
-          f"{t.seasonal} {t.w:.2f} level {t.level}")
+    check(t.season > 0.85 and t.w < 0.1, "LYV: its concert-season Q3 (8.8%) vs a 3.2% TTM is not a recovery (level blended at s)",
+          f"{t.season:.2f} {t.w:.2f} level {t.level}")
     t = E.trend_weight(_facts("ELV"))
-    check(t.seasonal and t.w < 0.05, "ELV: Q3 2026 below Q3 2025, seasonal: w ~0", f"{t.w:.3f}")
+    check(t.season > 0.85 and t.w < 0.05, "ELV: Q3 2026 below Q3 2025, seasonal: w ~0", f"{t.w:.3f}")
 
 
 def test_E135_flag_names_level_and_base():
@@ -248,9 +256,9 @@ def test_E135_seasonal_base_is_the_median_of_the_same_quarter():
         t = E.trend_weight(f, E.CompanyType.STANDARD)
     finally:
         E.valuation_oi = orig
-    check(t.seasonal and abs(t.m_base - 0.04) < 1e-12 and t.w == 0.0,
-          "seasonal: Q3 2026 at its usual 4% vs a weak 2.5% Q3 2025 is not a recovery (base = median of the Q3s)",
-          f"{t.seasonal} {t.m_base} {t.w}")
+    check(t.season > 0.8 and t.m_base > 0.04 * t.season and t.w < 0.1,
+          "seasonal: Q3 2026 at its usual 4% vs a weak 2.5% Q3 2025 is not a recovery (base ~ the median of the Q3s)",
+          f"{t.season} {t.m_base} {t.w}")
 
 
 # --- E137 (V5, V6): the quarter-charge extraction, run from raw companyfacts ---

@@ -213,5 +213,82 @@ def test_E139_pfe_unh_fv_invariant_in_w():
         check(len(fv) == 1, f"{t}: FV does not move with w", str(fv))
 
 
+
+# --- E140 (N3): seasonality is a strength s in [0, 1], and the bases blend by it ---
+
+def _adj_series(f):
+    oq, rq = f.operating_income_quarters, f.revenue_quarters
+    ds = sorted(d for d in oq if oq.get(d) is not None and rq.get(d))
+    add = one_time.quarter_addbacks(f)
+    return {d: (oq[d] + add.get(d, 0.0)) / rq[d] for d in ds}, ds
+
+
+QQ = [f"{y}-{m:02d}-{30 if m in (6, 9) else 31}" for y in range(2022, 2027) for m in (3, 6, 9, 12)][:-1]
+
+
+def test_E140_strength_is_continuous_and_bounded():
+    off = {3: 0.02, 6: 0.01, 9: -0.01, 12: -0.02}
+    adj = {d: 0.05 + off[int(d[5:7])] for d in QQ}
+    s1 = E.seasonal_strength(adj, QQ)
+    check(s1 > 0.9, "a pattern that repeats every year: s near 1", f"{s1:.3f}")
+    trend = {d: 0.05 + 0.002 * i for i, d in enumerate(QQ)}
+    check(E.seasonal_strength(trend, QQ) < 0.05, "a steadily rising margin is not seasonal (offsets cancel across slots)",
+          f"{E.seasonal_strength(trend, QQ):.3f}")
+    flat = {d: 0.05 for d in QQ}
+    check(E.seasonal_strength(flat, QQ) == 0.0, "flat: s 0", str(E.seasonal_strength(flat, QQ)))
+    noisy = dict(adj)
+    noisy[QQ[5]] += 0.0025
+    check(abs(E.seasonal_strength(noisy, QQ) - s1) < 0.05, "one quarter 0.25 pt off moves s a little",
+          f"{s1:.3f} -> {E.seasonal_strength(noisy, QQ):.3f}")
+
+
+def test_E140_bases_blend_by_strength():
+    off = {3: 2.0, 6: 1.0, 9: -1.0, 12: -2.0}
+    oq = {d: 5.0 + off[int(d[5:7])] for d in QQ}
+    oq["2025-09-30"] = 5.0 - 2.5
+    f = K5._ff(revenue_quarters={d: 100.0 for d in QQ}, operating_income_quarters=oq, revenue=400.0, operating_income=20.0)
+    orig = E.valuation_oi
+    E.valuation_oi = lambda f, ctype, oi=None: 20.0
+    try:
+        t = E.trend_weight(f, E.CompanyType.STANDARD)
+    finally:
+        E.valuation_oi = orig
+    adj = {d: oq[d] / 100 for d in QQ}
+    s = E.seasonal_strength(adj, QQ)
+    import statistics
+    same = max(0.025, statistics.median([0.04, 0.04, 0.04]))
+    ns = max(0.025, statistics.median([adj[d] for d in QQ[-5:-1]]))
+    check(abs(t.season - s) < 1e-12 and abs(t.m_base - (s * same + (1 - s) * ns)) < 1e-12,
+          "base = s x same-quarter base + (1 - s) x max(year-ago, median of 4)", f"{t.season} {t.m_base}")
+
+
+def _cliff(t, step=0.25):
+    """Largest |w change| from shifting one historical quarter (not the newest 5) by +/- step pt."""
+    f = _facts(t)
+    ct = E._classified(f)[0]
+    w0 = E.trend_weight(f, ct).w
+    oq, rq = f.operating_income_quarters, f.revenue_quarters
+    ds = sorted(d for d in oq if oq.get(d) is not None and rq.get(d))
+    worst = (0.0, None)
+    for q in ds[-E.SEASON_QUARTERS:-5]:
+        for sg in (1, -1):
+            o2 = dict(oq)
+            o2[q] = oq[q] + sg * step / 100 * rq[q]
+            f.operating_income_quarters = o2
+            try:
+                w = E.trend_weight(f, ct).w
+            finally:
+                f.operating_income_quarters = oq
+            if abs(w - w0) > worst[0]:
+                worst = (abs(w - w0), (q, sg * step))
+    return w0, worst
+
+
+def test_E140_no_seasonality_cliff():
+    for t in ("CMCSA", "LYV", "PEP", "DRS"):
+        w0, (dw, at) = _cliff(t)
+        check(dw <= 0.1, f"{t}: a 0.25 pt shift in an old quarter moves w by <= 0.1 (K5: up to 1)", f"w {w0:.2f}, |dw| {dw:.3f} at {at}")
+
+
 if __name__ == "__main__":
     run_suite(globals(), "ALL test_round_k6 PASSED")
