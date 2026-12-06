@@ -671,7 +671,7 @@ F25/F17; the cap-scan pairs AHCO 2024-12, NEOG 2025-11, VRTX 2026-03 and now TTW
 GILD's rating still turns on its next quarter (N4: a Q4 at 28.8%, 33.4% or 35.0% gives SELL, 37.5% HOLD); HOG's
 reverse DCF reads the generic 25% terminal margin while its DCF values on its 13.5% own median (N7: a flag says
 "generic assumption - RevDCF verdict approximate"; not a one-line fix); a charge tag whose newest figure is the prior FY
-is read as its TTM add-back (PEP $1.99B, AMGN $1.2B, CI $0.57B; FV-affecting, F42); a 9M figure with no earlier YTD is
+is read as its TTM add-back (PEP $1.99B, AMGN $1.2B, CI $0.57B; FV-affecting, F43); a 9M figure with no earlier YTD is
 still spread by revenue (ABBV $847M) although 19 of 27 such figures a sibling pins sit in their last quarter;
 restructuring's annual field reads the ladder's first tag, not the group max (BMY), so the verifier's fysum still shows
 13 K4-era rows against that field.
