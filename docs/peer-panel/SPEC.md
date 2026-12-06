@@ -638,7 +638,40 @@ R102 Quarter charges from YTD figures (E137, amends R95). sec_edgar._ytd_quarter
 6M/9M/FY figure's residual over the quarters already known inside it goes to its single quarter without a value, else
 is spread over those quarters by revenue; nothing when the residual is <= 0.
 
-Open after round K5: COST at -2% in every quarter shows coverage 131x (R96); KTOS FV falls as WACC falls; F19, F22, F23,
-F25/F17; Economics below zero ROIC is not monotone: sector_relative skips ROIC <= 0 (test_pillars_b B7 "a negative ROIC is
-not a ratio") but gives -0.5 to 0 < ROIC <= 0.7x the industry, so ABBV at -2% every quarter scores Ec 0.5 and at -1..+5%
-Ec 0.0. Treating ROIC <= 0 as lagging fixes it but reverses B7 and moves HIMS Ec 0.5 -> 0.0; left for a decision.
+R103 Quarter charges per group (E138, amends R102). sec_edgar._quarters_max: each live tag's quarters (3M, FY - 9M,
+same-start YTD differences; 0 kept as known) are held to that tag's FY; the max over the tags; then _attribute_ytd runs
+over the group's YTD/FY figures against the GROUP's known quarters: an FY figure whose group 9M (same start, any tag) is
+absent or 0 goes to its Q4; else the residual goes to the single quarter without a value, else is spread by revenue;
+nothing when the residual is <= 0. Last, the group's quarters inside each fiscal year are scaled down to the group's FY
+figure (the largest FY among all the group's tags) when they exceed it by more than 1% (FY_CAP_TOL). Invariant: quarters
+inside a fiscal year <= the group FY figure x 1.01 on every cached filer (test_round_k6, audit2 A31).
+
+R104 Level base (E139, amends R100). The level's TTM margin = returns_oi(sum over the TTM window of filed OI + allocated
+add-back) / window revenue, the same quarters m_last is read from; the level runs only when valuation_oi > the TTM
+operating income the score blends from. The TTM field's add-back is not forced onto the quarters.
+
+R105 Seasonal strength (E140, replaces R100's seasonal rule). s = A^2 / (A^2 + (0.75 N)^2 + 0.005^2): per end-month slot
+with >= 2 offsets in the last 17 quarters (offset = quarter - median of quarters i-1..i+2), A^2 = mean square of the slot
+medians centred on their mean, N^2 = mean over slots of the mean square distance of an offset from its slot median; 0
+with < 3 such slots. base = s x max(year-ago, median of the same quarter 1-3 years back, >= 2) + (1 - s) x max(year-ago,
+median of the 4 quarters before); level = (m_last - (s x same-quarter base + (1 - s) x TTM)) / (normal - TTM). Trend
+field `season` replaces `seasonal`.
+
+R106 Trend guard test (E141). The non-seasonal base's guard is the median of the 4 quarters before the newest; pinned by
+test_round_k6 E141.
+
+R107 Negative ROIC (E142, user decision 2026-11-30 "yes"). sector_relative: ROIC <= 0 with an industry ROC > 0 -> -0.5;
+industry ROC <= 0 or missing -> (0, None). Economics never rises as ROIC falls (test_pillars_b B7, ABBV ladder).
+
+R108 Replay pin (E143). tests/replay_baseline.json is pinned on the store with its quarter-charge fields rebuilt by the
+round's code from the cached companyfacts.
+
+Open after round K6: COST at -2% in every quarter shows coverage 131x (R96); KTOS FV falls as WACC falls; F19, F22, F23,
+F25/F17; the cap-scan pairs AHCO 2024-12, NEOG 2025-11, VRTX 2026-03 and now TTWO 2025-06 (the year's own 25% cap binds);
+GILD's rating still turns on its next quarter (N4: a Q4 at 28.8%, 33.4% or 35.0% gives SELL, 37.5% HOLD); HOG's
+reverse DCF reads the generic 25% terminal margin while its DCF values on its 13.5% own median (N7: a flag says
+"generic assumption - RevDCF verdict approximate"; not a one-line fix); a charge tag whose newest figure is the prior FY
+is read as its TTM add-back (PEP $1.99B, AMGN $1.2B, CI $0.57B; FV-affecting, F42); a 9M figure with no earlier YTD is
+still spread by revenue (ABBV $847M) although 19 of 27 such figures a sibling pins sit in their last quarter;
+restructuring's annual field reads the ladder's first tag, not the group max (BMY), so the verifier's fysum still shows
+13 K4-era rows against that field.

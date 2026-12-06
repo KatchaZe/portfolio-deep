@@ -1,3 +1,14 @@
+# v9.0 build 2026-11-30b (engine copy rebuilt: round K6, K5 verifier N1-N7)
+- Quarter charges are attributed per tag GROUP: a YTD/FY figure's residual is taken against the quarters the group
+  already knows (no phantom PEP Q1 2025 $820M; ACHC's year-ago Q3 2025 reads 4.70%, not 34.77%). An FY-only charge
+  with no 9M in the group goes to Q4 (F's $9.4B 2025 impairment). The quarters inside a fiscal year never exceed the
+  group's FY figure.
+- The level test reads the TTM window of the same quarters as the newest quarter (PFE w 1 -> 0, ROIC 9.88% -> 9.06%,
+  SELL kept).
+- Seasonality is a strength s in [0, 1], not a switch; the bases and the level blend by s. A 0.25 pt change in an old
+  quarter moves w by at most 0.09 (CMCSA, LYV, PEP, DRS; K5 up to 1).
+- A ROIC at or below 0 lags a positive industry ROC (-0.5): Economics never rises as ROIC falls (HIMS Ec 0.25 -> 0).
+
 # v9.0 build 2026-11-30a (engine copy rebuilt: round K5, K4 verifier V1-V6)
 - One-off add-back per quarter = its share of the trailing year's add-back (the TTM rule on the
   year, allocated by each quarter's charge): GILD's TTM quarters now sum to the TTM's $7.75B and

@@ -36,10 +36,14 @@ STANDARD → FCFF DCF (`scripts/value.py`) — PRIMARY anchor
                     w = max(w_trend, w_level) × clamp(newest quarter margin / 1pt, 0, 1),
                     w_trend = clamp((newest − base) / 2pt, 0, 1),
                     base = max(same quarter a year earlier, median of the 4 quarters before),
-                    w_level = clamp((newest − TTM) / (normal − TTM), 0, 1);
-                    seasonal filers: base = max(year-ago, median of the same quarter 3y),
-                    level = (newest − base) / (normal − TTM); quarters after the one-off
-                    add-back (each its share of its trailing year's; Q4 = FY − 9M); no quarters → w 0
+                    w_level = clamp((newest − TTM) / (normal − TTM), 0, 1), TTM = the window of
+                    the same quarters; seasonal strength s in [0, 1]: base = s × max(year-ago,
+                    median of the same quarter 3y) + (1 − s) × the base above, level compares with
+                    s × that same-quarter base + (1 − s) × TTM; quarters after the one-off
+                    add-back (each its share of its trailing year's; Q4 = FY − 9M; an FY-only
+                    charge → Q4; quarters in a year ≤ the year's figure); no quarters → w 0
+            sector-relative Economics: ROIC ≥ 1.5× industry ROC +0.5, ≤ 0.7× −0.5, ROIC ≤ 0 with a
+                    positive industry ROC −0.5
             reverse DCF terminal margin: a profitable firm's = the FCFF DCF's target margin (the
                     reverse DCF solves the same inputs); pre-profit / young model: the target
                     blend clamped to 5%..max(40%, 2× industry)
