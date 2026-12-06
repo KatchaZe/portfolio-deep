@@ -4,7 +4,7 @@
    "2026-07-10",
    "2026-11-21"
   ],
-  "sha1": "5b6aa5133fe3f8b0",
+  "sha1": "f3f2a578b1653628",
   "tickers": 25
  },
  "scores": {
@@ -87,8 +87,8 @@
    "range_low": 78.33,
    "recommendation": "SELL / AVOID",
    "rev_verdict": "no growth rate justifies this price - value peaks at -50%/yr and the spread is too thin to add more",
-   "roic_pct": 5.31,
-   "spread_pct": -0.4,
+   "roic_pct": 4.11,
+   "spread_pct": -1.35,
    "terminal_roic_pct": 9.3,
    "wacc_pct": 9.81
   },
@@ -108,8 +108,8 @@
    "range_low": 53.83,
    "recommendation": "BUY",
    "rev_verdict": "Plausible",
-   "roic_pct": 33.54,
-   "spread_pct": 26.66,
+   "roic_pct": 32.02,
+   "spread_pct": 25.15,
    "terminal_roic_pct": 20.5,
    "wacc_pct": 6.85
   },
@@ -178,7 +178,7 @@
   },
   "HIMS": {
    "D": 4.75,
-   "E_econ": 0.5,
+   "E_econ": 0.0,
    "E_exec": 2.5,
    "P": 2.5,
    "actual_1y_pct": 59.0,
@@ -360,8 +360,8 @@
    "range_low": 18.03,
    "recommendation": "SELL / AVOID",
    "rev_verdict": "Cannot benchmark - shrinking",
-   "roic_pct": 9.24,
-   "spread_pct": -0.77,
+   "roic_pct": 9.06,
+   "spread_pct": -0.9,
    "terminal_roic_pct": 8.4,
    "wacc_pct": 8.38
   },
@@ -528,8 +528,8 @@
    "range_low": 338.96,
    "recommendation": "HOLD / Accumulate",
    "rev_verdict": "Plausible",
-   "roic_pct": 14.85,
-   "spread_pct": 7.49,
+   "roic_pct": 13.82,
+   "spread_pct": 6.46,
    "terminal_roic_pct": 13.6,
    "wacc_pct": 7.36
   }
