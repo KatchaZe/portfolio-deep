@@ -891,7 +891,11 @@ def _quarters_max(x, ladder, at):
         x.q4_derived.update(keep)
     if cal:
         _attribute_ytd(out, es, cal)
-    _fy_capped(out, _fy_figures(es))
+    # the group's FY figure reads every tag of the group, a dead one too: AMAT's 2013
+    # impairment year is filed only on AssetImpairmentCharges (FY $278M), dead since 2015,
+    # beside GoodwillImpairmentLoss quarters of $224M + $224M
+    _fy_capped(out, _fy_figures([e for t, p in _tag_units(ladder) for e in x.entries(t, p)
+                                 if e.get("start") and e.get("val") is not None]))
     return {d: v for d, v in sorted(out.items(), reverse=True) if v}
 
 

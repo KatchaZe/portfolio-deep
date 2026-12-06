@@ -1661,11 +1661,14 @@ def _a30():
     for t in ("HOG", "BIIB", "F"):
         f = _A30._facts(t)
         ds = sorted(d for d in f.operating_income_quarters if f.revenue_quarters.get(d))
-        f2, _ = _A30._next_quarter(f, min(_A30._adj(f, d) for d in ds[-3:]))
+        worst = min(_A30._adj(f, d) for d in ds[-3:])
+        f2, _ = _A30._next_quarter(f, worst)
+        # E140 (round K6): "flat" is the base the seasonal blend gives the new quarter, if lower
+        f2, _ = _A30._next_quarter(f, min(worst, E.trend_weight(f2, E._classified(f)[0]).m_base))
         w = E.trend_weight(f2, E._classified(f)[0]).w
         if w >= 0.5:
             bad.append((t + " flat next quarter lifted", round(w, 2)))
-    if E.trend_weight(_A30._facts("LYV")).w > 0.05:
+    if E.trend_weight(_A30._facts("LYV")).w > 0.1:             # E140 (round K6): blended at s 0.90, w 0.08
         bad.append(("LYV seasonal Q3 read as a recovery", E.trend_weight(_A30._facts("LYV")).w))
     v = _A30._value("ELV")
     if abs(v.key_metrics["terminal_margin_pct"] - v.key_metrics["dcf_margin_target_pct"]) > 0.051 or \
@@ -1690,12 +1693,112 @@ if _hit:
 for _name, _attrs, _mod in (
         ("A30 X1 quarter cap on the quarter's own revenue", {"WINDOW_DAYS": 0}, _A27_OT),
         ("A30 X2 no level test", {"trend_weight": _a30_no_level}, E),
-        ("A30 X3 no seasonality", {"is_seasonal": lambda adj, ds: False}, E)):
+        ("A30 X3 no seasonality", {"seasonal_strength": lambda adj, ds: 0.0}, E)):
     saved = {k: getattr(_mod, k) for k in _attrs}
     for k, v in _attrs.items():
         setattr(_mod, k, v)
     try:
         _hit = _a30()
+    finally:
+        for k, v in saved.items():
+            setattr(_mod, k, v)
+    print(f"  mutation for {_name}: {len(_hit)} violation(s) found, e.g. {str(_hit[:1])[:160]}")
+    if not _hit:
+        flag("HIGH", f"{_name} cannot fire: its mutant produced no violation")
+
+hdr("A31", "round K6: quarter charges held to their FY on every cached filer, the level reads the window TTM, seasonality continuous, a negative ROIC lags (E138-E142)")
+from tests import test_round_k6 as _A31  # noqa: E402
+from sources import sec_edgar as _A31_S  # noqa: E402
+import glob as _A31_glob  # noqa: E402
+import json as _A31_json  # noqa: E402
+import config as _A31_cfg  # noqa: E402
+# the cached companyfacts to sweep: AUDIT_SEC_CACHE (os.pathsep-separated dirs), else the app's cache
+_A31_DIRS = [d for d in (os.environ.get("AUDIT_SEC_CACHE") or _A31_cfg.CACHE_DIR).split(os.pathsep) if d]
+_A31_FILES = sorted({os.path.basename(f): f for d in _A31_DIRS
+                     for f in _A31_glob.glob(os.path.join(os.path.expanduser(d), "companyfacts_*.json"))}.values())
+_A31_GROUPS = {"impairment": _A31_S.IMPAIRMENT_TAGS, "restructuring": _A31_S.RESTRUCTURING_TAGS,
+               "acquired_iprd": _A31_S.ACQUIRED_IPRD_TAGS}
+
+
+def _a31_filer(cf, ff):
+    """[(kind, detail)] for one cached filer: quarters above the group FY figure (1%), the level's TTM off the window."""
+    bad = []
+    x = _A31_S._Xbrl(cf.get("facts", cf))
+    for g, tags in _A31_GROUPS.items():
+        q = getattr(ff, g + "_quarters", None) or {}
+        es = [e for t in tags for e in x.entries(t) if e.get("start") and e.get("val") is not None]
+        for st, end, v in _A31_S._fy_figures(es):
+            tot = sum(q[d] for d in _A31_S._inside(st, end, q) if q[d] and q[d] > 0)
+            if tot > max(v, 0.0) * (1 + _A31_S.FY_CAP_TOL) + 1.0:
+                bad.append(("fy", g, end, round(v / 1e6, 1), round(tot / 1e6, 1)))
+    if ff.operating_income_quarters and ff.revenue_quarters and ff.revenue and ff.operating_income is not None:
+        t = E.trend_weight(ff, E.CompanyType.STANDARD)
+        if t.m_ttm is not None and abs(t.m_ttm - _A31._window_margin(ff)) > 1e-9:
+            bad.append(("ttm", round(t.m_ttm * 100, 3), round(_A31._window_margin(ff) * 100, 3)))
+        if not 0.0 <= t.season <= 1.0:
+            bad.append(("season", t.season))
+    return bad
+
+
+def _a31_all():
+    from pipeline import normalize as _N
+    hits, n = [], 0
+    for path in _A31_FILES:
+        try:
+            cf = _A31_json.load(open(path))
+            ff = _N.build(os.path.basename(path)[13:-5], cf)
+        except Exception:
+            continue
+        n += 1
+        hits += [(os.path.basename(path)[13:-5],) + b for b in _a31_filer(cf, ff)]
+    return n, hits
+
+
+def _a31_core():
+    """The guards on the committed fixtures and the raw synthetic companyfacts (fast; the mutations rerun it)."""
+    bad = []
+    for name in ("test_E138_sibling_tag_pins_the_quarters_no_phantom", "test_E138_fy_only_with_no_9m_goes_to_q4",
+                 "test_E138_restated_quarter_capped_to_its_fy", "test_E139_stale_ttm_charge_does_not_lift_the_level",
+                 "test_E140_strength_is_continuous_and_bounded", "test_E140_bases_blend_by_strength",
+                 "test_E142_economics_monotone_on_the_abbv_ladder"):
+        import io
+        import contextlib
+        from tests import _harness as _H
+        n0 = len(_H.FAIL)
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                getattr(_A31, name)()
+        except Exception as e:                 # a mutant can break the case outright: that is a catch
+            _H.FAIL.append(f"{name} raised {type(e).__name__}")
+        if len(_H.FAIL) > n0:
+            bad.append((name, _H.FAIL[n0:][:1]))
+            del _H.FAIL[n0:]
+    return bad
+
+
+_n31, _hit = _a31_all()
+print(f"  A31: {len(_A31_FILES)} cached companyfacts in {_A31_DIRS}, {_n31} built; "
+      f"{sum(1 for h in _hit if h[1] == 'fy')} fiscal-year sums above the group FY figure, "
+      f"{sum(1 for h in _hit if h[1] == 'ttm')} level TTMs off the window")
+if not _A31_FILES:
+    print("  A31: no cached companyfacts to sweep (set AUDIT_SEC_CACHE); the fixture guards below still run")
+if _hit:
+    flag("HIGH", f"A31 round-k6 invariant over cached filers: {_hit[:3]}")
+_hit = _a31_core()
+print(f"  A31 core: {len(_hit)} violation(s): sibling pins, FY-only Q4, restated quarter, stale TTM charge, continuous s, blended base, monotone Economics")
+if _hit:
+    flag("HIGH", f"A31 round-k6 guard: {_hit[:2]}")
+_a31_sr = E.sector_relative
+for _name, _attrs, _mod in (
+        ("A31 X1 no group FY cap", {"_fy_capped": lambda q, fys: q}, _A31_S),
+        ("A31 X2 level on the TTM field", {"_window": lambda dates, end: []}, _A27_OT),
+        ("A31 X3 seasonality as a switch", {"seasonal_strength": (lambda f: (lambda adj, ds: 1.0 if f(adj, ds) >= 0.5 else 0.0))(E.seasonal_strength)}, E),
+        ("A31 X4 a negative ROIC silent", {"sector_relative": lambda r, s: (0.0, None) if (r is not None and r <= 0) else _a31_sr(r, s)}, E)):
+    saved = {k: getattr(_mod, k) for k in _attrs}
+    for k, v in _attrs.items():
+        setattr(_mod, k, v)
+    try:
+        _hit = _a31_core()
     finally:
         for k, v in saved.items():
             setattr(_mod, k, v)

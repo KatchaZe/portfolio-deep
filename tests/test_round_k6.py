@@ -17,6 +17,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 FIX6 = os.path.join(HERE, "fixtures", "round_k6")
 FIXDIRS = [os.path.join(HERE, "fixtures", d) for d in ("round_k2", "round_k3", "round_k4", "round_k5", "round_k6")]
 RANK = E._RECO_RANK
+_STRENGTH = E.seasonal_strength          # the strength as shipped (audit2 A31 X3 patches the module's)
 
 
 def _raw(t):
@@ -231,7 +232,7 @@ def test_E140_strength_is_continuous_and_bounded():
     adj = {d: 0.05 + off[int(d[5:7])] for d in QQ}
     s1 = E.seasonal_strength(adj, QQ)
     check(s1 > 0.9, "a pattern that repeats every year: s near 1", f"{s1:.3f}")
-    trend = {d: 0.05 + 0.002 * i for i, d in enumerate(QQ)}
+    trend = {d: 0.05 + 0.01 * i for i, d in enumerate(QQ)}
     check(E.seasonal_strength(trend, QQ) < 0.05, "a steadily rising margin is not seasonal (offsets cancel across slots)",
           f"{E.seasonal_strength(trend, QQ):.3f}")
     flat = {d: 0.05 for d in QQ}
@@ -254,7 +255,7 @@ def test_E140_bases_blend_by_strength():
     finally:
         E.valuation_oi = orig
     adj = {d: oq[d] / 100 for d in QQ}
-    s = E.seasonal_strength(adj, QQ)
+    s = _STRENGTH(adj, QQ)
     import statistics
     same = max(0.025, statistics.median([0.04, 0.04, 0.04]))
     ns = max(0.025, statistics.median([adj[d] for d in QQ[-5:-1]]))
