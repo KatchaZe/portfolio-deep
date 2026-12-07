@@ -3,7 +3,7 @@ the ids become links to the Ref entries that explain what the step reads."""
 
 TASKS = (
   ("daily", "ใช้งานประจำวัน", "5 นาทีต่อวัน ไม่กิน quota", (
-    ("ดูป้ายสถานะข้างชื่อแอป: Drive ✓ แปลว่า backup ปกติ ถ้าเห็น ✗ หรือ ⚠ conflict ให้ชี้ดูสาเหตุก่อนแก้ข้อมูล", ["drive"]),
+    ("ดูป้ายสถานะข้างชื่อแอป: Drive ✓ แปลว่า backup ปกติ ถ้าเห็น ✗ หรือ ⚠ conflict ให้ชี้ดูสาเหตุก่อนแก้ข้อมูล ถ้าต่อท้ายด้วย · consensus ✗ แปลว่าแอปอ่านไฟล์ consensus นำเข้าไม่ได้ (ดูงาน consensus นำเข้า ด้านล่าง)", ["drive"]),
     ("กด Run Daily เพื่อดึงราคาปิด T-1 และ momentum ใหม่ banner เหลืองจะหายเมื่อข้อมูลไม่เก่ากว่า 4 วัน", ["run-daily", "banner-mom"]),
     ("อ่าน Command strip ซ้ายไปขวา: Regime → Market value → ผลจริง vs SPY → Philosophy แล้วอ่านบรรทัด วันนี้ ที่สรุปทั้ง 4 ไทล์", ["tile-regime", "tile-market", "tile-bench", "tile-philo", "synth"]),
     ("ดูแถบสรุปพอร์ต: Portfolio MoS และน้ำหนักตาม Rating บอกภาพรวมก่อนดูรายตัว", ["summary-band"]),
@@ -14,6 +14,13 @@ TASKS = (
     ("ก่อนกด อ่านป้าย FMP quota: เหลือ X ครั้ง ≈ Y หุ้น คือจำนวนหุ้นที่ยัง Refresh ได้ในกรณีแย่สุด (6 ครั้งต่อหุ้น จาก 250 ครั้งต่อวัน รีเซ็ต 07:00 น. เวลาไทย)", ["quota"]),
     ("ถ้าป้ายขึ้น ⛔ FMP ปฏิเสธ แปลว่า FMP หยุดตอบวันนี้ (อาจก่อนถึง 250) Refresh ยังทำงานด้วย Yahoo และข้อมูลรอบก่อน หุ้นที่ถูกข้ามติดป้าย ข้อมูลรอบก่อน และได้คิวแรกในรอบหน้า", ["quota", "chips-head"]),
     ("หลัง Refresh เสร็จ ดูจุดสี confidence และจำนวน ⚑ ของหุ้นที่ตัวเลขเปลี่ยนมาก", ["confidence", "flags"]),
+    ("Refresh โดน Yahoo 429 แต่การ์ดยังมีราคา: flag บอกว่าใช้ราคาปิดวันไหนจากแหล่งไหน (ไม่เกิน 4 วันทำการ) ไม่ต้องกดซ้ำ ถ้าขึ้น missing price แปลว่าไม่มีราคาจริง ให้กด Run Daily", ["flags", "src-yahoo", "run-daily"]),
+  )),
+  ("consensus", "consensus นำเข้า (Bigdata ผ่าน Drive)", "สำหรับหุ้นที่ FMP ไม่ให้ consensus เช่น AXON", (
+    ("Claude scheduled task เขียน consensus_import.json ลงโฟลเดอร์ Drive เดียวกับ portfolio.json แอปอ่านไฟล์นั้นไฟล์เดียวทุกครั้งที่ Refresh (อายุไม่เกิน 7 วัน)", ["consensus-source", "drive"]),
+    ("ป้าย Drive ต่อท้าย · consensus ✗ หรือการ์ดมี flag ไม่ได้ใช้ consensus import: … ให้อ่านเหตุผล: สิทธิ์ไม่พอ = ขอ refresh token ใหม่ตาม docs/drive_reauth.md แล้ววางใน Render ไม่พบไฟล์ = ตรวจว่า scheduled task เขียนไฟล์ลงโฟลเดอร์ที่ถูก", ["drive", "flags"]),
+    ("เมื่อใช้ได้ การ์ดขึ้นป้ายสีส้มและ flag consensus จาก Bigdata (นำเข้า YYYY-MM-DD) ชี้ที่ป้าย consensus เพื่อดูแหล่งของรายได้ EPS และ EBIT", ["consensus-source"]),
+    ("FMP กับไฟล์ต่างกันเกิน 5% แอปใช้ FMP เสมอและติด flag ให้เห็น", ["consensus-disagree"]),
   )),
   ("card", "อ่านการ์ดและลำดับการตัดสินใจ", "มูลค่าก่อนเสมอ แล้วคุณภาพ แล้วจังหวะ", (
     ("1. DEEP rating บนหัวการ์ดคือคำตัดสินหลัก ไม่จัดอันดับ แปลว่ามูลค่าเชื่อไม่ได้พอ อย่าซื้อเพิ่มตามมูลค่า", ["rating"]),
@@ -42,13 +49,14 @@ TASKS = (
     ("⚑n บนการ์ด: เปิดแท็บ ข้อมูล อ่านรายการ ถ้าลงท้ายว่า retried on a later refresh รอบหน้าจะลองใหม่เอง", ["flags"]),
     ("จุดแดง (confidence <50): อย่าใช้ MoS ตัดสินจนกว่าจะเข้าใจ flag", ["confidence"]),
     ("หนี้สินรวม ณ วันที่ใดไม่ทราบ: ปีนั้นถูกตัดออกจาก invested capital ROIC และทุนใหม่อาจวัดไม่ได้ เป็นการกันตัวเลขผิด ไม่ใช่บั๊ก", ["debt", "inc-roic"]),
-    ("⟳ refresh หรือ × n/a ในแถวผลงบ: กด Run Fundamental Refresh หรือรอแหล่งข้อมูล", ["earn-row"]),
+    ("⟳ refresh หรือ × n/a ในแถวผลงบ: กด Run Fundamental Refresh หรือรอแหล่งข้อมูล ป้าย Qn'yy ของ EPS Rev Mgn คืองวดงบเดียวกัน (UNH ประกาศ 2026-10-13 = Q3'26)", ["earn-row"]),
     ("หมายเหตุข้อมูลในแท็บ คู่แข่ง & Moat บอกบริษัทที่ไม่นับและเหตุผล", ["peer-notes"]),
     ("ไม่จัดอันดับ: เหตุผลอยู่ใน flag (uncertainty Extreme · มูลค่า liquidation · terminal เกิน 100% · TTM ไม่ครบ)", ["rating"]),
   )),
   ("deploy", "รับอัปเดตและ deploy", "bundle → merge → Manual Deploy → Refresh", (
-    ("ไฟล์ .bundle จะอยู่ในโฟลเดอร์ Stock Screening เช่น ref-howto-2026-11-24.bundle", []),
-    ("ใน repo บนเครื่อง: git fetch \"<path>/ref-howto-2026-11-24.bundle\" ref-howto แล้ว git merge FETCH_HEAD บน main และรัน python run_tests.py", []),
+    ("ไฟล์ .bundle จะอยู่ในโฟลเดอร์ Stock Screening เช่น round-k7-2026-12-07.bundle (ต้องมี main ของรอบก่อนอยู่แล้ว)", []),
+    ("ใน repo บนเครื่อง: git fetch \"<path>/round-k7-2026-12-07.bundle\" round-k7 แล้ว git merge FETCH_HEAD บน main และรัน python run_tests.py", []),
+    ("ถ้าอัปเดตเปลี่ยนสิทธิ์ Google Drive (เช่น round K7) ทำตาม docs/drive_reauth.md ก่อน deploy", ["drive"]),
     ("git push ขึ้น GitHub แล้วเปิด Render → service ของแอป → Manual Deploy → Deploy latest commit", []),
     ("เมื่อ deploy เสร็จ เปิดแอปแล้วกด Ctrl+F5 ดู Build stamp ท้ายหน้าว่าตรงกับ server", ["build-stamp"]),
     ("ถ้าอัปเดตแตะ engine ให้กด Run Fundamental Refresh ถ้าแตะแค่หน้าจอ กด Run Daily ก็พอ", ["run-refresh", "run-daily"]),

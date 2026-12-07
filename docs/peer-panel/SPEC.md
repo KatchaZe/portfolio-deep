@@ -666,6 +666,35 @@ industry ROC <= 0 or missing -> (0, None). Economics never rises as ROIC falls (
 R108 Replay pin (E143). tests/replay_baseline.json is pinned on the store with its quarter-charge fields rebuilt by the
 round's code from the cached companyfacts.
 
+## Resolutions 2026-12-07 (round K7; live dashboard check after the K6 deploy; user approved the read scope)
+
+R109 Consensus import read (E144). The import file is read with drive.readonly by one function,
+gdrive_store.read_store_folder_json(CONSENSUS_IMPORT_NAME): the file of that name whose parent is the folder that holds
+portfolio.json (its parent; else GDRIVE_FOLDER_ID); nothing else is listed or read with that scope. portfolio.json and
+the app's caches keep the drive.file client (OAuth: drive.file only, so a pre-K7 token keeps the store working; service
+account: both scopes, the folder shared with it). Statuses: ok, off, absent, no_folder, no_scope (invalid_scope refresh,
+403 insufficient scope, or a refresh that did not grant the read scope), error, parse. tools/get_gdrive_token mints both
+scopes and puts the refresh token on the clipboard; docs/drive_reauth.md.
+
+R110 Unusable import (E145). Import on and no usable file: every row FMP gave no consensus path carries one Thai flag
+"ไม่ได้ใช้ consensus import: <reason>", every row's consensus_sources.refusals lists the import, /api/persist reports
+consensus_import {status, detail, at}, and the Drive badge appends "· consensus ✗" for absent, no_folder, no_scope,
+error and parse. A per-ticker rejection keeps its English flag "consensus import not used: rejected: ...".
+
+R111 Price flag (E146). "missing price" is dropped once the refresh finds a price (T-1 close, FMP quote). On a row, a
+shown price whose close is <= 4 trading days old (weekdays, holidays not removed) replaces it with a Thai note naming
+the close date and source; no price or an older close keeps it. Display only: no score reads the flag.
+
+R112 Surprise quarters (E147). Every EPS and revenue surprise row is keyed by the fiscal period end it reports
+(fiscal_quarter.align against the filer's SEC quarter ends; report date kept as `reported`), at refresh and on display.
+qlab labels a period end by the calendar quarter of (end - 45 days). Display only: beat_consistency and confidence
+read grades, not dates.
+
+Open after round K7: the user must mint a refresh token with both scopes (docs/drive_reauth.md) before the import is
+read in production; until then every FMP-refused row says so. A Testing-status OAuth app's token expires every 7 days.
+Earlier opens unchanged: COST at -2% in every quarter shows coverage 131x (R96); KTOS FV falls as WACC falls; F19, F22,
+F23, F25/F17; F43; N4 (GILD); N7 (HOG); ABBV's 9M spread; BMY's restructuring field.
+
 Open after round K6: COST at -2% in every quarter shows coverage 131x (R96); KTOS FV falls as WACC falls; F19, F22, F23,
 F25/F17; the cap-scan pairs AHCO 2024-12, NEOG 2025-11, VRTX 2026-03 and now TTWO 2025-06 (the year's own 25% cap binds);
 GILD's rating still turns on its next quarter (N4: a Q4 at 28.8%, 33.4% or 35.0% gives SELL, 37.5% HOLD); HOG's

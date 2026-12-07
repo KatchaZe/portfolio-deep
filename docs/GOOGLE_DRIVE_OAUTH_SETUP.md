@@ -44,6 +44,10 @@
    (ปล่อยให้แอปอยู่สถานะ "Testing" ได้ ไม่ต้องส่งตรวจ)
 
 ### สเต็บ 3 — รันสคริปต์ขอ token (บนเครื่องคุณ)
+> 🔁 **มี token อยู่แล้ว และแค่ต้องเพิ่มสิทธิ์อ่าน consensus import (round K7)?** ทำตาม `docs/drive_reauth.md` แทน
+> ตั้งแต่ K7 สคริปต์ขอ 2 scope (drive.file + drive.readonly) และ **คัดลอก refresh token ลง clipboard แทนการพิมพ์บนจอ**
+> (ใช้ `--show` ถ้าเครื่องไม่มี clipboard)
+
 เปิด PowerShell ในโฟลเดอร์โปรเจกต์ แล้วพิมพ์:
 ```powershell
 pip install google-auth-oauthlib google-api-python-client

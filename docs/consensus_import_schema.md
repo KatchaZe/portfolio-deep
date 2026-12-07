@@ -9,6 +9,11 @@ file from the Bigdata.com connector. The app never writes it.
 - Name: `consensus_import.json`.
 - Location: the same Google Drive folder as the store (`portfolio.json`, the folder the
   app's `GDRIVE_*` settings point to).
+- Read access (round K7): the app reads this one file with the `drive.readonly` scope, because
+  a file created by the Drive connector is invisible to its `drive.file` scope. An OAuth refresh
+  token minted before K7 lacks that scope: mint a new one (`docs/drive_reauth.md`). Until then
+  every row FMP does not cover carries "ไม่ได้ใช้ consensus import: สิทธิ์ Google Drive ไม่พอ ..."
+  and the Drive badge shows "· consensus ✗".
 - The app pulls it at most every 10 minutes during a refresh and keeps a local copy at
   `data/cache/consensus_import.json`.
 - `CONSENSUS_IMPORT=0` turns the import off. When unset, the import is on once the file exists.
