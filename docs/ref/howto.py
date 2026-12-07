@@ -25,6 +25,7 @@ TASKS = (
   ("card", "อ่านการ์ดและลำดับการตัดสินใจ", "มูลค่าก่อนเสมอ แล้วคุณภาพ แล้วจังหวะ", (
     ("1. DEEP rating บนหัวการ์ดคือคำตัดสินหลัก ไม่จัดอันดับ แปลว่ามูลค่าเชื่อไม่ได้พอ อย่าซื้อเพิ่มตามมูลค่า", ["rating"]),
     ("2. MoS และบรรทัดความไม่แน่นอน: ถูกจริงเมื่อ MoS ถึงเกณฑ์ของแถว uncertainty นั้น ไม่ใช่แค่เป็นบวก ดู net ถ้าจะคิดผลตอบแทน", ["mos", "uncertainty", "upside"]),
+    ("ถ้ามีป้าย ไม่มี consensus รองรับ: P ยังขึ้นลงตามราคา แต่ต้องถูกกว่าปกติ 10 จุดต่อขั้น และไม่เกิน 3.5 เช่น MU (Fair Value $440) ราคา $214 หรือ $442 ได้ P 3.5 ราคา $494 ได้ 2.5 ราคา $705 ได้ 1.25 ตัวเลขเกณฑ์บนการ์ดเลื่อนให้แล้ว", ["no-consensus", "pillar-p"]),
     ("3. คุณภาพ: ป้าย Moat (ROIC − WACC) และ EQ ถ้า spread ติดลบ ราคาถูกอาจเป็น value trap", ["spread", "eq-chip", "pillars"]),
     ("4. จังหวะ: Action และ Momentum ใช้เลือกเวลาเข้า ไม่ใช่เหตุผลซื้อ ตลาด RISK-OFF เปลี่ยนฝั่งซื้อเป็น WAIT", ["action", "momentum", "guards"]),
     ("5. ขนาด: ก่อนซื้อจริง ใช้ What-if และดู Position sizing ใน Risk Desk", ["whatif", "sizing"]),
@@ -50,12 +51,13 @@ TASKS = (
     ("จุดแดง (confidence <50): อย่าใช้ MoS ตัดสินจนกว่าจะเข้าใจ flag", ["confidence"]),
     ("หนี้สินรวม ณ วันที่ใดไม่ทราบ: ปีนั้นถูกตัดออกจาก invested capital ROIC และทุนใหม่อาจวัดไม่ได้ เป็นการกันตัวเลขผิด ไม่ใช่บั๊ก", ["debt", "inc-roic"]),
     ("⟳ refresh หรือ × n/a ในแถวผลงบ: กด Run Fundamental Refresh หรือรอแหล่งข้อมูล ป้าย Qn'yy ของ EPS Rev Mgn คืองวดงบเดียวกัน (UNH ประกาศ 2026-10-13 = Q3'26)", ["earn-row"]),
+    ("flag EBIT normalized: บอกค่าใช้จ่ายครั้งเดียวที่บวกกลับ นับเฉพาะที่อยู่ใน 4 ไตรมาสเดียวกับรายได้ TTM เช่น PEP impairment ปี 2025 $1.99B ไม่ถูกบวกกลับใน TTM ถึง ก.ย. 2026 แล้ว (Fair Value −14.6%) ถ้าตัวเลขต่างจากงบปีที่คุ้น ให้ดูว่าอยู่ในช่วงไหน", ["one-time", "flags"]),
     ("หมายเหตุข้อมูลในแท็บ คู่แข่ง & Moat บอกบริษัทที่ไม่นับและเหตุผล", ["peer-notes"]),
     ("ไม่จัดอันดับ: เหตุผลอยู่ใน flag (uncertainty Extreme · มูลค่า liquidation · terminal เกิน 100% · TTM ไม่ครบ)", ["rating"]),
   )),
   ("deploy", "รับอัปเดตและ deploy", "bundle → merge → Manual Deploy → Refresh", (
-    ("ไฟล์ .bundle จะอยู่ในโฟลเดอร์ Stock Screening เช่น round-k7b-2026-12-08.bundle (ต้องมี main ของรอบก่อนอยู่แล้ว: eb94825)", []),
-    ("ใน repo บนเครื่อง: git fetch \"<path>/round-k7b-2026-12-08.bundle\" round-k7 แล้ว git merge FETCH_HEAD บน main และรัน python run_tests.py", []),
+    ("ไฟล์ .bundle จะอยู่ในโฟลเดอร์ Stock Screening เช่น round-k8-2026-12-08.bundle (ต้องมี main ของรอบก่อนอยู่แล้ว: c9d4dc6)", []),
+    ("ใน repo บนเครื่อง: git fetch \"<path>/round-k8-2026-12-08.bundle\" round-k8 แล้ว git merge FETCH_HEAD บน main และรัน python run_tests.py (ท้ายผลบอกว่า data/portfolio.json ไม่ถูกแก้)", []),
     ("ถ้าอัปเดตเปลี่ยนสิทธิ์ Google Drive (เช่น round K7) ทำตาม docs/drive_reauth.md ก่อน deploy", ["drive"]),
     ("git push ขึ้น GitHub แล้วเปิด Render → service ของแอป → Manual Deploy → Deploy latest commit", []),
     ("เมื่อ deploy เสร็จ เปิดแอปแล้วกด Ctrl+F5 ดู Build stamp ท้ายหน้าว่าตรงกับ server", ["build-stamp"]),

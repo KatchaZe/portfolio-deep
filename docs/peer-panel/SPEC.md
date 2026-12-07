@@ -710,6 +710,40 @@ import reader alone asks for drive.file + drive.readonly.
 R117 Local copy (E153). When the Drive read of the import fails (absent, no_folder, no_scope, error, parse) and a local
 copy exists, the copy is used and every row it filled says so in Thai with the copy's date and the Drive reason.
 
+## Resolutions 2026-12-08b (round K8; audit F10, F43, F23 and K7b verification F1-F4)
+
+R118 Charge TTM (E154). impairment_ttm, restructuring_ttm and acquired_iprd_ttm are the sum of each group's quarter
+series over revenue's TTM window (4 newest revenue quarters, +/-7 days); none inside = 0. No revenue quarters (20-F)
+keeps the FY figure. The one-time add-back rules (recurrence, 3x-median spike, 25% cap) apply on top.
+
+R119 Price without consensus (E155). With no analyst revenue path P is read from the margin of safety on the row's
+uncertainty bands plus 10 points per edge, plus the FCF-yield adjustment, and capped at 3.5. The shifted edges are the
+ones shown and used by advice and the Risk Desk add gate. P stays monotone in price; the badge stays.
+
+R120 Surprise dates (E156). Only FMP's own earnings rows (and untagged lists) are read as report dates. A period-end
+row dated 91 +/- 7 days after the last SEC quarter end is that next quarter and stays; other off-calendar dates
+(Finnhub's calendar quarter ends) still go to the period they report. A row already aligned is not moved again.
+
+R121 Reported-year slack (E157). An estimate year that ends within 45 days after the last 10-K end is the reported
+year, for FMP, Alpha Vantage, Yahoo and the import.
+
+R122 Import currency (E158). A non-USD import record must be in the filer's reporting currency (provenance fx);
+revenue and EBIT are ratios against the 10-K revenue in that currency; EPS and the price target go to USD at the
+filer's own rate, or are dropped (flagged) without one. A record whose first year is not 350-380 days after the last
+10-K end is refused with that reason.
+
+R123 Quarter labels (E159). Each period end is labelled from its own place in the filer's SEC fiscal year (round(days
+to the year end / 91.31)) counted back from the calendar quarter of (year end - 45 days). No dated year end: the
+qlabMap chain (R114).
+
+R124 Test hygiene (E161). No suite writes data/portfolio.json: the suites that save use a temp store
+(PORTFOLIO_STORE_PATH); run_suite and run_tests.py fail a run that changes the file's sha256.
+
+Open after round K8: the user must still mint the two-scope token (docs/drive_reauth.md). COST's 16-week Q4 dated by
+a period-end source before its 10-K is filed (112 days after Q3) still takes the report-date rule. The replay baseline
+is pinned on ~/work/k8_out/store_rebuilt_k8.json; the user's store reports an input change until its next SEC refresh.
+Earlier opens unchanged except F43 and the F23 test part (closed).
+
 Open after round K7b: the user must still mint a refresh token with both scopes (docs/drive_reauth.md); once it is read,
 11 FMP-uncovered rows take the import path (replay on the K6 rows: LLY FV 1063.33 -> 842.57, HOLD / Accumulate -> HOLD;
 CELH and MELI -5.1%; the rest within 3.5%). The 17 import tickers outside the K6 store were checked on their real fiscal

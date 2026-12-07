@@ -150,6 +150,25 @@ def test_ref_k7b_matches_the_code():
     print("Ref K7b entries match the code OK")
 
 
+def test_ref_k8_matches_the_code():
+    """Round K8: P without consensus (E155), the charge TTM window (E154), the 45-day
+    reported-year slack (E157), non-USD import records (E158), quarter labels (E156, E159)."""
+    from domain import fiscal_quarter as FQ
+    from domain.engine import deep_v82 as E, uncertainty as U
+    from sources import consensus_source as CS
+    g = lambda x: f"{x:g}"
+    shift = E.NO_CONSENSUS_MOS_SHIFT
+    hi = " / ".join(g(round((b + shift) * 100, 1)).replace("-", "−") for b in U.BANDS["High"])
+    plain = " / ".join(g(round(b * 100, 1)).replace("-", "−") for b in U.BANDS["High"])
+    _has("no-consensus", "มากขึ้น %s จุด" % g(shift * 100), "ไม่เกิน %s" % g(E.NO_CONSENSUS_P_CAP),
+         "MoS ≥ %s%%" % hi, "แทน %s%%" % plain)
+    _has("pillar-p", "เพิ่ม %s จุด" % g(shift * 100), "ไม่เกิน %s" % g(E.NO_CONSENSUS_P_CAP))
+    _has("one-time", "4 ไตรมาสเดียวกับรายได้ TTM", "PEP")
+    _has("consensus-source", "ภายใน %d วัน" % CS.REPORTED_YEAR_SLACK_DAYS, "สกุลที่บริษัทรายงาน")
+    _has("earn-row", "%d ± %d วัน" % (FQ.QUARTER_DAYS, FQ.SNAP_DAYS), "2026-05-10 = Q2'26")
+    print("Ref K8 entries match the code OK")
+
+
 def test_ref_thresholds_equal_the_code():
     from domain import moat_trend as MT, peer_panel as PP, trend as TR, ledger as L
     from domain.engine import deep_v82 as E, uncertainty as U
