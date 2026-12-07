@@ -74,6 +74,20 @@ def price_flags(flags, price, price_date, source, today):
     return [x for x in flags if x != "missing price"] + [note]
 
 
+BACKFILL_TAG = "fmp-est x sec-actual"     # FMP estimates x SEC actuals: SEC period ends
+
+
+def report_dated_tag(tag):
+    """False when a surprise list's provenance names a period-end source as the primary
+    (Yahoo, Finnhub, Alpha Vantage; 'yahoo+fmp✓' is Yahoo's list) or the SEC-dated
+    backfill; True for FMP's own rows and for a list with no provenance (stored before
+    the tag existed, read the way E147 read every row)."""
+    t = str(tag or "")
+    if not t or t == "stored":
+        return True
+    return t.startswith("fmp") and not t.startswith(BACKFILL_TAG)
+
+
 def valuation_row(t, f, v, mom, v2, *, rev_surprises, has_new_schema, fmp_on, today=None):
     """One display row from stored facts `f`, valuation `v`, short momentum `mom`
     and composite momentum `v2`. `rev_surprises` is the revenue beat/miss list the
@@ -88,11 +102,18 @@ def valuation_row(t, f, v, mom, v2, *, rev_surprises, has_new_schema, fmp_on, to
     # converges and stays on the card as the secondary number.
     mos = round((anchor - price) / anchor * 100, 1) if (anchor and anchor > 0 and price) else None
     rd = v.get("reverse_dcf") or {}
-    # every surprise row on the fiscal period it reports, not its report date (E147)
+    # every surprise row on the fiscal period it reports, not its report date (E147);
+    # only FMP's own rows carry a report date, every other track the period end (E156)
     ends = fiscal_quarter.period_ends_of(f)
+    prov = f.get("provenance") or {}
+    eps_list = f.get("earnings_surprises")
     eps_surprises = fiscal_quarter.align(
-        f.get("earnings_surprises") or f.get("eps_surprises_backfill"), ends) or None
-    rev_surprises = fiscal_quarter.align(rev_surprises, ends) if rev_surprises else rev_surprises
+        eps_list or f.get("eps_surprises_backfill"), ends,
+        report_dated=bool(eps_list) and report_dated_tag(prov.get("earnings_surprises"))) or None
+    rev_fmp = (rev_surprises is not None and rev_surprises == f.get("rev_surprises_fmp")
+               and prov.get("rev_surprises_fmp") != BACKFILL_TAG)
+    rev_surprises = (fiscal_quarter.align(rev_surprises, ends, report_dated=rev_fmp)
+                     if rev_surprises else rev_surprises)
     mgn_trend = margin_track.build(f.get("operating_income_quarters"), f.get("revenue_quarters"))
     row = {
         "ticker": t, "company": f.get("company"), "sector": f.get("sector"),
@@ -131,6 +152,11 @@ def valuation_row(t, f, v, mom, v2, *, rev_surprises, has_new_schema, fmp_on, to
         "rev_surprises": rev_surprises,
         "pead": pead.signal(eps_surprises, rev_surprises),
         "margin_trend": mgn_trend,
+        # one label per period end, from its own fiscal quarter (E159)
+        "quarter_labels": fiscal_quarter.quarter_labels(
+            [e.get("quarter") for lst in (eps_surprises, rev_surprises, mgn_trend) for e in (lst or [])
+             if isinstance(e, dict)],
+            [d for d, _ in (f.get("revenue_annuals_dated") or []) if d]),
         "trend5y": trend.build(f) or None,           # 5-year SEC performance strip
         "fv_peg": v.get("fv_peg"), "fv_fvp": v.get("fv_fvp"),
         # model router: FCFF DCF (operating companies) / excess return (financials)

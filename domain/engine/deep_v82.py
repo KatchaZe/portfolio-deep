@@ -1007,7 +1007,8 @@ def fcf_yield_adj(trend_rows, enterprise_value, wacc_val):
     return adj, f"FCF yield {y*100:.1f}% vs WACC {wacc_val*100:.1f}% ({ratio:.2f}x)"
 
 
-def _r_price(fv_anchor, price, notes, fcf_adj=0.0, fcf_note=None, uncertainty=None):
+def _r_price(fv_anchor, price, notes, fcf_adj=0.0, fcf_note=None, uncertainty=None,
+             mos_shift=0.0):
     if fv_anchor is None or not price or fv_anchor <= 0:
         # No point fair value: an FCF yield is still a cheapness opinion, scored
         # around neutral because the margin-of-safety half is missing.
@@ -1021,15 +1022,17 @@ def _r_price(fv_anchor, price, notes, fcf_adj=0.0, fcf_note=None, uncertainty=No
     # Margin of safety divides by VALUE, not price (dividing by price is upside and
     # skews the bands asymmetrically).
     mos = (fv_anchor - price) / fv_anchor
-    b5, b4, b3, b2 = uncertainty_mod.bands(uncertainty)
+    # E155: without consensus every step needs mos_shift more margin of safety
+    b5, b4, b3, b2 = (b + mos_shift for b in uncertainty_mod.bands(uncertainty))
     # E98's Low bands over the fair value for a cyclical at a peak are retired (E107):
     # since E105 the range is built on the capped start margin and every cyclical's MC
     # reaches its trough, so a bigger peak no longer widens it, and the switch at the
     # peak line was itself a cliff (MU with consensus: BUY just under, Accumulate over).
     rated = (uncertainty or {}).get("rating") or "Unrated"
     base = _band(mos, [(b5, 5.0), (b4, 4.0), (b3, 3.0), (b2, 2.0), (-1e9, 1.0)])
-    notes.append(f"P base(margin-of-safety {mos*100:+.0f}% of value, uncertainty {rated}: "
-                 f"5 at >= {b5*100:.0f}%, 4 at >= {b4*100:.0f}%)={base}")
+    notes.append(f"P base(margin-of-safety {mos*100:+.0f}% of value, uncertainty {rated}"
+                 + (f", no consensus +{mos_shift*100:.0f} pts" if mos_shift else "")
+                 + f": 5 at >= {b5*100:.0f}%, 4 at >= {b4*100:.0f}%)={base}")
     score = base
     # The firm's own 5-year P/E range no longer moves P (user decision 2026-10-19):
     # Damodaran compares a multiple with fundamentals and the sector, not with the firm's
@@ -1047,7 +1050,12 @@ WEIGHTS = {"D": 0.20, "E_exec": 0.20, "E_econ": 0.30, "P": 0.30}
 
 
 NEUTRAL_SCORE = 2.5     # midpoint of the 0-5 band: "we did not find out", not "it is bad"
-NO_CONSENSUS_P_CAP = 3.0
+# E155 (audit F10, user option ก 2026-12-07): without an analyst revenue path P is still
+# read from the margin of safety, but every band needs NO_CONSENSUS_MOS_SHIFT more of it
+# (High: 5/4/3/2 at 50/25/-5/-45% instead of 40/15/-15/-55%) and P stops at 3.5. The flat
+# 3.0 cap gave MU the same P from MoS +52% to -12%.
+NO_CONSENSUS_P_CAP = 3.5
+NO_CONSENSUS_MOS_SHIFT = 0.10
 NO_CONSENSUS_BADGE = "ไม่มี consensus รองรับ"
 
 
@@ -3265,8 +3273,23 @@ def _pillars(f, cap, gr, pv, anchor_value, ex, notes, ctype=CompanyType.STANDARD
     # the same EV the WACC weights and the reverse DCF were built from
     ev = _enterprise_value(f, cap) if cap.mcap else None
     fy_adj, fy_note = (0.0, None) if fin else fcf_yield_adj(trend_rows, ev, cap.wacc)
+    # Growth read off the firm's own past is the weakest forecast there is (Damodaran);
+    # without an analyst path "cheap" needs a wider margin and P stops short of 4 (E155).
+    no_cons = bool(anchor_value) and not consensus_growth_path(f)
     P = _r_price(anchor_value, f.price, notes,
-                 fcf_adj=fy_adj, fcf_note=fy_note, uncertainty=uncertainty)
+                 fcf_adj=fy_adj, fcf_note=fy_note, uncertainty=uncertainty,
+                 mos_shift=NO_CONSENSUS_MOS_SHIFT if no_cons else 0.0)
+    if no_cons and isinstance(uncertainty, dict):
+        # the advice line, the card's band note and the Risk Desk add gate read the same
+        # (shifted) edges the P-score cut on
+        b = [x + NO_CONSENSUS_MOS_SHIFT for x in uncertainty_mod.bands(uncertainty)]
+        uncertainty["bands_pct"] = [round(x * 100, 1) for x in b]
+        uncertainty["add_min_mos"] = b[1]
+        uncertainty["no_consensus_shift_pct"] = round(NO_CONSENSUS_MOS_SHIFT * 100, 1)
+    if no_cons:
+        _add_flag(f, f"no analyst revenue path: growth is historical, Price needs "
+                     f"{NO_CONSENSUS_MOS_SHIFT*100:.0f} pts more margin of safety per step and "
+                     f"stops at {NO_CONSENSUS_P_CAP}")
     # When the two growth stories disagree, "cheap" is a belief about consensus:
     # cap (never lift) P at NEUTRAL.
     if pv.growth_unreconciled and P is not None and P > NEUTRAL_SCORE:
@@ -3278,12 +3301,8 @@ def _pillars(f, cap, gr, pv, anchor_value, ex, notes, ctype=CompanyType.STANDARD
     if young_uncertain and P is not None and P > NEUTRAL_SCORE:
         notes.append(f"P young-DCF uncertain={NEUTRAL_SCORE - P:+.2f}")
         P = NEUTRAL_SCORE
-    # Growth read off the firm's own past is the weakest forecast there is (Damodaran);
-    # without an analyst path the value can say "fair", not "cheap".
-    if P is not None and P > NO_CONSENSUS_P_CAP and anchor_value and not consensus_growth_path(f):
+    if no_cons and P is not None and P > NO_CONSENSUS_P_CAP:
         notes.append(f"P no-consensus growth (historical only)={NO_CONSENSUS_P_CAP - P:+.2f}")
-        _add_flag(f, f"no analyst revenue path: growth is historical, Price capped at "
-                     f"{NO_CONSENSUS_P_CAP}")
         P = NO_CONSENSUS_P_CAP
     return {"D": D, "E_exec": E_exec, "E_econ": E_econ, "P": P}
 

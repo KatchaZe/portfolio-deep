@@ -359,7 +359,8 @@ def _fmp_consensus(ff, t, fmp_key, estimates):
     for e in (refusals.for_ticker(fmp.key_id(fmp_key), t) if refusals else []):
         if e["endpoint"] == "analyst-estimates (annual)":
             return Refusal("fmp", f"แพ็กเกจปัจจุบันไม่ครอบคลุม analyst-estimates ({e['reason']})")
-    rec = fmp_record(t, estimates, store_mod.today(), ff.currency or "USD")
+    # FMP's estimates are in the reporting currency, whatever ff.currency says after FX
+    rec = fmp_record(t, estimates, store_mod.today(), reporting_fx(ff)[0])
     return rec or Refusal("fmp", "no analyst-estimates rows")
 
 
@@ -375,22 +376,56 @@ def _import_source():
         return None
 
 
+def reporting_fx(ff):
+    """(reporting currency, local -> USD rate, converted?) of the filer's figures (E158).
+    normalize converts a non-USD filer at one spot rate and records "EUR->USD 1.097";
+    a USD filer is ("USD", 1.0, False); a non-USD filer left unconverted has no rate."""
+    import re
+    m = re.match(r"([A-Z]{3})->USD ([0-9.]+)", str(ff.provenance.get("fx") or ""))
+    if m:
+        return m.group(1), float(m.group(2)), True
+    ccy = str(ff.currency or "USD").upper()
+    return ccy, (1.0 if ccy == "USD" else None), False
+
+
+def reporting_revenue(ff):
+    """The last 10-K revenue in the reporting currency (E158), or None."""
+    rev = (ff.revenue_annuals or [None])[0]
+    _, fx, converted = reporting_fx(ff)
+    if not rev:
+        return None
+    return rev / fx if converted else rev
+
+
 def _resolve_consensus(ff, t, fmp_key, estimates):
     """resolve([FMP, import file]) for `t`, recorded in ff.consensus_sources. FMP is
     never checked against the filer here (its path code is unchanged); the file is."""
     from sources import consensus_import as ci
     from sources.consensus_source import DISAGREE_PCT, Fixed, resolve, tag
+    from sources.consensus_source import to_price_currency
     imp = _import_source()
     srcs = [Fixed("fmp", _fmp_consensus(ff, t, fmp_key, estimates))] + ([imp] if imp else [])
-    usd = not ff.provenance.get("fx")
-    anchor = (ff.revenue_annuals or [None])[0] if usd else None
+    ccy, fx, _ = reporting_fx(ff)
+    # E158: the record must be in the filer's REPORTING currency, and is checked in it:
+    # the filed revenue and the price put back on that currency at the facts' own rate
+    anchor = reporting_revenue(ff)
+    price = ff.price / fx if (ff.price and fx) else None
 
     def check(r):
         if r.source == "fmp":
             return None
-        return ci.check_against_filings(r, ff.last_annual_end, anchor, ff.price,
-                                        "USD" if usd else r.currency)
+        return ci.check_against_filings(r, ff.last_annual_end, anchor, price, ccy)
     res = resolve(srcs, t, ff.last_annual_end, check=check)
+    rec = res.record
+    if rec and rec.source.startswith("import:") and rec.currency != "USD":
+        had = any(y.eps for y in rec.years) or rec.price_target is not None
+        res.record = to_price_currency(rec, fx)
+        if had and fx:
+            ff.flags.append(f"consensus import ({rec.currency}): EPS and price target converted "
+                            f"to USD at {fx:g}, the rate the filer's figures were converted at")
+        elif had:
+            ff.flags.append(f"consensus import ({rec.currency}): EPS and price target not used "
+                            f"(no {rec.currency}->USD rate); revenue path only")
     fmp_path = ff.provenance.get("rev_growth_path") == "fmp/estimates"
     for r in res.refusals:
         if not r.source.startswith("import") or r.reason == "not in the import file" or fmp_path:
@@ -416,6 +451,9 @@ def _resolve_consensus(ff, t, fmp_key, estimates):
                    **{f: getattr(y, f).mean if getattr(y, f) else None
                       for f in ("revenue", "ebit", "eps")}}
                   for y in (rec.years if rec else ())],
+        # revenue / EBIT are in `currency`, EPS in `per_share_currency` (E158)
+        "currency": rec.currency if rec else None,
+        "per_share_currency": (rec.per_share_currency or rec.currency) if rec else None,
         "cross_check": next((tag(o) for o in res.others), None),
         "disagreements": res.disagreements,
         "refusals": [{"source": r.source, "reason": r.reason} for r in res.refusals],
@@ -428,8 +466,8 @@ def _import_path(ff, record):
     Yahoo's path, and says so when it replaces one."""
     from sources import consensus_import as ci
     from sources.consensus_source import revenue_path, tag
-    anchor = (ff.revenue_annuals or [None])[0]
-    path = revenue_path(record, ff.last_annual_end, anchor)
+    # the record's revenue is in the reporting currency; so is this anchor (E158)
+    path = revenue_path(record, ff.last_annual_end, reporting_revenue(ff))
     if not path:
         return
     tg = tag(record)

@@ -1851,7 +1851,34 @@ def _extract(x, splits, cash_excludes_securities):
                                               out.get("revenue_annuals_dated"))
     out["prior_fallbacks"] = sorted(at.prior_fallbacks)
     out["xbrl_flags"] += _check_share_scale(x, out)
+    _window_charge_ttm(out)
     return out
+
+
+# E154 (audit F43): a charge tag whose newest figure is a prior fiscal year has no YTD
+# after that year, so x.ttm() handed the FY back as the "TTM" even when revenue's TTM is
+# three quarters later (PEP: its FY2025 $1.99B impairment sat in a TTM ending Sep 2026;
+# AMGN, CI, NEOG, BMY, HUM, TSLA; 36 of 180 filers). Each group's TTM is now the sum of
+# its own quarter series over revenue's TTM window (the four newest revenue quarters,
+# the window the trend test and window_addbacks read); a group with no quarter inside
+# the window adds 0. Filers with no revenue quarters (20-F, 40-F) keep the FY figure,
+# which IS their TTM. normalize_operating_income keeps E126's 3x-median and 25% rules.
+CHARGE_GROUPS = ("impairment", "restructuring", "acquired_iprd")
+CHARGE_MATCH_DAYS = 7
+
+
+def _window_charge_ttm(out):
+    from domain.one_time import _window
+    rq = out.get("revenue_quarters") or {}
+    ds = sorted(d for d in rq if rq.get(d))
+    if not ds:
+        return
+    win = _window(ds, ds[-1])
+    for n in CHARGE_GROUPS:
+        q = out.get(n + "_quarters") or {}
+        s = sum(v for d, v in q.items()
+                if v and any(abs(_days(d, w)) <= CHARGE_MATCH_DAYS for w in win))
+        out[n + "_ttm"] = s if s > 0 else None
 
 
 # --------------------------------------------------------------------------- #

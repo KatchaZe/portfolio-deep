@@ -107,8 +107,8 @@ function earnLine(label,list,kind,st,L){
 function qlab(q){const m=String(q||'').match(/^(\d{4})-(\d{2})-(\d{2})$/);if(!m)return q||'';const d=new Date(Date.UTC(+m[1],+m[2]-1,+m[3])-45*864e5);return `Q${Math.floor(d.getUTCMonth()/3)+1}'${String(d.getUTCFullYear()).slice(2)}`;}
 // One filer's period ends -> {end: label}, distinct and in date order: oldest first, each end takes qlab's quarter or, if that is not past the previous label by the quarters elapsed (days / 91.3, at least 1), that many quarters on (E149)
 function qlabMap(dates){const ds=[...new Set((dates||[]).filter(q=>/^\d{4}-\d{2}-\d{2}$/.test(String(q))))].sort(),out={};let pi=null,pt=null;for(const q of ds){const[y,m,d]=q.split('-').map(Number),t=Date.UTC(y,m-1,d),b=new Date(t-45*864e5);let i=b.getUTCFullYear()*4+Math.floor(b.getUTCMonth()/3);if(pi!==null)i=Math.max(i,pi+Math.max(1,Math.round((t-pt)/864e5/91.31)));out[q]=`Q${i%4+1}'${String(Math.floor(i/4)).slice(2)}`;pi=i;pt=t;}return out;}
-// The label function for one card: the map over every period end its EPS, REV and MGN rows name, so one quarter reads the same in all three
-function qlabsOf(x){const m=qlabMap([...((x||{}).earnings_surprises||[]),...((x||{}).rev_surprises||[]),...((x||{}).margin_trend||[])].map(e=>e&&e.quarter));return q=>m[q]||qlab(q);}
+// The label function for one card: the row's quarter_labels (each end from its own fiscal quarter in the SEC fiscal year, E159); qlabMap over every period end its EPS, REV and MGN rows name only where the row has none
+function qlabsOf(x){const s=(x||{}).quarter_labels||{},m=qlabMap([...((x||{}).earnings_surprises||[]),...((x||{}).rev_surprises||[]),...((x||{}).margin_trend||[])].map(e=>e&&e.quarter));return q=>s[q]||m[q]||qlab(q);}
 function earnCircles(x){
   const eps=x.earnings_surprises||[], rev=x.rev_surprises||[], mgn=x.margin_trend||[];
   const st=x.earn_status, L=qlabsOf(x);

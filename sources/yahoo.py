@@ -71,6 +71,8 @@ def parse_revenue_path(qs_json, latest_fy=None):
         res = qs_json["quoteSummary"]["result"][0]
     except Exception:
         return []
+    from sources.consensus_source import reported_cutoff
+    latest_fy = reported_cutoff(latest_fy)          # E157: a month-end date of the reported year
     rows = []
     for tr in (res.get("earningsTrend") or {}).get("trend", []):
         if tr.get("period") not in ("0y", "+1y") or not tr.get("endDate"):

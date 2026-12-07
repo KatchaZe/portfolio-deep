@@ -375,10 +375,14 @@ FX_BLOCK_START = 'if ff.currency and ff.currency != "USD":'
 #   path -> (block start marker, block end marker, required-set name)
 #     "ALL_MONEY"  every MONEY field on the schema, minus FX_EXEMPT
 #     "FALLBACK"   the money/per-share subset of dataquality.FALLBACK_SCALARS
+#     "CONSENSUS_PER_SHARE"  a consensus record's per-share figures (E158): EPS and the
+#                  price target go to the price's currency; revenue/EBIT stay as ratios
 FX_SITES = {
     "pipeline/normalize.py": (FX_BLOCK_START, "\n    # 3)", "ALL_MONEY"),
     "pipeline/dataquality.py": ("if fx_rate != 1.0:", "\n    return True, notes", "FALLBACK"),
+    "sources/consensus_source.py": ("def to_price_currency(", "\ndef _scale(", "CONSENSUS_PER_SHARE"),
 }
+CONSENSUS_PER_SHARE = {"eps", "price_target"}
 # A block that only LOOKS UP a rate (`fx = yahoo.fetch_fx_to_usd(ccy)`) or merely checks
 # for one is not a conversion. MULTIPLYING by it is — so that is the signal, on its own.
 #
@@ -451,6 +455,9 @@ def unconverted_money_at(root, rel, sources=None):
     block = block[:end] if end > 0 else block[:4000]
     if required_set == "ALL_MONEY":
         return unconverted_money(src)
+    if required_set == "CONSENSUS_PER_SHARE":
+        seen = set(re.findall(r"\b([a-z_0-9]+)\b", block))
+        return sorted(CONSENSUS_PER_SHARE - seen)
     required, derived = _fallback_money(root, sources)
     if not derived:
         return ["<FALLBACK_MONEY is not derived from UNIT — it can drift again>"]

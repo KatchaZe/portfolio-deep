@@ -21,7 +21,8 @@ import store_sync
 
 _TICKER_RE = re.compile(r"[^A-Z0-9.\-]")
 
-PATH = os.path.join(config.DATA_DIR, "portfolio.json")
+# PORTFOLIO_STORE_PATH points the store elsewhere (the test suites use a temp copy, E161)
+PATH = os.environ.get("PORTFOLIO_STORE_PATH") or os.path.join(config.DATA_DIR, "portfolio.json")
 
 # Serializes load -> mutate -> save so concurrent requests can't lose updates.
 # Re-entrant so a job may nest store calls. Reads are safe lock-free because

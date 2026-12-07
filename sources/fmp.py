@@ -501,6 +501,8 @@ def parse_quote(quote_json):
 
 
 def parse_estimate_path(estimates, latest_fy=None, latest_revenue=None):
+    from sources.consensus_source import reported_cutoff
+    latest_fy = reported_cutoff(latest_fy)          # E157: a month-end date of the reported year
     rows = [e for e in (estimates or []) if isinstance(e, dict) and e.get("date")
             and _num(e, "revenueAvg") and _num(e, "revenueAvg") > 0]
     if len(rows) < 2:

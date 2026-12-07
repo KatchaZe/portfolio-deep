@@ -36,6 +36,8 @@ def _has_main_block(path):
 
 
 def main():
+    from tests._harness import REAL_STORE, store_sha
+    store_before = store_sha()
     failed = ["tests.%s (no __main__ block, so it runs nothing)" % p.stem
               for p in SUITE_FILES if not _has_main_block(p)]
     for t in TESTS:
@@ -45,7 +47,13 @@ def main():
         r = subprocess.run([sys.executable, "-c", OFFLINE_LAUNCH, t], cwd=HERE)
         if r.returncode != 0:
             failed.append(t)
+    store_after = store_sha()
     print("\n" + "=" * 60)
+    print("data/portfolio.json sha256 before %s after %s: %s"
+          % ((store_before or "-")[:12], (store_after or "-")[:12],
+             "unchanged" if store_after == store_before else "CHANGED"))
+    if store_after != store_before:          # E161: no suite writes the user's store
+        failed.append("%s was rewritten by the run" % REAL_STORE)
     if failed:
         print("FAILED:", ", ".join(failed))
         sys.exit(1)

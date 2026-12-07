@@ -14,9 +14,12 @@ import hashlib
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import store as st
-import store_sync
-import app
+from tests._harness import isolate_store          # noqa: E402
+
+isolate_store()            # E161: the endpoints below save the store; never the user's file
+import store as st         # noqa: E402
+import store_sync          # noqa: E402
+import app                 # noqa: E402
 
 # HERMETIC (2026-07-20): the suite must never touch the real Google Drive. On a
 # machine WITH GDRIVE_* creds, store.load() used to pull the remote

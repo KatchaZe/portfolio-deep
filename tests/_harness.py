@@ -11,6 +11,33 @@ import sys
 import time
 
 FAIL = []
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# E161 (audit F23): the user's store. A suite may read it; none may write it.
+REAL_STORE = os.path.join(ROOT, "data", "portfolio.json")
+
+
+def store_sha(path=None):
+    """sha256 of the file (the user's store by default), or None when it does not exist."""
+    path = path or REAL_STORE
+    if not os.path.exists(path):
+        return None
+    with open(path, "rb") as fh:
+        return hashlib.sha256(fh.read()).hexdigest()
+
+
+def isolate_store():
+    """Point store.PATH, and PORTFOLIO_STORE_PATH for anything started later, at a temp
+    copy of data/portfolio.json (an empty store when there is none). Returns the path."""
+    import shutil
+    import tempfile
+    d = tempfile.mkdtemp(prefix="store_")
+    path = os.path.join(d, "portfolio.json")
+    if os.path.exists(REAL_STORE):
+        shutil.copyfile(REAL_STORE, path)
+    os.environ["PORTFOLIO_STORE_PATH"] = path
+    import store
+    store.PATH = path
+    return path
 
 
 def check(ok, label, detail=""):
@@ -75,9 +102,19 @@ def _report_blocked():
 def run_suite(ns, ok_msg):
     """Run the module's own test_* functions in definition order, then report."""
     module = ns["__name__"]
-    for name, fn in list(ns.items()):
-        if name.startswith("test_") and callable(fn) and getattr(fn, "__module__", None) == module:
-            fn()
+    before = store_sha()
+    saved = open(REAL_STORE, "rb").read() if before else None
+    try:
+        for name, fn in list(ns.items()):
+            if name.startswith("test_") and callable(fn) and getattr(fn, "__module__", None) == module:
+                fn()
+    finally:
+        if store_sha() != before:              # E161: put the user's store back, then fail
+            if saved is not None:
+                with open(REAL_STORE, "wb") as fh:
+                    fh.write(saved)
+            check(False, "the suite left data/portfolio.json as it found it (E161)",
+                  "it was rewritten; restored from the copy taken before the suite")
     print()
     if FAIL:
         suite = os.path.splitext(os.path.basename(ns["__file__"]))[0]

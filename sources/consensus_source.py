@@ -47,6 +47,9 @@ class ConsensusRecord:
     currency: str
     years: tuple                      # ConsensusYear, oldest first
     price_target: Optional[PriceTarget] = None
+    # the currency EPS and the price target are in when it is not `currency` (E158:
+    # to_price_currency puts them on USD); None = the same as `currency`
+    per_share_currency: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -74,12 +77,32 @@ class Resolution:
 # EPS is shown as a warning; neither number replaces the other.
 DISAGREE_PCT = 0.05
 FIELDS = ("revenue", "ebit", "eps")
+# E157 (K7b-verify F2): a provider can date the year the last 10-K reported at a month
+# end after a 52/53-week SEC end (NVDA 2026-01-31 vs 2026-01-25); counted as unreported,
+# the path gained a ~0% year and every year moved by one. A year ending within this many
+# days after the last 10-K end IS that year; the next one ends ~365 days later.
+REPORTED_YEAR_SLACK_DAYS = 45
+
+
+def reported_cutoff(latest_fy):
+    """The date an estimate year must end AFTER to be unreported: the last 10-K end plus
+    REPORTED_YEAR_SLACK_DAYS (ISO). Falsy or undated input comes back unchanged."""
+    import datetime as dt
+    if not latest_fy:
+        return latest_fy
+    try:
+        d = dt.date.fromisoformat(str(latest_fy)[:10])
+    except ValueError:
+        return latest_fy
+    return (d + dt.timedelta(days=REPORTED_YEAR_SLACK_DAYS)).isoformat()
 SAME_YEAR_DAYS = 10      # FMP dates a 52/53-week year by its period end, a file may round
 
 
 def future_years(record, latest_fy):
-    """Years that end after the last reported fiscal year."""
-    return [y for y in record.years if not latest_fy or y.fy_end > str(latest_fy)[:10]]
+    """Years that end after the last reported fiscal year (E157: by more than
+    REPORTED_YEAR_SLACK_DAYS)."""
+    cut = reported_cutoff(latest_fy)
+    return [y for y in record.years if not cut or y.fy_end > str(cut)[:10]]
 
 
 def tag(record):
@@ -178,6 +201,34 @@ class Fixed:
 
     def get(self, ticker):
         return self.answer
+
+
+def to_price_currency(record, fx):
+    """E158: a record in the filer's reporting currency with its per-share figures (EPS,
+    price target) put on the price's currency (USD) at `fx` (local -> USD, the rate the
+    filer's facts were converted at). Revenue and EBIT stay in the reporting currency:
+    the path reads them as ratios against the filed revenue in that currency. With no
+    rate the per-share figures are dropped, never used as USD."""
+    import dataclasses
+    if record.currency == "USD":
+        return record
+    if fx:
+        years = tuple(dataclasses.replace(y, eps=_scale(y.eps, fx)) for y in record.years)
+        pt = record.price_target
+        if pt is not None:
+            pt = dataclasses.replace(pt, **{k: getattr(pt, k) * fx for k in ("mean", "median", "low", "high")
+                                            if getattr(pt, k) is not None})
+        return dataclasses.replace(record, years=years, price_target=pt, per_share_currency="USD")
+    years = tuple(dataclasses.replace(y, eps=None) for y in record.years)
+    return dataclasses.replace(record, years=years, price_target=None)
+
+
+def _scale(e, k):
+    import dataclasses
+    if e is None:
+        return None
+    return dataclasses.replace(e, mean=e.mean * k, low=e.low * k if e.low is not None else None,
+                               high=e.high * k if e.high is not None else None)
 
 
 def revenue_path(record, latest_fy, latest_revenue):

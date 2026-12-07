@@ -78,6 +78,8 @@ def _year_rows(raw, latest_fy=None):
     rows = (raw or {}).get("estimates") if isinstance(raw, dict) else None
     if not isinstance(rows, list):
         return []
+    from sources.consensus_source import reported_cutoff
+    latest_fy = reported_cutoff(latest_fy)          # E157: a month-end date of the reported year
     out = []
     for e in rows:
         if not isinstance(e, dict) or e.get("horizon") != "fiscal year" or not e.get("date"):

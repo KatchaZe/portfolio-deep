@@ -115,7 +115,7 @@ def test_fmp_path_with_foreign_anchor():
 
 
 def test_no_consensus_is_organic_faded_and_capped():
-    print("2c no consensus: organic history, fading, -8 confidence, Price <= 3.0")
+    print("2c no consensus: organic history, fading, -8 confidence, Price <= 3.5 on stricter bands (E155)")
     celh = _facts(revenue_annuals_dated=[("2025-12-31", 2.5e9), ("2024-12-31", 1.36e9),
                                          ("2023-12-31", 1.32e9), ("2022-12-31", 0.65e9)],
                   acquisitions_annuals_dated=[("2025-12-31", 1.3e9), ("2023-12-31", 0.01e9)])
@@ -124,8 +124,9 @@ def test_no_consensus_is_organic_faded_and_capped():
           "CELH's acquisition year (+85%) is left out of its organic growth", f"{g} {note}")
     cheap = _operating(price=40.0, market_cap=40e9)
     v = E.DeepV82Engine().evaluate(cheap, rf=RF)
-    check(v.P is not None and v.P <= 3.0 and any("Price capped" in x for x in v.flags),
-          "a cheap row without consensus is not rated cheap", f"P={v.P}")
+    # E155 (2026-12-08): the flat 3.0 cap became 10 pts more MoS per band, capped at 3.5
+    check(v.P is not None and v.P <= 3.5 and any("10 pts more margin of safety" in x for x in v.flags),
+          "a cheap row without consensus is not rated cheap (P <= 3.5)", f"P={v.P}")
     v2 = E.DeepV82Engine().evaluate(_operating(price=40.0, market_cap=40e9,
                                                rev_growth_path=[[0.10, 20], [0.09, 20]]), rf=RF)
     check(v2.P is not None and v2.P > 3.0, "with consensus the same row may rate above 3", f"P={v2.P}")
