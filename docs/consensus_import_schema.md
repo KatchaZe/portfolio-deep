@@ -23,7 +23,7 @@ file from the Bigdata.com connector. The app never writes it.
 A record that breaks a rule is refused for that ticker, and the flag gives the reason.
 
 1. `schema` is exactly `consensus-import/1`.
-2. `as_of` (the day the numbers were read) is no more than 7 days old and not in the future.
+2. `as_of` (the day the numbers were read) is no more than 9 days old and not in the future (the task runs weekly; the two extra days let one late or failed run pass without every record going stale).
 3. `unit` is one of `units`, `thousands`, `millions`, `billions`. It scales revenue and
    EBIT. EPS and price targets are per share and are never scaled.
 4. `currency` is a 3-letter ISO code, and must be the filer's (USD for a US filer).

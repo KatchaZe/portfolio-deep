@@ -28,7 +28,10 @@ class FinancialFacts:
     company: Optional[str] = None
     sector: Optional[str] = None
     currency: str = "USD"
-    fiscal_year: Optional[str] = None          # latest annual period end (YYYY-MM-DD)
+    # The latest reported period end (YYYY-MM-DD): the TTM / 10-Q end on the SEC path
+    # (sec_edgar sets it to latest_period_end), the year end for a 20-F or FMP filer.
+    # It is NOT the last 10-K year: that is last_annual_end (E148).
+    fiscal_year: Optional[str] = None
     as_of: Optional[str] = None                 # when this snapshot was built
 
     price: Optional[float] = None
@@ -246,6 +249,14 @@ class FinancialFacts:
         if value is not None:
             setattr(self, name, value)
             self.provenance[name] = source
+
+    @property
+    def last_annual_end(self):
+        """The last 10-K fiscal year end: the newest date of revenue_annuals_dated, the
+        year revenue_annuals[0] is. Consensus years are counted from it (E148). Without
+        dated annuals (a fallback that dropped them) it is fiscal_year, as before."""
+        dated = [d for d, _ in (self.revenue_annuals_dated or []) if d]
+        return str(max(dated))[:10] if dated else self.fiscal_year
 
     @property
     def one_time_addback(self):

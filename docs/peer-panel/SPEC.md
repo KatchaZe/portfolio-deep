@@ -690,6 +690,31 @@ R112 Surprise quarters (E147). Every EPS and revenue surprise row is keyed by th
 qlab labels a period end by the calendar quarter of (end - 45 days). Display only: beat_consistency and confidence
 read grades, not dates.
 
+## Resolutions 2026-12-08 (round K7b; independent K7 verification F-A..F-F)
+
+R113 Last 10-K anchor (E148). "The last 10-K year" is FinancialFacts.last_annual_end, the newest date of
+revenue_annuals_dated (the year revenue_annuals[0] is); fiscal_year is the latest reported period end (10-Q/TTM on the
+SEC path) and is never used as the 10-K year by a consensus helper. The import's first unreported year must end
+350-380 days after last_annual_end.
+
+R114 Quarter labels (E149). A card labels period ends through one map over its EPS, REV and MGN rows (qlabMap):
+oldest first, the calendar quarter of (end - 45 days), moved on so that each label is later than the previous one by
+at least the quarters elapsed (days / 91.31, rounded, at least 1). Labels are distinct and in date order within a
+filer; one date has one label on all three rows.
+
+R115 Import age (E150). A record is fresh when as_of is no more than 9 days before today (weekly task + one missed run).
+
+R116 Drive scopes (E151). The portfolio.json client asks for drive.file only, under OAuth and a service account; the
+import reader alone asks for drive.file + drive.readonly.
+
+R117 Local copy (E153). When the Drive read of the import fails (absent, no_folder, no_scope, error, parse) and a local
+copy exists, the copy is used and every row it filled says so in Thai with the copy's date and the Drive reason.
+
+Open after round K7b: the user must still mint a refresh token with both scopes (docs/drive_reauth.md); once it is read,
+11 FMP-uncovered rows take the import path (replay on the K6 rows: LLY FV 1063.33 -> 842.57, HOLD / Accumulate -> HOLD;
+CELH and MELI -5.1%; the rest within 3.5%). The 17 import tickers outside the K6 store were checked on their real fiscal
+year ends with synthetic revenue and price only. Earlier opens unchanged.
+
 Open after round K7: the user must mint a refresh token with both scopes (docs/drive_reauth.md) before the import is
 read in production; until then every FMP-refused row says so. A Testing-status OAuth app's token expires every 7 days.
 Earlier opens unchanged: COST at -2% in every quarter shows coverage 131x (R96); KTOS FV falls as WACC falls; F19, F22,

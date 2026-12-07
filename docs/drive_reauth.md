@@ -32,9 +32,16 @@
    - เครื่องที่ไม่มี clipboard: `python -m tools.get_gdrive_token --show` (พิมพ์บนจอ — อย่าเซฟลงไฟล์)
 5. **Render** → service → **Environment** → `GDRIVE_OAUTH_REFRESH_TOKEN` → **Edit** → วาง (Ctrl+V) → **Save Changes**
    (Render จะ redeploy เอง) Client ID เดิมไม่ต้องแก้
-6. หลัง deploy: กด **Run Fundamental Refresh** แล้วดู
+6. หลัง deploy (โค้ด round K7b ขึ้นไป): กด **Run Fundamental Refresh** แล้วดู
    - ป้าย Drive บนแถบบน: ต้องไม่มี `· consensus ✗` (วางเมาส์ดูรายละเอียดได้)
-   - การ์ดหุ้นที่ FMP ไม่ครอบคลุม (เช่น AXON): flag `consensus จาก Bigdata (นำเข้า 2026-12-0x)` แทน `ไม่ได้ใช้ consensus import: ...`
+   - การ์ดหุ้นที่ FMP ไม่ครอบคลุม (AXON CELH ELV HCA LLY MELI NFLX ORCL REGN TMDX UNH): flag
+     `consensus จาก Bigdata (นำเข้า 2026-12-xx)` และป้าย consensus สีส้ม ไม่มี flag `ไม่ได้ใช้ consensus import: ...`
+     และไม่มี `consensus import not used: ...`
+   - ถ้ายังเห็น `consensus import not used: rejected: stale` = ไฟล์เก่าเกิน 9 วัน ให้ดูว่า scheduled task รอบล่าสุดรันสำเร็จ
+   - ถ้าเห็น `consensus import not used: ... fiscal years do not line up` = ปีงบในไฟล์ไม่ตรงกับ 10-K ล่าสุด (ก่อน K7b ทุกหุ้นขึ้นแบบนี้
+     เพราะโค้ดเทียบกับไตรมาสล่าสุดแทน 10-K, E148)
+   - ผลที่คาดไว้จากการ replay บน store K6 (2026-12-08): LLY fair value ~1063 → ~843 และ rating HOLD / Accumulate → HOLD,
+     MELI −5%, หุ้นอื่นเปลี่ยนไม่เกินไม่กี่ % (ตัวเลขจริงขึ้นกับราคาและ consensus วันที่กด)
    - ล้าง clipboard (copy ข้อความอื่นทับ)
 
 ## สถานะ Testing / Production ของ OAuth consent screen
@@ -49,7 +56,8 @@
 
 ## ถ้าใช้ Service Account (GDRIVE_SA_JSON)
 
-ไม่ต้องสร้าง token ใหม่: โค้ดขอทั้งสอง scope ให้ service account อยู่แล้ว
+ไม่ต้องสร้าง token ใหม่: ตัวอ่านไฟล์ import ขอ `drive.file` + `drive.readonly` ให้ service account เอง
+ส่วน client ของ `portfolio.json` ยังใช้ `drive.file` อย่างเดียว (เหมือน OAuth, E151) จึงไม่เห็นไฟล์อื่นที่แชร์ให้ service account
 แค่ต้อง **แชร์โฟลเดอร์ของ portfolio.json ให้อีเมล service account** (สิทธิ์ Viewer ก็พอสำหรับอ่านไฟล์ import)
 
 ## ความปลอดภัย

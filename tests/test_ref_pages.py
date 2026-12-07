@@ -131,6 +131,25 @@ def test_ref_k7_matches_the_code():
     print("Ref K7 entries match the code OK")
 
 
+def test_ref_k7b_matches_the_code():
+    """Round K7b: the import age, the 10-K alignment window, the English per-ticker flag,
+    the local-copy flag, 'missing price' and the per-card quarter labels (E148-E153)."""
+    from pipeline import rows
+    from sources import consensus_import as CI
+    g = lambda x: f"{x:g}"
+    lo, hi = CI.YEAR_GAP_DAYS
+    _has("consensus-source", "อายุไม่เกิน %d วัน" % CI.MAX_AGE_DAYS, f"{lo}-{hi} วันหลังปีงบของ 10-K ล่าสุด",
+         "consensus import not used", "สำเนาในเครื่อง")
+    _has("flags", "consensus import not used: <reason>", "เก่าเกิน %d วัน" % CI.MAX_AGE_DAYS,
+         f"{lo}-{hi} วัน", f"{g(CI.REV_SCALE_BAND[0])}-{g(CI.REV_SCALE_BAND[1])} เท่า",
+         f"{g(CI.PE_BAND[0])}-{g(CI.PE_BAND[1])} เท่า", "สำเนาในเครื่อง",
+         "เก่ากว่า %d วันทำการ" % rows.PRICE_FRESH_TRADING_DAYS)
+    _has("earn-row", "2026-05-10 = Q2'26")
+    _has("drive", "service account ก็เช่นกัน")
+    assert config.CONSENSUS_IMPORT_MAX_AGE_DAYS == CI.MAX_AGE_DAYS
+    print("Ref K7b entries match the code OK")
+
+
 def test_ref_thresholds_equal_the_code():
     from domain import moat_trend as MT, peer_panel as PP, trend as TR, ledger as L
     from domain.engine import deep_v82 as E, uncertainty as U
