@@ -329,7 +329,7 @@ def _estimate_path(ff, t, fmp_key, prev=None, filed=None):
             # FMP estimates are in the filer's reporting currency; the actual-year anchor
             # is only comparable for a USD filer (ff money is FX-converted otherwise)
             anchor = (ff.revenue_annuals or [None])[0] if not ff.provenance.get("fx") else None
-            path = fmp.parse_estimate_path(estimates, ff.fiscal_year, latest_revenue=anchor)
+            path = fmp.parse_estimate_path(estimates, ff.last_annual_end, latest_revenue=anchor)
             for k in ("fwd_growth_near", "fwd_growth_far", "n_analysts", "fwd_growth_y1",
                       "n_analysts_y2", "rev_growth_path"):
                 if path.get(k) is not None:
@@ -388,9 +388,9 @@ def _resolve_consensus(ff, t, fmp_key, estimates):
     def check(r):
         if r.source == "fmp":
             return None
-        return ci.check_against_filings(r, ff.fiscal_year, anchor, ff.price,
+        return ci.check_against_filings(r, ff.last_annual_end, anchor, ff.price,
                                         "USD" if usd else r.currency)
-    res = resolve(srcs, t, ff.fiscal_year, check=check)
+    res = resolve(srcs, t, ff.last_annual_end, check=check)
     fmp_path = ff.provenance.get("rev_growth_path") == "fmp/estimates"
     for r in res.refusals:
         if not r.source.startswith("import") or r.reason == "not in the import file" or fmp_path:
@@ -399,6 +399,8 @@ def _resolve_consensus(ff, t, fmp_key, estimates):
             ff.flags.append(f"ไม่ได้ใช้ consensus import: {r.reason}")
         else:
             ff.flags.append(f"consensus import not used: {r.reason}")
+    if res.record and res.record.source.startswith("import:") and getattr(imp, "local_note", None):
+        ff.flags.append(imp.local_note)          # filled from an older local copy (E153)
     if res.disagreements:
         d = res.disagreements
         more = f" และอีก {len(d) - 2} จุด" if len(d) > 2 else ""
@@ -427,7 +429,7 @@ def _import_path(ff, record):
     from sources import consensus_import as ci
     from sources.consensus_source import revenue_path, tag
     anchor = (ff.revenue_annuals or [None])[0]
-    path = revenue_path(record, ff.fiscal_year, anchor)
+    path = revenue_path(record, ff.last_annual_end, anchor)
     if not path:
         return
     tg = tag(record)
@@ -478,7 +480,7 @@ def _alphavantage_path(ff, t):
         return
     raw, _ = _av_estimates(t)
     anchor = (ff.revenue_annuals or [None])[0]
-    path = alphavantage.parse_estimate_path(raw, ff.fiscal_year, latest_revenue=anchor)
+    path = alphavantage.parse_estimate_path(raw, ff.last_annual_end, latest_revenue=anchor)
     if not path:
         return
     ff.set("rev_growth_path", path, "alphavantage/estimates")
@@ -596,7 +598,7 @@ def _blend_forward_eps(ff, t, fmp_estimates, prev=None):
                         "(its estimates are in the reporting currency, unlabelled)")
     elif not candidates and config.ALPHAVANTAGE_API_KEY:
         raw, _ = _av_estimates(t)
-        av = alphavantage.parse_ntm_eps(raw, ff.fiscal_year, today=_app_today())
+        av = alphavantage.parse_ntm_eps(raw, ff.last_annual_end, today=_app_today())
         if av:
             candidates["alphavantage"] = av
     reused = None

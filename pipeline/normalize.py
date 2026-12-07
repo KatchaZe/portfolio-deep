@@ -137,7 +137,7 @@ def _apply_yahoo(ff, yahoo_qs):
     ff.set("forward_eps", y.get("forward_eps"), "yahoo")
     # second source for the consensus revenue path; FMP's estimates replace it when
     # they arrive (pipeline/fundamentals._estimate_path)
-    path = yahoo.parse_revenue_path(yahoo_qs, ff.fiscal_year)
+    path = yahoo.parse_revenue_path(yahoo_qs, ff.last_annual_end)
     if path:
         ff.set("rev_growth_path", path, "yahoo")
     if ff.beta is None:

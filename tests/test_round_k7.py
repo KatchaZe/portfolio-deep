@@ -142,7 +142,7 @@ def test_k7_1_scopes():
     finally:
         service_account.Credentials.from_service_account_info = orig
         os.environ.pop("GDRIVE_SA_JSON")
-    check(seen == [[FILE, READ]], "service account: both scopes on the one client (sharing the folder is enough)",
+    check(seen == [[FILE]], "service account: the store client is drive.file only too (E151, F-D)",
           str(seen))
 
 

@@ -93,22 +93,27 @@ function earnMiss(st,k){
 }
 function earnRow(label,title,body){return `<div class="el"><span class="cap" title="${title}">${label}</span>${body}</div>`;}
 // the card's three status rows: last four quarters as dots, then the latest result in words
-function earnLine(label,list,kind,st){
+function earnLine(label,list,kind,st,L){
   const last=list&&list.length?list[list.length-1]:null;
   const val=!last?'':kind==='mgn'?(last.delta_pp!=null?sgn(last.delta_pp,1):''):(last.surprise_pct!=null?sgn(last.surprise_pct,1):'');
-  const grade=last?`<b style="color:color-mix(in srgb,var(${EARN_TOK[last.grade]||'--muted'}) 72%,var(--ink))">${esc(last.grade||'')}</b> <span class="num">${val}</span> <span class="note">${esc(qlab(last.quarter))}</span>`:'';
+  const grade=last?`<b style="color:color-mix(in srgb,var(${EARN_TOK[last.grade]||'--muted'}) 72%,var(--ink))">${esc(last.grade||'')}</b> <span class="num">${val}</span> <span class="note">${esc((L||qlab)(last.quarter))}</span>`:'';
   return `<div class="el"><span class="cap">${label}</span>${list&&list.length?earnDots(list.slice(-4),kind):earnMiss(st,kind)}<span class="elv">${grade}</span></div>`;
 }
 // A period end -> the calendar quarter holding most of that period: the date 45 days
 // before it. '2026-06-30' -> "Q2'26"; a 52/53-week end in a quarter's first days
 // (2026-10-03) -> Q3'26; NVDA's Jul 27 - Oct 25 quarter -> Q3'26. Anything else is shown
-// as given (E147)
+// as given (E147). Alone it can repeat: COST's 12-week quarters ending 2026-02-15 and
+// 2026-05-10 both read Q1'26 (E149), so a card labels through qlabMap.
 function qlab(q){const m=String(q||'').match(/^(\d{4})-(\d{2})-(\d{2})$/);if(!m)return q||'';const d=new Date(Date.UTC(+m[1],+m[2]-1,+m[3])-45*864e5);return `Q${Math.floor(d.getUTCMonth()/3)+1}'${String(d.getUTCFullYear()).slice(2)}`;}
+// One filer's period ends -> {end: label}, distinct and in date order: oldest first, each end takes qlab's quarter or, if that is not past the previous label by the quarters elapsed (days / 91.3, at least 1), that many quarters on (E149)
+function qlabMap(dates){const ds=[...new Set((dates||[]).filter(q=>/^\d{4}-\d{2}-\d{2}$/.test(String(q))))].sort(),out={};let pi=null,pt=null;for(const q of ds){const[y,m,d]=q.split('-').map(Number),t=Date.UTC(y,m-1,d),b=new Date(t-45*864e5);let i=b.getUTCFullYear()*4+Math.floor(b.getUTCMonth()/3);if(pi!==null)i=Math.max(i,pi+Math.max(1,Math.round((t-pt)/864e5/91.31)));out[q]=`Q${i%4+1}'${String(Math.floor(i/4)).slice(2)}`;pi=i;pt=t;}return out;}
+// The label function for one card: the map over every period end its EPS, REV and MGN rows name, so one quarter reads the same in all three
+function qlabsOf(x){const m=qlabMap([...((x||{}).earnings_surprises||[]),...((x||{}).rev_surprises||[]),...((x||{}).margin_trend||[])].map(e=>e&&e.quarter));return q=>m[q]||qlab(q);}
 function earnCircles(x){
   const eps=x.earnings_surprises||[], rev=x.rev_surprises||[], mgn=x.margin_trend||[];
-  const st=x.earn_status;
+  const st=x.earn_status, L=qlabsOf(x);
   if(!eps.length && !rev.length && !mgn.length && !st)return MUTED_DASH;
-  return `<div class="earn3" aria-label="ผลงบเทียบ consensus ไตรมาสล่าสุด">${earnLine('EPS',eps,'eps',st)}${earnLine('Rev',rev,'rev',st)}${earnLine('Mgn',mgn,'mgn',st)}</div>`;
+  return `<div class="earn3" aria-label="ผลงบเทียบ consensus ไตรมาสล่าสุด">${earnLine('EPS',eps,'eps',st,L)}${earnLine('Rev',rev,'rev',st,L)}${earnLine('Mgn',mgn,'mgn',st,L)}</div>`;
 }
 // post-earnings drift, spelled out so it reads without hovering
 function peadRow(pd){

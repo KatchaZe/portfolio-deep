@@ -39,7 +39,7 @@ from sources.consensus_source import (ConsensusRecord, ConsensusYear, Estimate, 
 
 SCHEMA = "consensus-import/1"
 UNIT_SCALE = {"units": 1.0, "thousands": 1e3, "millions": 1e6, "billions": 1e9}
-MAX_AGE_DAYS = 7
+MAX_AGE_DAYS = 9                     # weekly task (Saturday) + one late or failed run (E150)
 YEAR_GAP_DAYS = (350, 380)           # 52/53-week filers (MU, AAPL) drift a few days
 REV_YOY_BAND = (-0.8, 3.0)           # consensus year to year, outside = provider artefact
 REV_SCALE_BAND = (0.2, 5.0)          # next-year consensus / last filed revenue
@@ -179,9 +179,11 @@ class FileImportSource:
     whole file is unusable, so the caller can say so once per row (E145)."""
     name = "import"
 
-    def __init__(self, path, today, max_age=MAX_AGE_DAYS, loader=None, unavailable=None):
+    def __init__(self, path, today, max_age=MAX_AGE_DAYS, loader=None, unavailable=None,
+                 local_note=None):
         self.path = path
         self.good, self.bad, self.file_error = {}, {}, unavailable
+        self.local_note = local_note         # Thai: Drive failed, this is the older local copy
         if unavailable:
             return
         try:
@@ -270,14 +272,30 @@ def source(path, name, today, max_age=MAX_AGE_DAYS):
     except OSError:
         mtime = None
     d = _state["drive"]
-    key = (path, mtime, today, max_age, None if mtime else (d.get("status"), d.get("detail")))
+    key = (path, mtime, today, max_age, d.get("status"), d.get("detail"))
     with _lock:
         if _state["key"] != key:
-            _state["source"] = (FileImportSource(path, today, max_age) if mtime else
+            _state["source"] = (FileImportSource(path, today, max_age,
+                                                 local_note=local_copy_note(d.get("status"), d.get("detail"), mtime))
+                                if mtime else
                                 FileImportSource(path, today, max_age,
                                                  unavailable=why_unavailable(d.get("status"), d.get("detail"))))
             _state["key"] = key
         return _state["source"]
+
+
+# Drive statuses after which the file on disk is an older copy, not this read's (E153).
+# "off" (no Drive configured) is a local file by design; "ok" just wrote it.
+_LOCAL_AFTER = ("absent", "no_folder", "no_scope", "error", "parse")
+
+
+def local_copy_note(status, detail, mtime):
+    """The Thai row flag when the Drive read failed and the local copy is used, else None."""
+    if status not in _LOCAL_AFTER or not mtime:
+        return None
+    saved = time.strftime("%Y-%m-%d", time.gmtime(mtime))
+    return (f"consensus import ใช้สำเนาในเครื่อง (บันทึก {saved}) เพราะอ่านจาก Google Drive "
+            f"ครั้งนี้ไม่ได้: {why_unavailable(status, detail)}")
 
 
 def label(record):

@@ -49,10 +49,12 @@ REMOTE_NAME = "portfolio.json"
 SCOPE_FILE = "https://www.googleapis.com/auth/drive.file"
 SCOPE_READ = "https://www.googleapis.com/auth/drive.readonly"
 _SCOPES = [SCOPE_FILE, SCOPE_READ]       # what tools/get_gdrive_token mints
-# The portfolio.json client. OAuth keeps drive.file alone: refreshing a token minted
-# before E144 with a scope it was never granted fails (invalid_scope), and that would
-# take the store down with the import. A service account has no grant to outgrow.
-_STORE_SCOPES = {"oauth": [SCOPE_FILE], "sa": _SCOPES, None: [SCOPE_FILE]}
+# The portfolio.json client keeps drive.file alone in BOTH modes. OAuth: refreshing a
+# token minted before E144 with a scope it was never granted fails (invalid_scope), and
+# that would take the store down with the import. Service account: with drive.readonly
+# the store's _find_id would see every file shared with it and could pick another
+# portfolio.json (E151). So only the import reader holds the read scope.
+_STORE_SCOPES = {"oauth": [SCOPE_FILE], "sa": [SCOPE_FILE], None: [SCOPE_FILE]}
 
 _service = None          # cached Drive client
 _reader = None           # cached client with the read scope (import file only)
