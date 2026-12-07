@@ -106,7 +106,7 @@ def test_howto_links_and_toc_resolve():
         assert 'href="#refsec-%s"' % s.id in page, "TOC lacks section %s" % s.id
     linked = {i for _, _, _, steps in TASKS for _, refs in steps for i in refs}
     assert linked <= {e.id for e in entries()}
-    assert len(TASKS) == 7 and len(linked) >= 30, (len(TASKS), len(linked))
+    assert len(TASKS) == 8 and len(linked) >= 30, (len(TASKS), len(linked))   # K7: + consensus นำเข้า
     print("How to (%d tasks, %d Ref links) and TOC resolve OK" % (len(TASKS), len(linked)))
 
 
@@ -114,6 +114,21 @@ def _has(eid, *wants):
     t = entry(eid).text()
     miss = [w for w in wants if w not in t]
     assert not miss, "Ref entry %s does not say %s" % (eid, miss)
+
+
+def test_ref_k7_matches_the_code():
+    """Round K7: the Ref text for the import read, the price note and the quarter label
+    names the same numbers and words the code uses."""
+    from pipeline import rows
+    from domain import fiscal_quarter as FQ
+    from sources import consensus_import as CI, gdrive_store as G
+    _has("flags", "ไม่เกิน %d วันทำการ" % rows.PRICE_FRESH_TRADING_DAYS, "ไม่ได้ใช้ consensus import")
+    _has("src-yahoo", "ไม่เกิน %d วันทำการ" % rows.PRICE_FRESH_TRADING_DAYS)
+    _has("drive", "drive.readonly", "drive.file", CI.REAUTH_DOC, "consensus ✗")
+    _has("consensus-source", "ไม่ได้ใช้ consensus import", "drive.readonly")
+    _has("earn-row", "วันปิดงวด − 45 วัน", "UNH ประกาศ 2026-10-13 → งวด 2026-09-30")
+    assert G.SCOPE_READ.endswith("drive.readonly") and FQ.SNAP_DAYS == 7
+    print("Ref K7 entries match the code OK")
 
 
 def test_ref_thresholds_equal_the_code():

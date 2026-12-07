@@ -76,7 +76,7 @@ STATUS = S("status", "ป้ายสถานะ: FMP quota และ Drive",
     rule="Drive ✓ = ปกติ · Drive ✗ error = pull/push ล้มเหลว (push ถูกบล็อกจนกว่า pull สำเร็จ กัน store ว่างทับ backup) · Drive ⚠ conflict = ไฟล์บน Drive ถูกแก้จากที่อื่นหลัง pull ครั้งล่าสุด ไม่ push ทับ เก็บฉบับของเครื่องนี้เป็น portfolio.conflict-*.json · Drive ✓ local kept = ตอนเริ่มแอป Drive ใหม่กว่า ฉบับเดิมของเครื่องเก็บเป็น portfolio.json.local-* · local only = ไม่ได้ตั้ง Drive · ต่อท้าย · consensus ✗ = อ่านไฟล์ consensus_import.json ไม่ได้ (สิทธิ์ไม่พอ · ไม่พบไฟล์ในโฟลเดอร์ของ portfolio.json · อ่านไม่ได้ · ไม่ใช่ JSON) แม้ backup ปกติ",
     src="store_sync / sources/gdrive_store · สิทธิ์: portfolio.json ใช้ drive.file (แอปเห็นเฉพาะไฟล์ที่สร้างเอง) · consensus_import.json อ่านด้วย drive.readonly ได้ไฟล์เดียว คือชื่อนี้ในโฟลเดอร์เดียวกับ portfolio.json",
     read="ชี้ที่ป้ายเพื่อดูสาเหตุ · backup รายวันชื่อ portfolio.backup-วันที่.json · consensus ✗ สิทธิ์ไม่พอ = refresh token เก่ามีแค่ drive.file ขอใหม่ตาม docs/drive_reauth.md (backup ยังทำงานด้วย token เดิม)",
-    covers=("Drive ?", "Drive ✓", "Drive ✗ error", "Drive ⚠ conflict", "Drive ✓ local kept", "local only", "re:consensus ✗")),
+    covers=("Drive ?", "Drive ✓", "Drive ✗ error", "Drive ⚠ conflict", "Drive ✓ local kept", "local only")),
 ))
 
 TOOLS = S("tools", "แผงเครื่องมือ",
