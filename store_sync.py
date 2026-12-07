@@ -205,8 +205,11 @@ def wait_push(timeout=10.0):
 
 
 def status():
-    """Drive persistence health for /api/persist."""
+    """Drive persistence health for /api/persist, with the last read of the consensus
+    import file (E145: an unreadable import must show somewhere besides the rows)."""
+    from sources import consensus_import
     return {**gdrive_store.status(),
+            "consensus_import": consensus_import.drive_status(),
             "pull_state": _pull_state,
             "push_blocked": bool(gdrive_store.enabled() and (
                 not _pull_ok() or gdrive_store.STATUS.get("push_result") == "conflict"))}

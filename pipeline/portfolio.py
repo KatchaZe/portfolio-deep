@@ -107,7 +107,8 @@ def _holding_row(s, t, h, regime):
         "updated": s["updated"].get(t),
         # the holdings table shows an empty list, never None
         "earnings_surprises": row["earnings_surprises"] or [],
-        "rev_surprises": stored_rev.get(t, []) or f.get("rev_surprises_fmp", []),
+        # valuation_row's copy: put on fiscal period ends like EPS (E147)
+        "rev_surprises": row["rev_surprises"] or [],
     })
     note = skipped_note(s, t)
     if note:

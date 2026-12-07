@@ -4,8 +4,8 @@ tools/get_gdrive_token.py — one-time helper to obtain a Google Drive OAuth ref
 WHY: Render's free tier wipes data/portfolio.json on every restart/redeploy. The app
 mirrors that file to YOUR Google Drive so it survives. To let the app write to your Drive
 it needs a *refresh token* (a long-lived key tied to your own account). This script runs
-ONCE on your computer, opens a browser so you approve access, then prints the three values
-you paste into Render's Environment settings.
+on your computer, opens a browser so you approve access, then puts the refresh token on
+your clipboard for Render's Environment settings.
 
 NOTE (2026): Google REMOVED the "Download JSON" button for OAuth clients, so this script
 no longer needs client_secret.json. Instead you paste your Client ID + Client Secret when
@@ -21,15 +21,20 @@ USAGE (run in the project folder):
     pip install google-auth-oauthlib google-api-python-client
     python -m tools.get_gdrive_token
 
-Then copy the three GDRIVE_OAUTH_* lines it prints into Render -> Environment.
-See GOOGLE_DRIVE_OAUTH_SETUP.md for the full walkthrough.
+The new refresh token goes to your clipboard (never the screen or a file); paste it into
+Render -> Environment -> GDRIVE_OAUTH_REFRESH_TOKEN. `--show` prints it instead, for a
+machine with no clipboard tool. Re-minting for the drive.readonly scope (round K7):
+docs/drive_reauth.md. First-time setup: docs/GOOGLE_DRIVE_OAUTH_SETUP.md.
 """
 import os
 import sys
 
-# Must match the scope the app requests in sources/gdrive_store.py. drive.file = the app
-# can only touch files it creates itself (narrowest, safest scope — enough for portfolio.json).
-SCOPES = ["https://www.googleapis.com/auth/drive.file"]
+# Must match sources/gdrive_store._SCOPES. drive.file = the app writes only files it
+# created (portfolio.json and its caches). drive.readonly = the app can READ
+# consensus_import.json, which a Claude scheduled task writes into the same folder; the
+# app's code reads that one file and nothing else (docs/drive_reauth.md).
+SCOPES = ["https://www.googleapis.com/auth/drive.file",
+          "https://www.googleapis.com/auth/drive.readonly"]
 
 CLIENT_SECRET_FILE = "client_secret.json"
 
@@ -90,15 +95,44 @@ def main():
         print("run this script again.\n")
         sys.exit(1)
 
-    # Print the three values to paste into Render -> Environment.
+    granted = set(getattr(creds, "granted_scopes", None) or creds.scopes or [])
+    missing = [x for x in SCOPES if granted and x not in granted]
+    if missing:
+        print("\nERROR: Google did not grant " + ", ".join(missing) + ".")
+        print("On the consent screen tick EVERY box (both Drive permissions), then run again.\n")
+        sys.exit(1)
+
+    # The refresh token is a key to your Drive: it goes to the clipboard, not the screen
+    # or a file (docs/drive_reauth.md). --show prints it when no clipboard tool exists.
+    token = creds.refresh_token
     print("\n" + "=" * 70)
-    print("SUCCESS — copy these THREE lines into Render -> Environment:")
-    print("(refresh token = a key to your Drive — do NOT commit it or share it)")
-    print("=" * 70)
-    print(f"GDRIVE_OAUTH_CLIENT_ID     = {creds.client_id}")
-    print(f"GDRIVE_OAUTH_CLIENT_SECRET = {creds.client_secret}")
-    print(f"GDRIVE_OAUTH_REFRESH_TOKEN = {creds.refresh_token}")
+    if "--show" not in sys.argv and _to_clipboard(token):
+        print("SUCCESS - the new refresh token is on your clipboard (ends ..." + token[-4:] + ").")
+        print("Render -> your service -> Environment -> GDRIVE_OAUTH_REFRESH_TOKEN -> Edit,")
+        print("paste (Ctrl+V), Save Changes. Client ID and secret stay as they are.")
+    elif "--show" in sys.argv:
+        print("GDRIVE_OAUTH_REFRESH_TOKEN = " + token)
+        print("(a key to your Drive - do NOT commit it, share it, or leave it in a file)")
+    else:
+        print("SUCCESS, but no clipboard tool was found. Run again with --show to print it.")
+    print("GDRIVE_OAUTH_CLIENT_ID     = " + str(creds.client_id) + "  (unchanged)")
+    print("Scopes granted: " + ", ".join(sorted(granted or SCOPES)))
     print("=" * 70 + "\n")
+
+
+def _to_clipboard(text):
+    """True when `text` went to the system clipboard (Windows clip, macOS pbcopy,
+    Linux xclip/xsel)."""
+    import shutil
+    import subprocess
+    for cmd in (["clip"], ["pbcopy"], ["xclip", "-selection", "clipboard"], ["xsel", "-ib"]):
+        if shutil.which(cmd[0]):
+            try:
+                subprocess.run(cmd, input=text.encode("ascii"), check=True, timeout=10)
+                return True
+            except Exception:
+                continue
+    return False
 
 
 if __name__ == "__main__":

@@ -86,6 +86,14 @@ async function loadPersist(){
       el.className='quota'; el.innerHTML='Drive &#10003;';
       el.title=`Google Drive backup ทำงานปกติ (${p.auth_mode})\nlast pull: ${p.last_pull||'—'} (${p.pull_state||p.pull_result||'—'})\nlast push: ${p.last_push||'—'} (${p.push_result||'—'})${kept}`;
     }
+    // E145: the consensus import read (one file beside portfolio.json) has its own state
+    const ci=p.consensus_import||{}, CI_BAD={no_scope:'สิทธิ์ไม่พอ (ต้องมี drive.readonly) — ทำตาม docs/drive_reauth.md',
+      absent:'ไม่พบ consensus_import.json ในโฟลเดอร์เดียวกับ portfolio.json',no_folder:'หาโฟลเดอร์ของ portfolio.json ไม่เจอ',
+      error:'อ่านไฟล์ไม่ได้',parse:'ไฟล์ไม่ใช่ JSON'};
+    if(CI_BAD[ci.status]){
+      el.classList.add('warn'); el.innerHTML+=' &middot; consensus &#10007;';
+      el.title+='\n\nconsensus import: '+CI_BAD[ci.status]+(ci.detail?' ('+ci.detail+')':'')+(ci.at?'\nอ่านล่าสุด '+ci.at:'');
+    }
   }catch(e){el.innerHTML='Drive ?';}
 }
 // Render free tier spins the instance down after ~15 min idle (ephemeral disk).

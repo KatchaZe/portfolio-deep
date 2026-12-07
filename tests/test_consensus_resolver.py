@@ -191,14 +191,14 @@ class Resolver(unittest.TestCase):
 class DriveSync(unittest.TestCase):
     def setUp(self):
         from sources import gdrive_store
-        self.g, self.keep = gdrive_store, (gdrive_store.drive_pull_json, dict(ci._state))
+        self.g, self.keep = gdrive_store, (gdrive_store.read_store_folder_json, dict(ci._state))
         self.pulls = []
-        gdrive_store.drive_pull_json = lambda name: self.pulls.append(name) or doc(MU)
+        gdrive_store.read_store_folder_json = lambda name: self.pulls.append(name) or (doc(MU), "ok", None)
         ci._state.update(pulled_at=None, source=None, key=None)
         self.path = os.path.join(tempfile.mkdtemp(), "c", "consensus_import.json")
 
     def tearDown(self):
-        self.g.drive_pull_json = self.keep[0]
+        self.g.read_store_folder_json = self.keep[0]
         ci._state.clear(); ci._state.update(self.keep[1])
 
     def test_the_drive_file_is_pulled_once_per_window_and_parsed(self):
@@ -206,10 +206,14 @@ class DriveSync(unittest.TestCase):
         self.assertEqual(src.get("MU").ticker, "MU")
         ci.source(self.path, "consensus_import.json", ci.dt.date(2026, 11, 29))
         self.assertEqual(self.pulls, ["consensus_import.json"])
+        self.assertEqual(ci.drive_status()["status"], "ok")
 
-    def test_no_file_anywhere_is_no_source(self):
-        self.g.drive_pull_json = lambda name: None
-        self.assertIsNone(ci.source(self.path, "consensus_import.json", ci.dt.date(2026, 11, 29)))
+    def test_no_file_anywhere_is_a_source_that_says_why(self):
+        # E145: this was `assertIsNone`, the silent path the K7 dashboard check found
+        self.g.read_store_folder_json = lambda name: (None, "absent", "no consensus_import.json")
+        src = ci.source(self.path, "consensus_import.json", ci.dt.date(2026, 11, 29))
+        self.assertIn("ไม่พบ consensus_import.json", src.get("MU").reason)
+        self.assertTrue(src.file_error)
 
     def test_import_is_on_by_default(self):
         import importlib

@@ -80,7 +80,7 @@ function surpriseDotTip(e,kind){
   const sp=e.surprise_pct==null?'n/a':signed(e.surprise_pct)+'%';
   const act=kind==='eps'?(e.eps_actual??'—'):billions(e.rev_actual);
   const est=kind==='eps'?(e.eps_estimate??'—'):billions(e.rev_estimate);
-  return `${e.quarter||''} · ${(e.grade||'').toUpperCase()} ${sp}\n${kind.toUpperCase()} act ${act} vs est ${est}`;
+  return `${e.quarter||''}${e.reported?' (ประกาศ '+e.reported+')':''} · ${(e.grade||'').toUpperCase()} ${sp}\n${kind.toUpperCase()} act ${act} vs est ${est}`;
 }
 // Says why an earnings row is empty instead of leaving it blank:
 //   refresh -> old data schema, a Fundamental Refresh will fill it
@@ -99,8 +99,11 @@ function earnLine(label,list,kind,st){
   const grade=last?`<b style="color:color-mix(in srgb,var(${EARN_TOK[last.grade]||'--muted'}) 72%,var(--ink))">${esc(last.grade||'')}</b> <span class="num">${val}</span> <span class="note">${esc(qlab(last.quarter))}</span>`:'';
   return `<div class="el"><span class="cap">${label}</span>${list&&list.length?earnDots(list.slice(-4),kind):earnMiss(st,kind)}<span class="elv">${grade}</span></div>`;
 }
-// '2026-06-30' -> "Q2'26"; anything else is shown as given
-function qlab(q){const m=String(q||'').match(/^(\d{4})-(\d{2})/);return m?`Q${Math.floor((+m[2]-1)/3)+1}'${m[1].slice(2)}`:(q||'');}
+// A period end -> the calendar quarter holding most of that period: the date 45 days
+// before it. '2026-06-30' -> "Q2'26"; a 52/53-week end in a quarter's first days
+// (2026-10-03) -> Q3'26; NVDA's Jul 27 - Oct 25 quarter -> Q3'26. Anything else is shown
+// as given (E147)
+function qlab(q){const m=String(q||'').match(/^(\d{4})-(\d{2})-(\d{2})$/);if(!m)return q||'';const d=new Date(Date.UTC(+m[1],+m[2]-1,+m[3])-45*864e5);return `Q${Math.floor(d.getUTCMonth()/3)+1}'${String(d.getUTCFullYear()).slice(2)}`;}
 function earnCircles(x){
   const eps=x.earnings_surprises||[], rev=x.rev_surprises||[], mgn=x.margin_trend||[];
   const st=x.earn_status;

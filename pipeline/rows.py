@@ -5,8 +5,10 @@ Both paths build through `valuation_row` from the STORED shape (facts and
 valuation as plain dicts), so a field added for one tab cannot go missing from
 the other.
 """
+import datetime as dt
+
 import config
-from domain import advice, costs, pead, trend
+from domain import advice, costs, fiscal_quarter, pead, trend
 from pipeline import margin_track
 from pipeline import screen as screen_mod
 
@@ -38,7 +40,41 @@ def earn_status(eps_list, rev_list, mgn_list, provenance, facts_has_new_schema, 
     }
 
 
-def valuation_row(t, f, v, mom, v2, *, rev_surprises, has_new_schema, fmp_on):
+# A stored close this many trading days old still prices the row: "missing price" from a
+# refresh that could not reach Yahoo is then the refresh's problem, not the row's (E146).
+PRICE_FRESH_TRADING_DAYS = 4
+
+
+def _trading_lag(price_date, today):
+    """Weekdays after price_date up to and including today (US holidays not removed, so a
+    holiday week reads one day staler than it is)."""
+    n, x = 0, dt.date.fromisoformat(str(price_date)[:10])
+    end = dt.date.fromisoformat(str(today)[:10])
+    while x < end:
+        x += dt.timedelta(days=1)
+        n += x.weekday() < 5
+    return n
+
+
+def price_flags(flags, price, price_date, source, today):
+    """The row's flags with normalize's "missing price" replaced by the stored close it
+    actually shows, when that close is no more than PRICE_FRESH_TRADING_DAYS old. With no
+    price, or an older one, the flag stays. Never mutates `flags`."""
+    flags = list(flags or [])
+    if "missing price" not in flags or not price or not price_date:
+        return flags
+    try:
+        lag = _trading_lag(price_date, today)
+    except (TypeError, ValueError):
+        return flags
+    if lag > PRICE_FRESH_TRADING_DAYS:
+        return flags
+    note = (f"ราคา {price:,.2f} คือราคาปิด {str(price_date)[:10]} จาก {source} "
+            f"(รอบรีเฟรชพื้นฐานดึงราคาไม่ได้ จึงใช้ราคาที่เก็บไว้ ไม่เกิน {PRICE_FRESH_TRADING_DAYS} วันทำการ)")
+    return [x for x in flags if x != "missing price"] + [note]
+
+
+def valuation_row(t, f, v, mom, v2, *, rev_surprises, has_new_schema, fmp_on, today=None):
     """One display row from stored facts `f`, valuation `v`, short momentum `mom`
     and composite momentum `v2`. `rev_surprises` is the revenue beat/miss list the
     PEAD signal and earnings status read. The caller adds `advice` last, after any
@@ -52,7 +88,11 @@ def valuation_row(t, f, v, mom, v2, *, rev_surprises, has_new_schema, fmp_on):
     # converges and stays on the card as the secondary number.
     mos = round((anchor - price) / anchor * 100, 1) if (anchor and anchor > 0 and price) else None
     rd = v.get("reverse_dcf") or {}
-    eps_surprises = f.get("earnings_surprises") or f.get("eps_surprises_backfill")
+    # every surprise row on the fiscal period it reports, not its report date (E147)
+    ends = fiscal_quarter.period_ends_of(f)
+    eps_surprises = fiscal_quarter.align(
+        f.get("earnings_surprises") or f.get("eps_surprises_backfill"), ends) or None
+    rev_surprises = fiscal_quarter.align(rev_surprises, ends) if rev_surprises else rev_surprises
     mgn_trend = margin_track.build(f.get("operating_income_quarters"), f.get("revenue_quarters"))
     row = {
         "ticker": t, "company": f.get("company"), "sector": f.get("sector"),
@@ -86,7 +126,7 @@ def valuation_row(t, f, v, mom, v2, *, rev_surprises, has_new_schema, fmp_on):
         "profitable": bool((f.get("net_income") or 0) > 0),
         "confidence": f.get("confidence"), "confidence_tier": f.get("confidence_tier"),
         "currency": f.get("currency"),
-        "flags": f.get("flags", []),
+        "flags": f.get("flags", []),         # price_flags() below (E146)
         "earnings_surprises": eps_surprises,
         "rev_surprises": rev_surprises,
         "pead": pead.signal(eps_surprises, rev_surprises),
@@ -128,6 +168,12 @@ def valuation_row(t, f, v, mom, v2, *, rev_surprises, has_new_schema, fmp_on):
         "garp_score": screen_mod.garp_score(v.get("E_econ"), v.get("P")),
         "garp_candidate": screen_mod.is_candidate(v.get("E_econ"), v.get("P")),
     }
+    if today is None:
+        import store
+        today = store.today()
+    src = ((v2 or {}).get("src") or "ราคารายวัน") if mom.get("price") else \
+        (str(f.get("provenance", {}).get("price") or "facts"))
+    row["flags"] = price_flags(row["flags"], price, row["price_date"], src, today)
     # one decision feeds both the Action cell and the advice line, so they agree
     row["action"] = advice.action(row)
     return row

@@ -42,10 +42,22 @@ STATUS = {
 }
 
 REMOTE_NAME = "portfolio.json"
-# drive.file: the app may only touch files it created or opened itself.
-_SCOPES = ["https://www.googleapis.com/auth/drive.file"]
+# drive.file: the app may only touch files it created or opened itself. It cannot see
+# consensus_import.json, which the scheduled task writes through the Drive connector
+# (E144), so the import reader also asks for drive.readonly. read_store_folder_json is
+# the ONE caller of the read scope, and it reads one named file in the store's folder.
+SCOPE_FILE = "https://www.googleapis.com/auth/drive.file"
+SCOPE_READ = "https://www.googleapis.com/auth/drive.readonly"
+_SCOPES = [SCOPE_FILE, SCOPE_READ]       # what tools/get_gdrive_token mints
+# The portfolio.json client. OAuth keeps drive.file alone: refreshing a token minted
+# before E144 with a scope it was never granted fails (invalid_scope), and that would
+# take the store down with the import. A service account has no grant to outgrow.
+_STORE_SCOPES = {"oauth": [SCOPE_FILE], "sa": _SCOPES, None: [SCOPE_FILE]}
 
 _service = None          # cached Drive client
+_reader = None           # cached client with the read scope (import file only)
+_reader_creds = None     # its credentials: granted_scopes is known after the first call
+_store_folder_id = None  # the folder that holds portfolio.json, once found
 _ids = {}                # remote name -> cached Drive file id (None = not found)
 _enabled = None          # None = not probed yet
 
@@ -84,7 +96,7 @@ def enabled():
     return _enabled
 
 
-def _credentials():
+def _credentials(scopes):
     if _auth_mode() == "oauth":
         from google.oauth2.credentials import Credentials
         return Credentials(
@@ -93,30 +105,51 @@ def _credentials():
             client_id=os.environ["GDRIVE_OAUTH_CLIENT_ID"],
             client_secret=os.environ["GDRIVE_OAUTH_CLIENT_SECRET"],
             token_uri="https://oauth2.googleapis.com/token",
-            scopes=_SCOPES,
+            scopes=list(scopes),
         )
     from google.oauth2 import service_account
     info = json.loads(os.environ["GDRIVE_SA_JSON"])
-    return service_account.Credentials.from_service_account_info(info, scopes=_SCOPES)
+    return service_account.Credentials.from_service_account_info(info, scopes=list(scopes))
 
 
-def _client():
-    """Build (and cache) an authenticated Drive client."""
-    global _service
-    if _service is not None:
-        return _service
+def _build(creds):
     from googleapiclient.discovery import build
-    creds = _credentials()
     # httplib2's default has NO timeout: a hung socket would stall the push worker
     # (or the first-load pull) forever.
     try:
         import httplib2
         from google_auth_httplib2 import AuthorizedHttp
-        _service = build("drive", "v3", cache_discovery=False,
-                         http=AuthorizedHttp(creds, http=httplib2.Http(timeout=30)))
+        return build("drive", "v3", cache_discovery=False,
+                     http=AuthorizedHttp(creds, http=httplib2.Http(timeout=30)))
     except ImportError:                     # very old client libs
-        _service = build("drive", "v3", credentials=creds, cache_discovery=False)
+        return build("drive", "v3", credentials=creds, cache_discovery=False)
+
+
+def _client():
+    """Build (and cache) the authenticated Drive client for portfolio.json and the
+    app's own auxiliary files."""
+    global _service
+    if _service is None:
+        _service = _build(_credentials(_STORE_SCOPES[_auth_mode()]))
     return _service
+
+
+def _reader_client():
+    """The client with drive.readonly. Used by read_store_folder_json ONLY."""
+    global _reader, _reader_creds
+    if _reader is None:
+        _reader_creds = _credentials(_SCOPES)
+        _reader = _build(_reader_creds)
+    return _reader
+
+
+def _read_scope_missing():
+    """True when the token's refresh answered without drive.readonly. Google then logs a
+    warning and hands back a drive.file token (granular consent lets the owner untick a
+    scope), and a drive.file listing of a file it did not create is simply empty, which
+    would read as "absent"."""
+    granted = getattr(_reader_creds, "granted_scopes", None)
+    return bool(granted) and not ({SCOPE_READ, "https://www.googleapis.com/auth/drive"} & set(granted))
 
 
 def _folder():
@@ -416,6 +449,76 @@ def drive_push_json(name, local_path):
         return False
     log.info("Drive: pushed %s", name)
     return True
+
+
+# --- a file someone else wrote into the store's folder (read scope) ---------- #
+READ_OFF, READ_OK, READ_ABSENT = "off", "ok", "absent"
+READ_NO_FOLDER, READ_NO_SCOPE, READ_ERROR, READ_PARSE = "no_folder", "no_scope", "error", "parse"
+
+
+def _store_folder(svc):
+    """The folder that holds portfolio.json (its parent), else GDRIVE_FOLDER_ID, else None."""
+    global _store_folder_id
+    if _store_folder_id:
+        return _store_folder_id
+    fid = _find_id(svc, REMOTE_NAME)
+    if fid:
+        parents = (svc.files().get(fileId=fid, fields="parents").execute() or {}).get("parents") or []
+        if parents:
+            _store_folder_id = parents[0]
+            return _store_folder_id
+    return _folder()
+
+
+def _scope_problem(e):
+    """True for a refused scope: the refresh grant rejects a scope the token never had
+    (invalid_scope), or Drive answers 403 insufficient permissions. A rate-limit 403 is
+    not a scope problem."""
+    text = str(e).lower()
+    if "ratelimit" in text.replace(" ", "") or "rate limit" in text:
+        return False
+    if "scope" in text or "insufficient" in text:
+        return True
+    status = getattr(getattr(e, "resp", None), "status", None)
+    return str(status) == "403"
+
+
+def read_store_folder_json(name):
+    """(parsed JSON or None, status, detail) for the ONE file called `name` whose parent
+    is the store's folder: the folder that holds portfolio.json. Nothing else is listed,
+    opened or read with the read scope. Never raises.
+
+    status: ok | off (no Drive) | absent (no such file there) | no_folder | no_scope
+    (old drive.file-only token, or the folder not shared with the service account)
+    | error | parse."""
+    if not enabled():
+        return None, READ_OFF, "Google Drive is not configured"
+    try:
+        folder = _store_folder(_client())
+    except Exception as e:
+        return None, READ_ERROR, f"store folder: {e}"[:200]
+    if not folder:
+        return None, READ_NO_FOLDER, "no portfolio.json on Drive and no GDRIVE_FOLDER_ID"
+    try:
+        rd = _reader_client()
+        q = f"name = '{name}' and '{folder}' in parents and trashed = false"
+        res = rd.files().list(q=q, spaces="drive", fields="files(id, name, parents)",
+                              orderBy="modifiedTime desc", pageSize=5).execute()
+        if _read_scope_missing():
+            return None, READ_NO_SCOPE, "token granted: " + " ".join(_reader_creds.granted_scopes)
+        hits = [f for f in (res or {}).get("files", [])
+                if f.get("name") == name and folder in (f.get("parents") or [])]
+        if not hits:
+            return None, READ_ABSENT, f"no {name} in the folder of {REMOTE_NAME}"
+        data = _download(rd, hits[0]["id"])
+    except Exception as e:
+        kind = READ_NO_SCOPE if _scope_problem(e) else READ_ERROR
+        log.warning("Drive: reading %s failed (%s): %s", name, kind, e)
+        return None, kind, str(e)[:200]
+    try:
+        return json.loads(data.decode("utf-8")), READ_OK, None
+    except Exception as e:
+        return None, READ_PARSE, str(e)[:200]
 
 
 def status():

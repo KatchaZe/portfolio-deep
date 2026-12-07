@@ -175,11 +175,15 @@ def check_against_filings(record, latest_fy, latest_revenue=None, price=None,
 
 class FileImportSource:
     """ConsensusSource over a parsed import file. A ticker the file left out, or
-    one it rejected, is a Refusal that says which."""
+    one it rejected, is a Refusal that says which. `file_error` (Thai) is set when the
+    whole file is unusable, so the caller can say so once per row (E145)."""
     name = "import"
 
-    def __init__(self, path, today, max_age=MAX_AGE_DAYS, loader=None):
+    def __init__(self, path, today, max_age=MAX_AGE_DAYS, loader=None, unavailable=None):
         self.path = path
+        self.good, self.bad, self.file_error = {}, {}, unavailable
+        if unavailable:
+            return
         try:
             if loader:
                 doc = loader()
@@ -187,14 +191,13 @@ class FileImportSource:
                 with open(path, encoding="utf-8") as fh:
                     doc = json.load(fh)
             self.good, self.bad = parse_file(doc, today, max_age)
-            self.file_error = None
         except (OSError, ValueError) as e:
-            self.good, self.bad, self.file_error = {}, {}, str(e)[:160]
+            self.file_error = f"ไฟล์ consensus_import.json ใช้ไม่ได้: {str(e)[:160]}"
 
     def get(self, ticker):
         t = ticker.upper()
         if self.file_error:
-            return Refusal(self.name, f"import file unusable: {self.file_error}")
+            return Refusal(self.name, self.file_error)
         if t in self.bad:
             return Refusal(self.name, f"rejected: {self.bad[t]}")
         if t not in self.good:
@@ -206,20 +209,48 @@ class FileImportSource:
 #  The file on Drive                                                           #
 # --------------------------------------------------------------------------- #
 PULL_MIN_SECS = 600          # a refresh of 41 names reads the file once, not 82 times
-_state = {"pulled_at": None, "source": None, "key": None}
+_state = {"pulled_at": None, "source": None, "key": None,
+          "drive": {"status": None, "detail": None, "at": None}}
 _lock = threading.Lock()
+
+REAUTH_DOC = "docs/drive_reauth.md"
+# Why there is no usable file, by gdrive_store.read_store_folder_json status. Thai, like
+# the other row flags; the row flag reads "ไม่ได้ใช้ consensus import: <this>".
+_WHY = {
+    "off": "ไม่มีไฟล์ consensus_import.json (ไม่ได้ตั้งค่า Google Drive และไม่มีไฟล์ในเครื่อง)",
+    "absent": "ไม่พบ consensus_import.json ในโฟลเดอร์ Google Drive เดียวกับ portfolio.json",
+    "no_folder": "หาโฟลเดอร์ของ portfolio.json บน Google Drive ไม่เจอ จึงอ่าน consensus_import.json ไม่ได้",
+    "no_scope": ("สิทธิ์ Google Drive ไม่พอ: refresh token ยังไม่มี scope drive.readonly จึงอ่าน "
+                 f"consensus_import.json ที่ scheduled task เขียนไม่ได้ — ขอ token ใหม่ตาม {REAUTH_DOC}"),
+    "error": "อ่าน consensus_import.json จาก Google Drive ไม่ได้: {detail}",
+    "parse": "consensus_import.json บน Google Drive ไม่ใช่ JSON ที่อ่านได้: {detail}",
+}
+
+
+def drive_status():
+    """The last Drive read of the import file, for /api/persist: {status, detail, at}."""
+    return dict(_state["drive"])
+
+
+def why_unavailable(status, detail=None):
+    """The Thai reason no import file is usable, given the last Drive read status."""
+    text = _WHY.get(status) or _WHY["off"]
+    return text.format(detail=(detail or "")[:120])
 
 
 def sync_from_drive(path, name, clock=time.time):
     """Copy the Drive file `name` (in the store's folder, where the scheduled task writes
     it) to `path`, at most every PULL_MIN_SECS. Drive's copy wins: the app never writes
-    this file. No Drive, or no file there, leaves `path` as it is."""
+    this file. No Drive, or no file there, leaves `path` as it is; the read's status is
+    kept for drive_status() and for the row flag."""
     with _lock:
         if _state["pulled_at"] is not None and clock() - _state["pulled_at"] < PULL_MIN_SECS:
             return
         _state["pulled_at"] = clock()
     from sources import gdrive_store
-    doc = gdrive_store.drive_pull_json(name)
+    doc, status, detail = gdrive_store.read_store_folder_json(name)
+    _state["drive"] = {"status": status, "detail": detail,
+                       "at": time.strftime("%Y-%m-%dT%H:%MZ", time.gmtime(clock()))}
     if doc is None:
         return
     os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -230,16 +261,22 @@ def sync_from_drive(path, name, clock=time.time):
 
 
 def source(path, name, today, max_age=MAX_AGE_DAYS):
-    """The FileImportSource for `today`, or None when no import file exists. Parsed once
-    per file version and day."""
+    """The FileImportSource for `today`. Parsed once per file version and day. With no
+    file on disk it is a source that refuses every ticker with the reason (E145): a
+    None here once dropped the import without a word on any row."""
     sync_from_drive(path, name)
     try:
-        key = (path, os.path.getmtime(path), today, max_age)
+        mtime = os.path.getmtime(path)
     except OSError:
-        return None
+        mtime = None
+    d = _state["drive"]
+    key = (path, mtime, today, max_age, None if mtime else (d.get("status"), d.get("detail")))
     with _lock:
         if _state["key"] != key:
-            _state["source"], _state["key"] = FileImportSource(path, today, max_age), key
+            _state["source"] = (FileImportSource(path, today, max_age) if mtime else
+                                FileImportSource(path, today, max_age,
+                                                 unavailable=why_unavailable(d.get("status"), d.get("detail"))))
+            _state["key"] = key
         return _state["source"]
 
 

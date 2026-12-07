@@ -175,7 +175,7 @@ class Resolve(unittest.TestCase):
 class FileSource(unittest.TestCase):
     def test_missing_file_is_a_refusal_with_its_reason(self):
         src = ci.FileImportSource("/nonexistent/consensus_import.json", TODAY)
-        self.assertIn("import file unusable", src.get("MU").reason)
+        self.assertIn("consensus_import.json ใช้ไม่ได้", src.get("MU").reason)
 
     def test_absent_and_rejected_tickers_say_which(self):
         src = ci.FileImportSource(None, TODAY, loader=lambda: doc(MU, mu(ticker="MCD", unit="x")))

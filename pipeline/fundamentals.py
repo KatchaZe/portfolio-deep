@@ -14,6 +14,7 @@ import config
 from sources import sec_edgar, sec_gap, yahoo, fmp, finnhub, alphavantage, damodaran
 from domain import pricing
 from domain import fv_outlier
+from domain import fiscal_quarter
 from domain.facts import FinancialFacts
 from domain.engine import get_engine
 from pipeline import (normalize, rev_track, consensus, surprise_backfill,
@@ -117,6 +118,14 @@ def _t1_price(ff, t):
     if ff.price and ff.market_cap:
         ff.market_cap = ff.market_cap * close / ff.price
     ff.set("price", round(close, 4), f"yahoo close {day} (T-1)")
+    _price_found(ff)
+
+
+def _price_found(ff):
+    """normalize flags "missing price" when the quote fails (Yahoo 429); a later source
+    that finds one makes the flag false (E146)."""
+    if ff.price and "missing price" in ff.flags:
+        ff.flags.remove("missing price")
 
 
 def _split_history(t):
@@ -239,6 +248,7 @@ def _quote_fallback(ff, t, fmp_key):
             ff.set("shares_diluted", q["shares"], "fmp/quote"); filled.append("shares")
         if filled:
             ff.flags.append(f"{'/'.join(filled)} via FMP quote (sec/yahoo gap)")
+            _price_found(ff)
     except Exception as e:
         log.warning("%s FMP quote fallback failed: %s", t, e)
     return calls
@@ -285,6 +295,12 @@ def _earnings_surprises(ff, t, fmp_key):
                             alphavantage.parse_earnings)
     if av:
         by_source["alphavantage"] = av
+    # FMP dates its rows by the report; every other track by the period end (E147)
+    ends = fiscal_quarter.period_ends_of(ff)
+    if by_source.get("fmp"):
+        by_source["fmp"] = fiscal_quarter.align(by_source["fmp"], ends)
+    if ff.rev_surprises_fmp:
+        ff.rev_surprises_fmp = fiscal_quarter.align(ff.rev_surprises_fmp, ends)
     rec = consensus.reconcile_earnings(by_source)
     if rec["list"]:
         ff.earnings_surprises = rec["list"]
@@ -377,7 +393,11 @@ def _resolve_consensus(ff, t, fmp_key, estimates):
     res = resolve(srcs, t, ff.fiscal_year, check=check)
     fmp_path = ff.provenance.get("rev_growth_path") == "fmp/estimates"
     for r in res.refusals:
-        if r.source.startswith("import") and r.reason != "not in the import file" and not fmp_path:
+        if not r.source.startswith("import") or r.reason == "not in the import file" or fmp_path:
+            continue
+        if imp is not None and imp.file_error:          # the whole file: say why, in Thai (E145)
+            ff.flags.append(f"ไม่ได้ใช้ consensus import: {r.reason}")
+        else:
             ff.flags.append(f"consensus import not used: {r.reason}")
     if res.disagreements:
         d = res.disagreements
