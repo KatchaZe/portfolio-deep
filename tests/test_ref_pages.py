@@ -201,6 +201,19 @@ def test_ref_k9b_matches_the_code():
     print("Ref K9b entries match the code OK")
 
 
+def test_ref_k9c_matches_the_code():
+    """Round K9c: what the card renders (E173), the read date (E172), one split (E170), the
+    gate (E171) and one haircut (E174)."""
+    from domain.engine import deep_v82 as E
+    src = open(os.path.join(ROOT, "static", "js", "card_value.js"), encoding="utf-8").read()
+    for label in ("ไม่มี consensus — สูงสุด HOLD/Accumulate", "MoS และ rating ใช้ FV ล่าสุดที่มี consensus", "MoS คิดจาก"):
+        assert label in src, label
+        _has("no-consensus", label)
+    _has("no-consensus", "กล่องมูลค่า", "วันที่อ่าน consensus", "ครั้งเดียวต่อ split", "ไม่คูณ 0.7", "ราคา N× FV")
+    assert E.REMEMBERED_FV_KEEPS_NO_CONSENSUS_P is False
+    print("Ref K9c entries match the code OK")
+
+
 def test_ref_thresholds_equal_the_code():
     from domain import moat_trend as MT, peer_panel as PP, trend as TR, ledger as L
     from domain.engine import deep_v82 as E, uncertainty as U

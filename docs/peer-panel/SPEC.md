@@ -770,6 +770,27 @@ share-count move of 1.5x or more; kept in the watch cache.
 R132 One MoS (E169). The card's MoS and upside, the advice line and the Risk Desk read the scored value; a Thai chip
 names it with its date.
 
+## Resolutions 2026-12-08e (round K9c; K9b verification 3a-3d and 4; user decision on one haircut)
+
+R133 One split, once (E170). The remembered FV records each split it was adjusted for; later carries skip those and
+any split dated after today.
+
+R134 What is remembered (E171). The final FV of a refresh with an analyst path, after the peer re-score and the outlier
+mark, unless the row is NOT RATED, the FV is outlier-flagged, or data quality blocks or warns stale_financials /
+no_fiscal_year. The record carries the build; a build change keeps it.
+
+R135 Read date (E172). The record is dated with the consensus read date; the 180 days and the card's date run from it.
+
+R136 The card shows it (E173). The value box carries the no-consensus chip, the memory chip, "MoS คิดจาก $X (FV ล่าสุดที่มี
+consensus date)" and a tick at that value; every "x FV" uses the MoS basis.
+
+R137 One haircut (E174). While a remembered FV is in force, P uses the consensus bands and scale (capped at 3.5) and the
+rating stays at most HOLD / Accumulate (REMEMBERED_FV_KEEPS_NO_CONSENSUS_P = False).
+
+Open after round K9c: UNH keeps 20 sweep steps one notch below its consensus rating while memory is in force (P capped
+at 3.5 vs its consensus 5.0) - the remaining haircut by design. A watchlist name promoted to holdings starts without a
+record. Earlier opens unchanged (MOH 58% rate, HIMS chip cliff, COST 16-week Q4, two-unfiled-quarter label, Drive token).
+
 Open after round K9b: the K9 residual (8 steps) is closed when a record exists; on the first refresh without consensus
 and no record (a row that lost consensus before K9b was deployed, or a new ticker) the K9 behaviour applies. MOH's 58%
 effective rate, HIMS's young-DCF chip cliff, COST's 16-week Q4, the two-unfiled-quarter label corner and the two-scope
