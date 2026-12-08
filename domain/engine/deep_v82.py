@@ -1083,6 +1083,14 @@ NO_CONSENSUS_CAP_TEXT = "ไม่มี consensus — สูงสุด HOLD/A
 # behind it) while that value is at most FV_CONSENSUS_MAX_AGE_DAYS old. The displayed FV
 # and the Bear / Base / Bull scenarios stay the model's own.
 FV_CONSENSUS_MAX_AGE_DAYS = 180
+# E174 (K9c, user decision 2026-12-08: one haircut): while a remembered consensus-backed FV
+# is in force (a valid record, whether or not it is below the model FV), does P still take
+# the no-consensus haircut (+10 pts per band and x0.7)? True = yes (K9b): ELV x1.00 scored
+# P 2.1 / SELL on the same FV and MoS that give P 4.0 / HOLD with consensus. False = P on
+# the consensus bands and scale, still capped at NO_CONSENSUS_P_CAP; the HOLD / Accumulate
+# ceiling (E162) stays. "In force", not "binds": switching on binding alone made P jump when
+# the model FV crossed the remembered one (AXON x1.00 -> x1.05: P 0.35 -> 0.5 as the price rose).
+REMEMBERED_FV_KEEPS_NO_CONSENSUS_P = False
 FV_MEMORY_TEXT = "MoS และ rating ใช้ Fair Value ล่าสุดที่มี consensus"
 _PRICE_DATE_RE = re.compile(r"(\d{4}-\d{2}-\d{2})")
 
@@ -1343,7 +1351,7 @@ class DeepV82Engine(DeepEngine):
         # E167: without consensus P, the MoS caps and the rating read the lower of the FV and
         # the last consensus-backed FV; the card still shows anc.value
         fv_scored, fv_mem = _scored_value(f, anc.value)
-        scores = _pillars(f, cap, gr, pv, fv_scored, ex, notes, ctype,
+        scores = _pillars(f, cap, gr, pv, fv_scored, ex, notes, ctype, memory_in_force=bool(anc.value) and remembered_consensus_fv(f) is not None,
                           young_uncertain=bool((anc.ydcf or {}).get("uncertain"))
                           and anc.method.startswith("Young-Company"),
                           uncertainty=unc)
@@ -3331,7 +3339,7 @@ def _no_consensus(f, anchor_value):
 
 
 def _pillars(f, cap, gr, pv, anchor_value, ex, notes, ctype=CompanyType.STANDARD,
-             young_uncertain=False, uncertainty=None):
+             young_uncertain=False, uncertainty=None, memory_in_force=False):
     """The four DEEP pillar scores, each from its rubric in _r_*."""
     acq_int, acq_label = acquisition_intensity(*_acquisitions_for_growth_year(f))
     # the fade is read on the covered years only, on the fiscal-year clock Demand
@@ -3371,11 +3379,17 @@ def _pillars(f, cap, gr, pv, anchor_value, ex, notes, ctype=CompanyType.STANDARD
     # Growth read off the firm's own past is the weakest forecast there is (Damodaran);
     # without an analyst path "cheap" needs a wider margin and P stops short of 4 (E155).
     no_cons = _no_consensus(f, anchor_value)
+    # E174: the shift and the scale are the haircut for growth read off history; with a
+    # remembered consensus FV in force, REMEMBERED_FV_KEEPS_NO_CONSENSUS_P decides
+    haircut = no_cons and not (memory_in_force and not REMEMBERED_FV_KEEPS_NO_CONSENSUS_P)
+    if no_cons and not haircut:
+        notes.append("P remembered consensus FV in force: consensus bands and scale, no "
+                     "no-consensus shift or x0.7 (one haircut: the 3.5 cap and the rating ceiling)")
     P = _r_price(anchor_value, f.price, notes,
                  fcf_adj=fy_adj, fcf_note=fy_note, uncertainty=uncertainty,
-                 mos_shift=NO_CONSENSUS_MOS_SHIFT if no_cons else 0.0,
-                 scale=NO_CONSENSUS_P_SCALE if no_cons else 1.0)
-    if no_cons and isinstance(uncertainty, dict):
+                 mos_shift=NO_CONSENSUS_MOS_SHIFT if haircut else 0.0,
+                 scale=NO_CONSENSUS_P_SCALE if haircut else 1.0)
+    if haircut and isinstance(uncertainty, dict):
         # the advice line, the card's band note and the Risk Desk add gate read the same
         # (shifted) edges the P-score cut on
         b = [x + NO_CONSENSUS_MOS_SHIFT for x in uncertainty_mod.bands(uncertainty)]

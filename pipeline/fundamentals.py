@@ -99,7 +99,6 @@ def analyze(ticker, rf, fmp_key="", rf_live=True, roc_table=None, quota_left=Non
     finish.finish(ff, t, rf, roc_table, filing_mix=lambda: _auto_revenue_mix(ff, t, cik))
     _carry_consensus_fv(ff, prev, splits)
     val = get_engine().evaluate(ff, rf=rf)
-    lastgood.remember_consensus_fv(ff, val, store_mod.today())
     return ff, val, fmp_calls
 
 
@@ -788,7 +787,6 @@ def fetch_fundamentals(tickers, fmp_key="", quota_used=0, quota_cap=250, prev_fa
         ff, _val = fetched[t]
         ff.set("peer_median_growth", round(med, 4), "sector-cohort")
         fetched[t] = (ff, get_engine().evaluate(ff, rf=rf))
-        lastgood.remember_consensus_fv(ff, fetched[t][1], store_mod.today())
     calls += _attach_relative(fetched, fmp_key, spare, prev_results or {})
     return fetched, errors, calls, round(rf * 100, 2), rf_live
 
@@ -841,6 +839,8 @@ def commit_fundamentals(s, fetched, skipped=None, now=None):
     now = now or store_mod.now_iso()
     at, skip = s.setdefault("refreshed_at", {}), s.setdefault("skipped", {})
     for t, (ff, val) in fetched.items():
+        # E171: the final FV (after the peer re-score and the outlier mark) is the one remembered
+        lastgood.remember_consensus_fv(ff, val, today)
         s["facts"][t] = ff.to_dict()
         s["results"][t] = val.to_dict()
         s["updated"][t] = today

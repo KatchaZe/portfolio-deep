@@ -83,22 +83,26 @@ def test_E167_sweep_property():
             n, _ = _ev(t, m, **NOCONS)
             if RANK[r.recommendation] > RANK[a.recommendation]:
                 bad.append((t, m, "above consensus", a.recommendation, r.recommendation))
-            if RANK[r.recommendation] > RANK[n.recommendation] or (r.P or 0) > (n.P or 0) + 1e-9:
-                bad.append((t, m, "memory raised P or rating", n.P, r.P))
+            # K9c E174: with the memory binding P drops the no-consensus haircut, so it may sit
+            # above the no-memory P; the bound that matters is the consensus rating (above)
             if r.recommendation == "BUY":
                 bad.append((t, m, "BUY without consensus"))
             if prev and ((r.P or 0) > (prev.P or 0) + 1e-9 or RANK[r.recommendation] > RANK[prev.recommendation]):
                 bad.append((t, m, "rose with the price"))
             prev = r
-    check(not bad, "x0.5-1.5: no rating above the consensus one, memory only lowers, nothing rises with price",
+    check(not bad, "x0.5-1.5: no rating above the consensus one, no BUY, nothing rises with price",
           str(bad[:5]))
 
 
 def test_E167_memory_above_the_fv_changes_nothing_and_consensus_rows_ignore_it():
     n, _ = _ev("LLY", 1.2, **NOCONS)
     r, _ = _ev("LLY", 1.2, fv_consensus_last=_rec(n.anchor_value * 1.5), **NOCONS)
-    check((r.P, r.composite, r.recommendation) == (n.P, n.composite, n.recommendation)
-          and "fv_scored" not in r.key_metrics, "a remembered FV above the model FV is not used")
+    # K9c E174: the record is still in force (P on the consensus bands), but the value scored
+    # is the model FV: no fv_scored, same MoS basis, rating not above the consensus one
+    check("fv_scored" not in r.key_metrics and r.anchor_value == n.anchor_value
+          and "no_consensus_shift_pct" not in (r.uncertainty or {}) and r.recommendation != "BUY",
+          "a remembered FV above the model FV: the model FV is scored, on the consensus bands, never BUY",
+          f"{r.P} {r.recommendation}")
     a, _ = _ev("LLY", 1.2)
     c, _ = _ev("LLY", 1.2, fv_consensus_last=_rec(10.0))
     check((c.P, c.recommendation) == (a.P, a.recommendation) and "fv_scored" not in c.key_metrics,
@@ -167,7 +171,8 @@ def test_E168_first_run_and_remember():
     check((v.P, v.recommendation) == (n.P, n.recommendation), "first run without consensus = K9 behaviour")
     a, fa = _ev("LLY")
     rec = LG.remember_consensus_fv(fa, a, "2026-11-20")
-    check(rec and rec["value"] == round(a.anchor_value, 4) and rec["date"] == "2026-11-20"
+    # K9c E172: dated with the consensus read (this fixture's path is last-good 2026-11-15)
+    check(rec and rec["value"] == round(a.anchor_value, 4) and rec["date"] == str(fa.consensus_as_of)[:10]
           and rec["shares"] == fa.shares_diluted and rec["source"],
           "a refresh with consensus stores value, date, source and shares", str(rec))
 
@@ -192,10 +197,11 @@ def test_E168_refresh_wiring():
     from pipeline import fundamentals as FU
     src = inspect.getsource(FU.analyze)
     i_carry, i_eval = src.find("_carry_consensus_fv(ff, prev, splits)"), src.find("get_engine().evaluate(ff, rf=rf)")
-    i_rem = src.find("lastgood.remember_consensus_fv(ff, val, store_mod.today())")
-    check(0 < i_carry < i_eval < i_rem, "analyze: carry -> evaluate -> remember", f"{i_carry} {i_eval} {i_rem}")
-    ff_src = inspect.getsource(FU.fetch_fundamentals)
-    check("lastgood.remember_consensus_fv(ff, fetched[t][1]" in ff_src, "the peer-median re-score remembers its FV")
+    check(0 < i_carry < i_eval, "analyze: carry -> evaluate", f"{i_carry} {i_eval}")
+    # K9c E171: remembering moved to commit_fundamentals (after the peer re-score and the
+    # outlier mark); test_round_k9c pins it
+    check("remember_consensus_fv" in inspect.getsource(FU.commit_fundamentals),
+          "the committed (final) FV is remembered")
     f = _facts("LLY", **NOCONS)
     FU._carry_consensus_fv(f, {"fv_consensus_last": _rec(900.0, "2026-01-01")}, None)
     check(f.fv_consensus_last is None and any("not used: expired" in x for x in f.flags),

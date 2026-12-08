@@ -39,6 +39,7 @@ def analyze_row(ticker, rf, fmp_key="", rf_live=True, regime=None, spy=None, pre
         fundamentals.attach_panel(ff, val, block, universe, today)
     except Exception as e:
         log.warning("%s watchlist relative valuation failed: %s", t, e)
+    lastgood.remember_consensus_fv(ff, val, today)       # E171: after the outlier mark
     mom = {}
     mom_v2 = None
     try:

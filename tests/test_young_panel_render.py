@@ -26,7 +26,7 @@ from tests.test_young_dcf import PREPROFIT         # noqa: E402
 # The card modules as index.html ships them. They define functions only (no DOM work at
 # load), so node can run them unmodified.
 CARD_MODULES = ("format.js", "card_signals.js", "card_value.js")
-WANT = ["relativePanel", "scenarioPanel", "youngPanel", "pricedInLine", "upsideCell", "methodShort", "anchorCell"]
+WANT = ["relativePanel", "scenarioPanel", "youngPanel", "pricedInLine", "upsideCell", "methodShort", "valueGauge"]
 
 
 def _js(n):
@@ -92,7 +92,7 @@ def test_panel_renders():
     js += """
 for(const k in CASES){
   const x=CASES[k];
-  out[k]={panel:youngPanel(x),upside:upsideCell(x),anchor:anchorCell(x),
+  out[k]={panel:youngPanel(x),upside:upsideCell(x),anchor:valueGauge(x),
           method:methodShort(x.anchor_method)};
 }
 console.log(JSON.stringify(out));

@@ -87,46 +87,90 @@ from domain.engine.deep_v82 import FV_CONSENSUS_MAX_AGE_DAYS as FV_MAX_AGE_DAYS 
 SPLIT_SHARE_JUMP = 1.5      # diluted shares x1.5 or /1.5 with no split history = a split
 
 
-def remember_consensus_fv(ff, val, today):
-    """Store the FV this refresh computed when it had an analyst path. A row without one
-    keeps whatever carry_consensus_fv left (or nothing)."""
-    from domain.engine.deep_v82 import consensus_growth_path
+# data-quality warns that put the fair value's own level in doubt; the other warns are
+# structural and the row is rated on the same FV today (pristine store: interim_not_used on
+# NVO / ASML / TSM, sec_filing_missing on TSM, gap_invested_capital on AVGO / CELH - gating on
+# them would leave 5 of 14 rated consensus holdings, NVO among the K9 residual, with no memory)
+FV_DOUBT_WARNS = ("stale_financials", "no_fiscal_year")
+
+
+def remember_block_reason(ff, val):
+    """Why this refresh's FV must not become the remembered value (E171), or None. Only a
+    value the app itself stands behind is kept: a NOT RATED row, a primary FV flagged as an
+    outlier against the other methods, a data-quality block, or a warn in FV_DOUBT_WARNS
+    leaves the previous record in place."""
+    from domain.engine.deep_v82 import consensus_growth_path, NOT_RATED
     fv = getattr(val, "anchor_value", None)
-    if not consensus_growth_path(ff) or not fv or fv <= 0:
+    if not consensus_growth_path(ff):
+        return "no analyst path"
+    if not fv or fv <= 0:
+        return "no fair value"
+    if getattr(val, "recommendation", None) == NOT_RATED:
+        return "NOT RATED"
+    if ((getattr(val, "key_metrics", None) or {}).get("fv_outlier") or {}).get("flag"):
+        return "fair value flagged as an outlier against the other methods"
+    from pipeline import dataquality
+    for d in dataquality.assess(ff):
+        if d["severity"] == "block" or (d["severity"] == "warn" and d["code"] in FV_DOUBT_WARNS):
+            return f"data quality {d['severity']}: {d['code']}"
+    return None
+
+
+def remember_consensus_fv(ff, val, today):
+    """Store the FV this refresh computed on an analyst path (after the outlier mark: the
+    callers are commit_fundamentals and watchlist.analyze_row). Dated with the consensus
+    read date (consensus_as_of: today for a live read, the original read for a last-good
+    path, E172), so the 180 days run from the live read. Carries the engine build (kept on a
+    build change, E171). A blocked refresh keeps whatever carry_consensus_fv left."""
+    import config
+    if remember_block_reason(ff, val):
         return None
+    fv = val.anchor_value
     src = str((ff.provenance or {}).get("rev_growth_path") or "consensus")
-    ff.fv_consensus_last = {"value": round(float(fv), 4), "date": str(today)[:10], "source": src,
-                            "shares": ff.shares_diluted}
+    day = str(ff.consensus_as_of or today)[:10]
+    ff.fv_consensus_last = {"value": round(float(fv), 4), "date": day, "source": src,
+                            "shares": ff.shares_diluted, "build": config.BUILD}
     return ff.fv_consensus_last
 
 
 def carry_consensus_fv(ff, prev, today, splits=None):
     """Copy the previous refresh's record into ff, or drop it. Returns (record or None,
-    why-dropped or None). Expired (> FV_MAX_AGE_DAYS) -> dropped. A split after the
-    record's date (Yahoo history, [(ex-date, ratio)]) -> value / ratio, shares x ratio. No
-    split history and the share count jumped by SPLIT_SHARE_JUMP or more -> dropped: an
+    why-dropped or None). Expired (> FV_MAX_AGE_DAYS after its consensus date) -> dropped.
+    Each split in the Yahoo history ([(ex-date, ratio)]) dated after the record and on or
+    before today is applied ONCE: value / ratio, shares x ratio, and the split is listed in
+    split_adjusted, which later carries read so they never apply it again (E170). Diluted
+    shares off the record's by SPLIT_SHARE_JUMP or more after that -> dropped: an
     unadjusted per-share value is never used."""
     rec = (prev or {}).get("fv_consensus_last") if isinstance(prev, dict) else None
     ff.fv_consensus_last = None
     if not isinstance(rec, dict) or not rec.get("value"):
         return None, None
-    a = age_days(rec.get("date"), today if isinstance(today, dt.date) else date_of(today))
-    if a is None or a < 0 or a > FV_MAX_AGE_DAYS:
-        return None, f"expired ({rec.get('date')}, {a} days > {FV_MAX_AGE_DAYS})"
+    tday = today if isinstance(today, dt.date) else date_of(today)
+    a = age_days(rec.get("date"), tday)
+    if a is None:
+        return None, f"unreadable record date ({rec.get('date')!r})"
+    if a < 0 or a > FV_MAX_AGE_DAYS:
+        return None, f"expired ({str(rec.get('date'))[:10]}, {a} days > {FV_MAX_AGE_DAYS})"
     rec = dict(rec)
     day = str(rec.get("date"))[:10]
+    done = [[str(d)[:10], float(r)] for d, r in (rec.get("split_adjusted") or [])]
+    seen = {(d, r) for d, r in done}
     if splits is not None:
-        after = [(d, r) for d, r in splits if str(d)[:10] > day and r and r > 0]
-        for d, r in after:
+        for d, r in splits:
+            d = str(d)[:10]
+            if not r or r <= 0 or d <= day or (tday and d > tday.isoformat()) or (d, float(r)) in seen:
+                continue
             rec["value"] = rec["value"] / r
             if rec.get("shares"):
                 rec["shares"] = rec["shares"] * r
-        if after:
-            rec["split_adjusted"] = [[str(d)[:10], r] for d, r in after]
+            done.append([d, float(r)])
+            seen.add((d, float(r)))
+    if done:
+        rec["split_adjusted"] = done
     old, new = rec.get("shares"), ff.shares_diluted
     if old and new and old > 0 and not (1 / SPLIT_SHARE_JUMP < new / old < SPLIT_SHARE_JUMP):
-        return None, (f"share count {old / 1e6:,.0f}M -> {new / 1e6:,.0f}M since {day} with no split "
-                      f"in the history - an unadjusted per-share value is not reused")
+        return None, (f"share count {old / 1e6:,.0f}M -> {new / 1e6:,.0f}M since {day} not explained "
+                      f"by the split history - an unadjusted per-share value is not reused")
     ff.fv_consensus_last = rec
     return rec, None
 
