@@ -739,6 +739,33 @@ qlabMap chain (R114).
 R124 Test hygiene (E161). No suite writes data/portfolio.json: the suites that save use a temp store
 (PORTFOLIO_STORE_PATH); run_suite and run_tests.py fail a run that changes the file's sha256.
 
+## Resolutions 2026-12-08c (round K9; K8 independent verification findings 1-3, 5, 6)
+
+R125 Rating without consensus (E162). A row valued without an analyst revenue path (no FMP, no import record, no
+last-good path within 30 days) is at most HOLD / Accumulate, never BUY; the cap sits next to the MoS caps and the card
+shows "ไม่มี consensus — สูงสุด HOLD/Accumulate". Losing consensus may still lower a rating.
+
+R126 Price scale without consensus (E163). P = (score on the uncertainty bands + 10 pts, plus the FCF-yield adjustment,
+clamped 0-5) x 0.7, so P runs 0-3.5 and drops at every band edge. For the same MoS it is never above the consensus P.
+
+R127 Tooltip (E164). The card's uncertainty tooltip on a no-consensus row lists the shifted edges and the 0-3.5 scale;
+it never promises a Price 5.
+
+R128 One band set (E165). Every uncertainty block (Unrated included) carries the edges P cut on; the advice line and
+the Risk Desk ADD gate read only the block.
+
+R129 One-time add-back (E166). An impairment added back to EBIT is also added to invested capital and carries 25% tax
+back into the effective rate; the Ref explains the MOH case.
+
+Open after round K9: losing consensus can still raise a non-BUY rating where the history-based fair value is far above
+the consensus one and the consensus row sits under a MoS cap: LLY x1.20-1.50 (HOLD -> HOLD / Accumulate, consensus MoS
+-53% to -92% vs +13% to -9% without) and NVO x1.45 (HOLD -> HOLD / Accumulate); 8 of 504 consensus-row sweep steps. Closing it needs a
+user choice: no-consensus rows at most HOLD, or keep the last consensus-backed fair value and value P and the MoS caps
+on the lower of the two. MOH's 58% effective rate comes from a near-zero pre-tax base after the add-back (a rate up to
+60% is accepted); not changed. HIMS P still jumps 4.5 -> 2.5 when the young-DCF uncertain chip toggles (NOT RATED either
+way). The user must still mint the two-scope token (docs/drive_reauth.md). COST's 16-week Q4 and the two-unfiled-quarter
+label corner (K8 verify finding 4) are unchanged.
+
 Open after round K8: the user must still mint the two-scope token (docs/drive_reauth.md). COST's 16-week Q4 dated by
 a period-end source before its 10-K is filed (112 days after Q3) still takes the report-date rule. The replay baseline
 is pinned on ~/work/k8_out/store_rebuilt_k8.json; the user's store reports an input change until its next SEC refresh.

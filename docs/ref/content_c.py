@@ -31,7 +31,7 @@ ALLOC = S("allocation", "Allocation", "สัดส่วนพอร์ต GARP
   E("whatif", "What-if", "ข้อมูลเข้า", "ส่วน W",
     "ลองใส่เงินซื้อเพิ่มสูงสุด 5 รายการ แล้วดูสัดส่วนและความเสี่ยงหลังซื้อ",
     calc="ตาราง ความเสี่ยงหลังซื้อ เทียบ ก่อน / หลัง: Vol ทั้งพอร์ต · ENB (normal / crisis) · Stress แย่สุด · VaR 95% · β · Cash · ตาราง ตัวที่ซื้อ: %เงิน · %ความเสี่ยง · Rating · MoS หลังหัก · เกณฑ์",
-    rule="ADD ได้เมื่อ MoS หลังหักต้นทุนและภาษีถึงเกณฑ์ของ uncertainty (Low 5% · Medium 10% · High 15% · Very High 20% · Extreme 40% · ไม่มี rating 15%)",
+    rule="ADD ได้เมื่อ MoS หลังหักต้นทุนและภาษีถึงเกณฑ์ของ uncertainty (Low 5% · Medium 10% · High 15% · Very High 20% · Extreme 40% · ไม่มี rating 15%) · ไม่มี consensus = เกณฑ์ +10 จุด เท่ากับที่คะแนน P ใช้ (High 25% · ไม่มี rating 25%)",
     read="เช็คก่อนซื้อจริงว่าเงินใหม่ทำให้กระจุกขึ้นหรือกระจายขึ้น (S2: ดูสิ่งที่ตัวใหม่เพิ่มให้พอร์ต)",
     covers=("re:^W What-if", "Calculate after-allocation", "re:^หลังซื้อ", "re:^ความเสี่ยงหลังซื้อ", "ตัวชี้วัด", "ก่อน", "หลัง",
             "Vol ทั้งพอร์ต", "ความเสี่ยงก่อนและหลังซื้อ", "ENB (normal)", "ENB (crisis)", "Stress แย่สุด", "VaR 95%", "β','port_beta", "Cash",

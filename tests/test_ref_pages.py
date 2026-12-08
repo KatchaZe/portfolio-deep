@@ -169,6 +169,29 @@ def test_ref_k8_matches_the_code():
     print("Ref K8 entries match the code OK")
 
 
+def test_ref_k9_matches_the_code():
+    """Round K9: the no-consensus scale and its MU ladder (E163), the rating ceiling (E162),
+    the ADD gate's shifted edge (E165), the impairment add-back into invested capital (MOH)
+    and the young-DCF chip cliff (HIMS)."""
+    from domain.engine import deep_v82 as E
+    from tests import test_cyclical_norm as CN
+    g = lambda x: f"{x:g}"
+    _has("no-consensus", "0–%s" % g(E.NO_CONSENSUS_P_CAP), "คูณ %s" % g(E.NO_CONSENSUS_P_SCALE),
+         "สูงสุด %s" % E.NO_CONSENSUS_RECO_CAP, E.NO_CONSENSUS_CAP_TEXT, "LLY")
+    fv = CN._value("MU").anchor_value
+    _has("no-consensus", "Fair Value $%d" % round(fv))
+    for px in (214, 330, 442, 494, 705):
+        t = entry("no-consensus").text()
+        seg = t[t.index("$%d (MoS" % px):][:40]
+        assert "ได้ P %s" % g(CN._value("MU", price=px).P) in seg, (px, seg)
+    _has("pillar-p", "0–%s" % g(E.NO_CONSENSUS_P_CAP))
+    _has("rating", "สูงสุด %s" % E.NO_CONSENSUS_RECO_CAP)
+    _has("whatif", "+%s จุด" % g(E.NO_CONSENSUS_MOS_SHIFT * 100))
+    _has("one-time", "invested capital", "MOH", "58%")
+    _has("young", "HIMS", "ไม่เกิน %s" % g(E.NEUTRAL_SCORE))
+    print("Ref K9 entries match the code OK")
+
+
 def test_ref_thresholds_equal_the_code():
     from domain import moat_trend as MT, peer_panel as PP, trend as TR, ledger as L
     from domain.engine import deep_v82 as E, uncertainty as U
