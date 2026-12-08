@@ -78,6 +78,59 @@ def market_pe(prev_market, today=None):
     return val["market_pe"], str(as_of)[:10]
 
 
+# --- E167: the last consensus-backed fair value ------------------------------------
+# Stored in the facts as fv_consensus_last {value, date, source, shares} on every refresh
+# where the row has an analyst path; carried on refreshes without one for up to
+# FV_MAX_AGE_DAYS, split-adjusted, then dropped. The engine reads it (deep_v82
+# remembered_consensus_fv) only when the row has no consensus.
+from domain.engine.deep_v82 import FV_CONSENSUS_MAX_AGE_DAYS as FV_MAX_AGE_DAYS  # noqa: E402
+SPLIT_SHARE_JUMP = 1.5      # diluted shares x1.5 or /1.5 with no split history = a split
+
+
+def remember_consensus_fv(ff, val, today):
+    """Store the FV this refresh computed when it had an analyst path. A row without one
+    keeps whatever carry_consensus_fv left (or nothing)."""
+    from domain.engine.deep_v82 import consensus_growth_path
+    fv = getattr(val, "anchor_value", None)
+    if not consensus_growth_path(ff) or not fv or fv <= 0:
+        return None
+    src = str((ff.provenance or {}).get("rev_growth_path") or "consensus")
+    ff.fv_consensus_last = {"value": round(float(fv), 4), "date": str(today)[:10], "source": src,
+                            "shares": ff.shares_diluted}
+    return ff.fv_consensus_last
+
+
+def carry_consensus_fv(ff, prev, today, splits=None):
+    """Copy the previous refresh's record into ff, or drop it. Returns (record or None,
+    why-dropped or None). Expired (> FV_MAX_AGE_DAYS) -> dropped. A split after the
+    record's date (Yahoo history, [(ex-date, ratio)]) -> value / ratio, shares x ratio. No
+    split history and the share count jumped by SPLIT_SHARE_JUMP or more -> dropped: an
+    unadjusted per-share value is never used."""
+    rec = (prev or {}).get("fv_consensus_last") if isinstance(prev, dict) else None
+    ff.fv_consensus_last = None
+    if not isinstance(rec, dict) or not rec.get("value"):
+        return None, None
+    a = age_days(rec.get("date"), today if isinstance(today, dt.date) else date_of(today))
+    if a is None or a < 0 or a > FV_MAX_AGE_DAYS:
+        return None, f"expired ({rec.get('date')}, {a} days > {FV_MAX_AGE_DAYS})"
+    rec = dict(rec)
+    day = str(rec.get("date"))[:10]
+    if splits is not None:
+        after = [(d, r) for d, r in splits if str(d)[:10] > day and r and r > 0]
+        for d, r in after:
+            rec["value"] = rec["value"] / r
+            if rec.get("shares"):
+                rec["shares"] = rec["shares"] * r
+        if after:
+            rec["split_adjusted"] = [[str(d)[:10], r] for d, r in after]
+    old, new = rec.get("shares"), ff.shares_diluted
+    if old and new and old > 0 and not (1 / SPLIT_SHARE_JUMP < new / old < SPLIT_SHARE_JUMP):
+        return None, (f"share count {old / 1e6:,.0f}M -> {new / 1e6:,.0f}M since {day} with no split "
+                      f"in the history - an unadjusted per-share value is not reused")
+    ff.fv_consensus_last = rec
+    return rec, None
+
+
 def subset(facts):
     """The part of a facts dict the two last-good readers above use: what the
     watchlist keeps between runs (it stores no full facts)."""
@@ -85,7 +138,8 @@ def subset(facts):
         return {}
     out = {k: facts.get(k) for k in ("rev_growth_path", "consensus_as_of", "fwd_growth_y1",
                                      "n_analysts", "fwd_growth_near", "n_analysts_y2",
-                                     "fwd_growth_far", "forward_eps", "forward_eps_as_of")}
+                                     "fwd_growth_far", "forward_eps", "forward_eps_as_of",
+                                     "fv_consensus_last")}
     out["revenue_annuals_dated"] = sorted(facts.get("revenue_annuals_dated") or [], reverse=True)[:1]
     prov = facts.get("provenance") or {}
     out["provenance"] = {k: prov[k] for k in ("rev_growth_path", "forward_eps") if k in prov}

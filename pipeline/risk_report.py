@@ -307,7 +307,8 @@ def _value_inputs(s, tickers, book):
     for t in tickers:
         v = res.get(t) or {}
         price = book.positions[t] / (hold.get(t, {}).get("shares") or 1)
-        fv = v.get("anchor_value")
+        # E167: the value the rating was scored on (the lower remembered consensus FV)
+        fv = (v.get("key_metrics") or {}).get("fv_scored") or v.get("anchor_value")
         up = (fv - price) / price * 100 if (fv and fv > 0 and price) else None
         net_up = costs.net_upside(up, config.CAPGAINS_TAX_RATE, config.TRADING_COST_BPS)
         out[t] = {"rating": v.get("recommendation"), "net_upside_pct": net_up,

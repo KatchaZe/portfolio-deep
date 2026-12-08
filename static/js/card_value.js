@@ -63,6 +63,12 @@ function noConsensusBadge(x){
   const lbl=k.no_consensus_ceiling?'ไม่มี consensus — สูงสุด HOLD/Accumulate':'ไม่มี consensus รองรับ';
   return ` ${chip(lbl,'--warn',esc('growth ของ FCFF DCF มาจากประวัติของบริษัท ไม่มีประมาณการรายได้จากนักวิเคราะห์ (Yahoo / FMP / ไฟล์นำเข้า) รองรับ — เกณฑ์ MoS ทุกขั้นเลื่อนขึ้น 10 จุด, คะแนน Price ย่อจาก 0–5 เป็น 0–3.5 และคำแนะนำสูงสุด HOLD / Accumulate · '+(((x.dcf||{}).sources||{}).growth||'')))}`;
 }
+// E167: no consensus now, and the last consensus-backed FV is lower than the model's:
+// MoS, P and the rating use that remembered value (the FV shown stays the model's)
+function fvMemoryChip(x){
+  const m=x.fv_consensus_memory||(x.key_metrics||{}).fv_consensus_memory; if(!m||m.value==null||x.anchor_value==null)return '';
+  return ` ${chip(`MoS และ rating ใช้ FV ล่าสุดที่มี consensus ${usd(m.value)} (${esc(m.date||'')})`,'--warn',esc(`ไม่มี consensus ในรอบนี้ Fair Value ที่คิดจากประวัติ ${usd(m.fv_model)} สูงกว่า Fair Value ล่าสุดที่มี consensus รองรับ ${usd(m.value)} วันที่ ${m.date||''} (${m.source||''}) จึงใช้ค่าที่ต่ำกว่าคิด MoS คะแนน Price และ rating · ใช้ได้ไม่เกิน 180 วันจากวันนั้น`))}`;
+}
 // the primary FV sits more than 40% from the median of the other methods (display only)
 function fvOutlierBadge(x){
   const o=(x.key_metrics||{}).fv_outlier; if(!o||!o.flag||x.anchor_value==null)return '';
@@ -71,7 +77,7 @@ function fvOutlierBadge(x){
 function anchorCell(x){
   const m=methodShort(x.anchor_method);
   const altLine=fairValueAlternatives(x,m);
-  if(x.anchor_value!=null)return `${fixed(x.anchor_value)}${consensusBadge(x)}${consensusSourceChip(x)}${noConsensusBadge(x)}${fvOutlierBadge(x)}<div class="note">${m}</div>${altLine}`;
+  if(x.anchor_value!=null)return `${fixed(x.anchor_value)}${consensusBadge(x)}${consensusSourceChip(x)}${noConsensusBadge(x)}${fvMemoryChip(x)}${fvOutlierBadge(x)}<div class="note">${m}</div>${altLine}`;
   if(x.rev_implied_cagr!=null)return `<b style="color:color-mix(in srgb,var(--violet) 80%,var(--ink))">RevDCF</b>${consensusBadge(x)}<div class="note">implies ${x.rev_implied_cagr}% CAGR</div>${altLine}`;
   return MUTED_DASH+altLine;
 }

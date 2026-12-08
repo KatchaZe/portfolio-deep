@@ -1468,8 +1468,8 @@ def _a27_cliff(f, m_now, own=None, m_adj=0.0):
 _a27_overall = E._overall
 
 
-def _a27_keep_comp(f, scores, notes, unc=None, anc=None):
-    comp, reco = _a27_overall(f, scores, notes, unc, anc)
+def _a27_keep_comp(f, scores, notes, unc=None, anc=None, **kw):
+    comp, reco = _a27_overall(f, scores, notes, unc, anc, **kw)
     return (E.composite(scores) if reco == E.NOT_RATED else comp), reco
 
 

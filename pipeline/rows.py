@@ -95,12 +95,15 @@ def valuation_row(t, f, v, mom, v2, *, rev_surprises, has_new_schema, fmp_on, to
     path-specific fields, because advice reads the finished row."""
     price = mom.get("price") or f.get("price")
     anchor = v.get("anchor_value")
-    upside = ((anchor - price) / price * 100) if (anchor and price) else None
+    # E167: without consensus the engine may score on the lower last consensus-backed FV;
+    # MoS, upside, advice and the Risk Desk read that value, the card still shows `anchor`
+    scored = (v.get("key_metrics") or {}).get("fv_scored") or anchor
+    upside = ((scored - price) / price * 100) if (scored and price) else None
     upside = round(upside, 1) if upside is not None else None
     # Margin of safety (V - P) / V: the ONE definition the P-score, the gauge, the
     # advice line and the Risk Desk all use. Upside (V - P) / P is the return if price
     # converges and stays on the card as the secondary number.
-    mos = round((anchor - price) / anchor * 100, 1) if (anchor and anchor > 0 and price) else None
+    mos = round((scored - price) / scored * 100, 1) if (scored and scored > 0 and price) else None
     rd = v.get("reverse_dcf") or {}
     # every surprise row on the fiscal period it reports, not its report date (E147);
     # only FMP's own rows carry a report date, every other track the period end (E156)
@@ -128,6 +131,7 @@ def valuation_row(t, f, v, mom, v2, *, rev_surprises, has_new_schema, fmp_on, to
         "anchor_method": v.get("anchor_method"), "anchor_value": anchor,
         "range_low": v.get("range_low"), "range_high": v.get("range_high"),
         "upside_pct": upside, "mos_pct": mos,
+        "fv_consensus_memory": (v.get("key_metrics") or {}).get("fv_consensus_memory"),
         "net_upside_pct": costs.net_upside(upside, config.CAPGAINS_TAX_RATE,
                                            config.TRADING_COST_BPS),
         "rsi": mom.get("rsi"),

@@ -97,8 +97,20 @@ def analyze(ticker, rf, fmp_key="", rf_live=True, roc_table=None, quota_left=Non
     _plan_refusal_flags(ff, t, fmp_key)
     _own_pe_percentile(ff, t)
     finish.finish(ff, t, rf, roc_table, filing_mix=lambda: _auto_revenue_mix(ff, t, cik))
+    _carry_consensus_fv(ff, prev, splits)
     val = get_engine().evaluate(ff, rf=rf)
+    lastgood.remember_consensus_fv(ff, val, store_mod.today())
     return ff, val, fmp_calls
+
+
+def _carry_consensus_fv(ff, prev, splits):
+    """E167: the last consensus-backed FV from the previous refresh (180 days, split-
+    adjusted); said in a flag only when the row has no analyst path to replace it."""
+    from domain.engine.deep_v82 import consensus_growth_path
+    rec, why = lastgood.carry_consensus_fv(ff, prev, store_mod.today(), splits)
+    if why and not consensus_growth_path(ff):
+        ff.flags.append(f"last consensus-backed fair value not used: {why}")
+    return rec
 
 
 def _t1_price(ff, t):
@@ -776,6 +788,7 @@ def fetch_fundamentals(tickers, fmp_key="", quota_used=0, quota_cap=250, prev_fa
         ff, _val = fetched[t]
         ff.set("peer_median_growth", round(med, 4), "sector-cohort")
         fetched[t] = (ff, get_engine().evaluate(ff, rf=rf))
+        lastgood.remember_consensus_fv(ff, fetched[t][1], store_mod.today())
     calls += _attach_relative(fetched, fmp_key, spare, prev_results or {})
     return fetched, errors, calls, round(rf * 100, 2), rf_live
 

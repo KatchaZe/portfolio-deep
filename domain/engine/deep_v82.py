@@ -1076,6 +1076,59 @@ NO_CONSENSUS_P_SCALE = NO_CONSENSUS_P_CAP / 5.0
 # MoS caps.
 NO_CONSENSUS_RECO_CAP = "HOLD / Accumulate"
 NO_CONSENSUS_CAP_TEXT = "ไม่มี consensus — สูงสุด HOLD/Accumulate"
+# E167 (K9b, user option 1, 2026-12-08): the ceiling above cannot stop a non-BUY rating
+# rising when consensus goes (LLY x1.2-1.5: the history FV $1,860 vs the consensus $1,060
+# moves MoS from -53% to +13%, past the MoS caps). A row without consensus therefore
+# scores P, the MoS caps and the rating on min(its FV, the last FV that had consensus
+# behind it) while that value is at most FV_CONSENSUS_MAX_AGE_DAYS old. The displayed FV
+# and the Bear / Base / Bull scenarios stay the model's own.
+FV_CONSENSUS_MAX_AGE_DAYS = 180
+FV_MEMORY_TEXT = "MoS และ rating ใช้ Fair Value ล่าสุดที่มี consensus"
+_PRICE_DATE_RE = re.compile(r"(\d{4}-\d{2}-\d{2})")
+
+
+def _iso_date(x):
+    try:
+        return datetime.date.fromisoformat(str(x)[:10])
+    except (TypeError, ValueError):
+        return None
+
+
+def remembered_consensus_fv(f):
+    """(value, date, source) of the stored consensus-backed FV this row may score on, or
+    None: only without an analyst path, with a positive value, a readable date, and - when
+    the price carries its session date - no more than FV_CONSENSUS_MAX_AGE_DAYS older than it.
+    The pipeline prunes and split-adjusts the record (pipeline/lastgood.py); this check
+    keeps a stored row from using an expired value when it is re-scored later."""
+    rec = getattr(f, "fv_consensus_last", None)
+    if not isinstance(rec, dict) or consensus_growth_path(f):
+        return None
+    try:
+        val = float(rec.get("value"))
+    except (TypeError, ValueError):
+        return None
+    day = _iso_date(rec.get("date"))
+    if not (val > 0) or day is None:
+        return None
+    m = _PRICE_DATE_RE.search(str((getattr(f, "provenance", None) or {}).get("price") or ""))
+    ref = _iso_date(m.group(1)) if m else None
+    # only the upper bound: the record is dated on the refresh day, the price on the
+    # session before it (T-1), so a fresh record is a day "newer" than its price
+    if ref is not None and (ref - day).days > FV_CONSENSUS_MAX_AGE_DAYS:
+        return None
+    return val, day.isoformat(), str(rec.get("source") or "consensus")
+
+
+def _scored_value(f, anchor_value):
+    """(the FV that P, the MoS caps and the rating read, memory block or None)."""
+    mem = remembered_consensus_fv(f) if anchor_value else None
+    if mem is None or mem[0] >= anchor_value:
+        return anchor_value, None
+    val, day, src = mem
+    _add_flag(f, f"{FV_MEMORY_TEXT} ${val:,.2f} ({day}, {src}) ซึ่งต่ำกว่า Fair Value "
+                 f"${anchor_value:,.2f} ที่คิดจากประวัติ")
+    return val, {"value": round(val, 2), "date": day, "source": src,
+                 "fv_model": round(anchor_value, 2)}
 
 
 _D = _decimal.Decimal
@@ -1287,11 +1340,14 @@ class DeepV82Engine(DeepEngine):
         unc = uncertainty_mod.assess(
             scen, anc.ydcf,
             floor="Very High" if anc.method.startswith("Young-Company") else None)
-        scores = _pillars(f, cap, gr, pv, anc.value, ex, notes, ctype,
+        # E167: without consensus P, the MoS caps and the rating read the lower of the FV and
+        # the last consensus-backed FV; the card still shows anc.value
+        fv_scored, fv_mem = _scored_value(f, anc.value)
+        scores = _pillars(f, cap, gr, pv, fv_scored, ex, notes, ctype,
                           young_uncertain=bool((anc.ydcf or {}).get("uncertain"))
                           and anc.method.startswith("Young-Company"),
                           uncertainty=unc)
-        comp, reco = _overall(f, scores, notes, unc, anc)
+        comp, reco = _overall(f, scores, notes, unc, anc, fv_scored=fv_scored)
 
         # EVA on ONE basis: the measured return on the capital it was measured on
         # (R&D-capitalized ROIC x R&D-capitalized capital). The median-damped scoring
@@ -1317,6 +1373,10 @@ class DeepV82Engine(DeepEngine):
             subscores={"breakdown": notes},
             key_metrics=_key_metrics(f, cap, gr, dil, pv, pi, ex, fv_disagreement, ctype, anc),
             flags=list(f.flags))
+        if fv_mem:
+            # the value P / MoS / rating used, and where it came from (card chip, rows MoS)
+            v.key_metrics["fv_scored"] = fv_mem["value"]
+            v.key_metrics["fv_consensus_memory"] = fv_mem
         v.priced_in, v.scenarios, v.uncertainty = priced_in, scen, unc
         fv_outlier_mod.mark(v)
         v.expected_return = _expected_return(f, cap, gr, ctype, rf, anc)
@@ -3345,7 +3405,7 @@ def _pillars(f, cap, gr, pv, anchor_value, ex, notes, ctype=CompanyType.STANDARD
     return {"D": D, "E_exec": E_exec, "E_econ": E_econ, "P": P}
 
 
-def _overall(f, scores, notes, unc=None, anc=None):
+def _overall(f, scores, notes, unc=None, anc=None, fv_scored=None):
     """Composite and recommendation, with the caps for unmeasured pillars, then
     NOT RATED when the value cannot carry a rating (not_rated_reasons).
     Returns (composite, recommendation)."""
@@ -3366,7 +3426,7 @@ def _overall(f, scores, notes, unc=None, anc=None):
         for k in missing:
             notes.append(f"{k} วัดไม่ได้=ใช้ค่ากลาง {NEUTRAL_SCORE} "
                          f"(น้ำหนัก {WEIGHTS[k]:.0%} · ไม่มีข้อมูลพอ ไม่ได้แปลว่าแย่)")
-    fv = anc.value if anc is not None else None
+    fv = fv_scored if fv_scored is not None else (anc.value if anc is not None else None)
     mos = (fv - f.price) / fv if (fv and fv > 0 and f.price) else None
     reco = recommendation(comp, mos) if comp is not None else None
     if reco is not None and reco != recommendation(comp):
