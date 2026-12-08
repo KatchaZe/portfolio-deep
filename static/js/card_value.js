@@ -58,8 +58,10 @@ function consensusSourceChip(x){
 }
 // the fair value's growth comes from history, not from an analyst path (Yahoo / FMP missing)
 function noConsensusBadge(x){
-  const k=x.key_metrics||{}; if(!k.no_consensus||x.anchor_value==null)return '';
-  return ` ${chip('ไม่มี consensus รองรับ','--warn',esc('growth ของ FCFF DCF มาจากประวัติของบริษัท ไม่มีประมาณการรายได้จากนักวิเคราะห์ (Yahoo / FMP) รองรับ — คะแนน Price ไม่เกิน 3.0 · '+(((x.dcf||{}).sources||{}).growth||'')))}`;
+  const k=x.key_metrics||{}; if((!k.no_consensus&&!k.no_consensus_ceiling)||x.anchor_value==null)return '';
+  // E162: a row without an analyst path is never BUY - the chip names the ceiling
+  const lbl=k.no_consensus_ceiling?'ไม่มี consensus — สูงสุด HOLD/Accumulate':'ไม่มี consensus รองรับ';
+  return ` ${chip(lbl,'--warn',esc('growth ของ FCFF DCF มาจากประวัติของบริษัท ไม่มีประมาณการรายได้จากนักวิเคราะห์ (Yahoo / FMP / ไฟล์นำเข้า) รองรับ — เกณฑ์ MoS ทุกขั้นเลื่อนขึ้น 10 จุด, คะแนน Price ย่อจาก 0–5 เป็น 0–3.5 และคำแนะนำสูงสุด HOLD / Accumulate · '+(((x.dcf||{}).sources||{}).growth||'')))}`;
 }
 // the primary FV sits more than 40% from the median of the other methods (display only)
 function fvOutlierBadge(x){
@@ -211,7 +213,13 @@ function valueGauge(x){
 // asked for on it: a wider value range needs a deeper discount.
 function uncertaintyNote(x){
   const u=x.uncertainty; if(!u||!u.rating||u.rating==='Unrated'||!u.bands_pct)return '';
-  return `<div class="note" title="ความกว้างช่วงมูลค่า ${u.width!=null?nf(u.width*100,0)+'%':''} (${esc(u.basis||'')}) · เกณฑ์แบบ Morningstar: คะแนน Price 5 ที่ MoS ≥ ${nf(u.bands_pct[0],0)}%, 4 ที่ ≥ ${nf(u.bands_pct[1],0)}%">ความไม่แน่นอน ${esc(u.rating)} · ต้องการ MoS ≥ ${nf(u.bands_pct[1],0)}%</div>`;
+  // E164: without consensus the edges are already shifted +10 pts and the 0-5 score is
+  // scaled to 0-3.5, so the tooltip must not promise a 5
+  const nc=u.no_consensus_shift_pct!=null, pm=u.no_consensus_p_max!=null?u.no_consensus_p_max:3.5;
+  const rule=nc
+    ?`ไม่มี consensus: เกณฑ์เลื่อนขึ้น ${nf(u.no_consensus_shift_pct,0)} จุด — ขั้น 5/4/3/2 ที่ MoS ≥ ${nf(u.bands_pct[0],0)}% / ${nf(u.bands_pct[1],0)}% / ${nf(u.bands_pct[2],0)}% / ${nf(u.bands_pct[3],0)}% แล้วย่อคะแนน 0–5 เป็น 0–${nf(pm,1)} (Price สูงสุด ${nf(pm,1)} = ขั้น 5)`
+    :`เกณฑ์แบบ Morningstar: คะแนน Price 5 ที่ MoS ≥ ${nf(u.bands_pct[0],0)}%, 4 ที่ ≥ ${nf(u.bands_pct[1],0)}%`;
+  return `<div class="note" title="ความกว้างช่วงมูลค่า ${u.width!=null?nf(u.width*100,0)+'%':''} (${esc(u.basis||'')}) · ${esc(rule)}">ความไม่แน่นอน ${esc(u.rating)} · ต้องการ MoS ≥ ${nf(u.bands_pct[1],0)}%</div>`;
 }
 // The return the price offers if the anchor DCF's cash flows arrive, against Ke.
 function impliedReturnNote(x){

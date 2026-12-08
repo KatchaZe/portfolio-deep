@@ -1008,7 +1008,7 @@ def fcf_yield_adj(trend_rows, enterprise_value, wacc_val):
 
 
 def _r_price(fv_anchor, price, notes, fcf_adj=0.0, fcf_note=None, uncertainty=None,
-             mos_shift=0.0):
+             mos_shift=0.0, scale=1.0):
     if fv_anchor is None or not price or fv_anchor <= 0:
         # No point fair value: an FCF yield is still a cheapness opinion, scored
         # around neutral because the margin-of-safety half is missing.
@@ -1043,7 +1043,15 @@ def _r_price(fv_anchor, price, notes, fcf_adj=0.0, fcf_note=None, uncertainty=No
         notes.append(f"P FCF-yield({fcf_note})={fcf_adj}")
     else:
         notes.append("P FCF-yield adj=skipped(no FCF series or no enterprise value)")
-    return _clamp(_apply_budget(base, score, notes, "P"))
+    score = _clamp(_apply_budget(base, score, notes, "P"))
+    if scale != 1.0:
+        # E163: without consensus the whole 0-5 score (FCF-yield adjustment included)
+        # maps linearly onto 0-NO_CONSENSUS_P_CAP, so P still falls at every band edge
+        # instead of sitting on a cap from MoS +60% to -5% (MU, K8-verify finding 2)
+        scaled = _q2(_D(repr(score * scale)))
+        notes.append(f"P no-consensus scale (0-5 -> 0-{5 * scale:g}, x{scale:g})={scaled - score:+.2f}")
+        score = scaled
+    return score
 
 
 WEIGHTS = {"D": 0.20, "E_exec": 0.20, "E_econ": 0.30, "P": 0.30}
@@ -1057,6 +1065,17 @@ NEUTRAL_SCORE = 2.5     # midpoint of the 0-5 band: "we did not find out", not "
 NO_CONSENSUS_P_CAP = 3.5
 NO_CONSENSUS_MOS_SHIFT = 0.10
 NO_CONSENSUS_BADGE = "ไม่มี consensus รองรับ"
+# E163 (K8-verify finding 2): the cap above flattened band 4 and band 5 into one 3.5, so
+# MU sat on 3.5 from MoS +60% to -5%. The shifted-band score is now scaled 0-5 -> 0-3.5
+# (x0.7) after the FCF-yield adjustment: every band edge moves P, and 3.5 is reached only
+# at band 5. The cap stays as a guard and never binds.
+NO_CONSENSUS_P_SCALE = NO_CONSENSUS_P_CAP / 5.0
+# E162 (K8-verify finding 1): losing the analyst path must never improve a rating. The
+# historical-growth fair value can sit far above the consensus one (LLY $1,869 vs
+# $1,063), so a no-consensus row is never BUY: at most HOLD / Accumulate, next to the
+# MoS caps.
+NO_CONSENSUS_RECO_CAP = "HOLD / Accumulate"
+NO_CONSENSUS_CAP_TEXT = "ไม่มี consensus — สูงสุด HOLD/Accumulate"
 
 
 _D = _decimal.Decimal
@@ -1098,6 +1117,16 @@ def cap_reco_without_price(reco, price_score):
     if price_score is None and reco == "BUY":
         return "HOLD / Accumulate", ("recommendation capped at HOLD: no fair value, so the "
                                      "Price pillar (30%) was not tested")
+    return reco, None
+
+
+def cap_reco_without_consensus(reco, no_cons):
+    """A BUY requires an analyst revenue path (E162): growth read off the firm's own
+    past is the weakest forecast, and its fair value can be far above the consensus one,
+    so dropping consensus would otherwise upgrade the row."""
+    if no_cons and reco in _RECO_RANK and _RECO_RANK[reco] > _RECO_RANK[NO_CONSENSUS_RECO_CAP]:
+        return NO_CONSENSUS_RECO_CAP, (f"{NO_CONSENSUS_CAP_TEXT}: no analyst revenue path, the "
+                                       f"fair value rests on the firm's own growth history")
     return reco, None
 
 
@@ -3235,6 +3264,12 @@ def _acquisitions_for_growth_year(f):
     return max(fy_acq, ttm), rev[0][1]
 
 
+def _no_consensus(f, anchor_value):
+    """The row is valued without an analyst revenue path: the P rule (E155/E163) and the
+    rating cap (E162) read this one test."""
+    return bool(anchor_value) and not consensus_growth_path(f)
+
+
 def _pillars(f, cap, gr, pv, anchor_value, ex, notes, ctype=CompanyType.STANDARD,
              young_uncertain=False, uncertainty=None):
     """The four DEEP pillar scores, each from its rubric in _r_*."""
@@ -3275,10 +3310,11 @@ def _pillars(f, cap, gr, pv, anchor_value, ex, notes, ctype=CompanyType.STANDARD
     fy_adj, fy_note = (0.0, None) if fin else fcf_yield_adj(trend_rows, ev, cap.wacc)
     # Growth read off the firm's own past is the weakest forecast there is (Damodaran);
     # without an analyst path "cheap" needs a wider margin and P stops short of 4 (E155).
-    no_cons = bool(anchor_value) and not consensus_growth_path(f)
+    no_cons = _no_consensus(f, anchor_value)
     P = _r_price(anchor_value, f.price, notes,
                  fcf_adj=fy_adj, fcf_note=fy_note, uncertainty=uncertainty,
-                 mos_shift=NO_CONSENSUS_MOS_SHIFT if no_cons else 0.0)
+                 mos_shift=NO_CONSENSUS_MOS_SHIFT if no_cons else 0.0,
+                 scale=NO_CONSENSUS_P_SCALE if no_cons else 1.0)
     if no_cons and isinstance(uncertainty, dict):
         # the advice line, the card's band note and the Risk Desk add gate read the same
         # (shifted) edges the P-score cut on
@@ -3286,10 +3322,12 @@ def _pillars(f, cap, gr, pv, anchor_value, ex, notes, ctype=CompanyType.STANDARD
         uncertainty["bands_pct"] = [round(x * 100, 1) for x in b]
         uncertainty["add_min_mos"] = b[1]
         uncertainty["no_consensus_shift_pct"] = round(NO_CONSENSUS_MOS_SHIFT * 100, 1)
+        uncertainty["no_consensus_p_max"] = NO_CONSENSUS_P_CAP
     if no_cons:
         _add_flag(f, f"no analyst revenue path: growth is historical, Price needs "
                      f"{NO_CONSENSUS_MOS_SHIFT*100:.0f} pts more margin of safety per step and "
-                     f"stops at {NO_CONSENSUS_P_CAP}")
+                     f"is scaled 0-5 -> 0-{NO_CONSENSUS_P_CAP} (rating at most "
+                     f"{NO_CONSENSUS_RECO_CAP})")
     # When the two growth stories disagree, "cheap" is a belief about consensus:
     # cap (never lift) P at NEUTRAL.
     if pv.growth_unreconciled and P is not None and P > NEUTRAL_SCORE:
@@ -3339,6 +3377,9 @@ def _overall(f, scores, notes, unc=None, anc=None):
         reco, why = cap_reco(reco, scores[pillar])
         if why:
             _add_flag(f, why)
+    reco, why = cap_reco_without_consensus(reco, _no_consensus(f, fv))
+    if why:
+        _add_flag(f, why)
     why_not = not_rated_reasons(unc, anc, f)
     if why_not and reco is not None:
         for w in why_not:
@@ -3390,6 +3431,9 @@ def _key_metrics(f, cap, gr, dil, pv, pi, ex, fv_disagreement, ctype=CompanyType
             "dcf_terminal_share_pct": dcf.get("terminal_share_pct"),
             # the fair value rests on history, not on an analyst path: the card badge
             "no_consensus": bool(dcf) and dcf.get("growth_basis") != "consensus",
+            # E162: the rating ceiling the card prints when the row has no analyst path
+            "no_consensus_ceiling": (NO_CONSENSUS_RECO_CAP
+                                     if _no_consensus(f, anc.value if anc else None) else None),
             "cycle": (dcf.get("sources") or {}).get("cycle"),
             "ke_pct": round(cap.ke * 100, 2),
             "kd_pct": _pct(cap.kd_pre, 2),                       # pre-tax

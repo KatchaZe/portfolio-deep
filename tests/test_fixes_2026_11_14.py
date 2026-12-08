@@ -706,6 +706,10 @@ def test_not_rated_each_reason():
     # floored but not the anchor (FCFF DCF primary) -> rated
     assert E.not_rated_reasons(ok_unc, _anc(dcf={"terminal_share_pct": 50},
                                             ydcf={"floored": True}), f) == []
+    # E162 (K9): a BUY also needs an analyst revenue path; without one the row is capped
+    comp, reco = E._overall(f, dict(_GOOD), [], ok_unc, _anc(dcf={"terminal_share_pct": 50}))
+    assert reco == "HOLD / Accumulate", reco
+    f = FinancialFacts("NRX", rev_growth_path=[[0.10, 12], [0.08, 12]])
     comp, reco = E._overall(f, dict(_GOOD), [], ok_unc, _anc(dcf={"terminal_share_pct": 50}))
     assert reco == "BUY", reco
     print("NOT RATED for each of the four reasons, rated otherwise OK")
