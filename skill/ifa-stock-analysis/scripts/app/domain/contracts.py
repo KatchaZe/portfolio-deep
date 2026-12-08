@@ -64,6 +64,7 @@ CLOCK = {
     "confidence_tier": STATIC, "flags": STATIC, "peers": STATIC, "n_analysts": STATIC,
     "per_share_unit_ok": STATIC, "n_analysts_y2": STATIC,
     "consensus_as_of": STATIC, "forward_eps_as_of": STATIC, "sec_gap": STATIC, "sic": STATIC,
+    "fv_consensus_last": STATIC,
 
     # --- market, observed now ------------------------------------------------
     "price": SPOT, "market_cap": SPOT, "beta": SPOT, "own_pe_pctile": SPOT,
@@ -185,6 +186,7 @@ UNIT = {
     # text / structures
     "ticker": TEXT, "company": TEXT, "sector": TEXT, "currency": TEXT,
     "consensus_as_of": TEXT, "forward_eps_as_of": TEXT, "sec_gap": TEXT, "sic": TEXT,
+    "fv_consensus_last": TEXT,          # a stored record {value, date, source, shares}
     "fiscal_year": TEXT, "as_of": TEXT, "provenance": TEXT, "confidence_tier": TEXT,
     "per_share_unit_ok": TEXT,          # a verdict, not a quantity — never arithmetic
     "flags": TEXT, "peers": TEXT, "earnings_surprises": TEXT, "rev_surprises_fmp": TEXT,

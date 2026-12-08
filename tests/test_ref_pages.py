@@ -192,6 +192,15 @@ def test_ref_k9_matches_the_code():
     print("Ref K9 entries match the code OK")
 
 
+def test_ref_k9b_matches_the_code():
+    """Round K9b: the remembered consensus-backed FV (E167, E168)."""
+    from domain.engine import deep_v82 as E
+    from pipeline import lastgood as LG
+    _has("no-consensus", "ไม่เกิน %d วัน" % E.FV_CONSENSUS_MAX_AGE_DAYS, "ค่าที่ต่ำกว่า", "Bear / Base / Bull",
+         "%s เท่า" % f"{LG.SPLIT_SHARE_JUMP:g}", "MU", "$1,063 MoS −52%")
+    print("Ref K9b entries match the code OK")
+
+
 def test_ref_thresholds_equal_the_code():
     from domain import moat_trend as MT, peer_panel as PP, trend as TR, ledger as L
     from domain.engine import deep_v82 as E, uncertainty as U

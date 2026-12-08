@@ -101,6 +101,11 @@ class FinancialFacts:
     # the day the consensus path / forward EPS were last read LIVE (a last-good reuse
     # keeps the original date, so it can never be extended past its 30 days)
     consensus_as_of: Optional[str] = None
+    # E167: the last fair value the engine computed WITH an analyst path:
+    # {"value": $/share, "date": YYYY-MM-DD, "source": path provenance, "shares": diluted}.
+    # Carried by pipeline.lastgood.carry_consensus_fv (180 days, split-adjusted); a row
+    # without consensus scores P, the MoS caps and the rating on min(FV, this value).
+    fv_consensus_last: Optional[dict] = None
     # which provider the consensus came from, field by field, and where FMP and the
     # import file disagree by more than 5% (pipeline.fundamentals._estimate_path)
     consensus_sources: dict = field(default_factory=dict)

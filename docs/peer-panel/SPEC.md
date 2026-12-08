@@ -757,6 +757,24 @@ the Risk Desk ADD gate read only the block.
 R129 One-time add-back (E166). An impairment added back to EBIT is also added to invested capital and carries 25% tax
 back into the effective rate; the Ref explains the MOH case.
 
+## Resolutions 2026-12-08d (round K9b; user option 1 for the K9 residual)
+
+R130 Remembered consensus FV (E167). A row without an analyst path scores P, the MoS caps and the rating on
+min(its FV, the last FV computed with consensus) while that record is at most 180 days old. The displayed FV, the
+range and Bear / Base / Bull stay the model's own. Rows that never had consensus are unchanged.
+
+R131 The record (E168). Stored per ticker in the facts as fv_consensus_last {value, date, source, shares} on every
+refresh with consensus; carried for up to 180 days, split-adjusted from the split history, dropped on an unexplained
+share-count move of 1.5x or more; kept in the watch cache.
+
+R132 One MoS (E169). The card's MoS and upside, the advice line and the Risk Desk read the scored value; a Thai chip
+names it with its date.
+
+Open after round K9b: the K9 residual (8 steps) is closed when a record exists; on the first refresh without consensus
+and no record (a row that lost consensus before K9b was deployed, or a new ticker) the K9 behaviour applies. MOH's 58%
+effective rate, HIMS's young-DCF chip cliff, COST's 16-week Q4, the two-unfiled-quarter label corner and the two-scope
+Drive token are unchanged.
+
 Open after round K9: losing consensus can still raise a non-BUY rating where the history-based fair value is far above
 the consensus one and the consensus row sits under a MoS cap: LLY x1.20-1.50 (HOLD -> HOLD / Accumulate, consensus MoS
 -53% to -92% vs +13% to -9% without) and NVO x1.45 (HOLD -> HOLD / Accumulate); 8 of 504 consensus-row sweep steps. Closing it needs a
