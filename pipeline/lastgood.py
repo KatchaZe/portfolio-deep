@@ -128,8 +128,13 @@ def remember_consensus_fv(ff, val, today):
     fv = val.anchor_value
     src = str((ff.provenance or {}).get("rev_growth_path") or "consensus")
     day = str(ff.consensus_as_of or today)[:10]
+    # computed_on: the refresh that computed the value, so every split up to it is already
+    # in the value and the share count (E175); unc_rating: the consensus model's uncertainty
+    # rating, which P's bands use while the record is in force (E176)
     ff.fv_consensus_last = {"value": round(float(fv), 4), "date": day, "source": src,
-                            "shares": ff.shares_diluted, "build": config.BUILD}
+                            "shares": ff.shares_diluted, "build": config.BUILD,
+                            "computed_on": str(today)[:10],
+                            "unc_rating": (getattr(val, "uncertainty", None) or {}).get("rating")}
     return ff.fv_consensus_last
 
 
@@ -153,18 +158,21 @@ def carry_consensus_fv(ff, prev, today, splits=None):
         return None, f"expired ({str(rec.get('date'))[:10]}, {a} days > {FV_MAX_AGE_DAYS})"
     rec = dict(rec)
     day = str(rec.get("date"))[:10]
+    # splits on or before the refresh that computed the value are already in it (E175): a
+    # last-good path read before a split is dated with that read, not with the computation
+    ref = str(rec.get("computed_on") or day)[:10]
     done = [[str(d)[:10], float(r)] for d, r in (rec.get("split_adjusted") or [])]
-    seen = {(d, r) for d, r in done}
+    seen = {(d, round(r, 4)) for d, r in done}          # rounded: a re-fetched 1.2500000001 is 1.25
     if splits is not None:
         for d, r in splits:
             d = str(d)[:10]
-            if not r or r <= 0 or d <= day or (tday and d > tday.isoformat()) or (d, float(r)) in seen:
+            if not r or r <= 0 or d <= ref or (tday and d > tday.isoformat()) or (d, round(float(r), 4)) in seen:
                 continue
             rec["value"] = rec["value"] / r
             if rec.get("shares"):
                 rec["shares"] = rec["shares"] * r
             done.append([d, float(r)])
-            seen.add((d, float(r)))
+            seen.add((d, round(float(r), 4)))
     if done:
         rec["split_adjusted"] = done
     old, new = rec.get("shares"), ff.shares_diluted

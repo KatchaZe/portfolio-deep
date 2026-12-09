@@ -50,7 +50,8 @@ def _rec(value, day=PRICE_DAY, shares=None):
 def _memory(t):
     """The FV the row had with consensus at its own price: what a refresh stores."""
     v, f = _ev(t)
-    return _rec(v.anchor_value, shares=f.shares_diluted)
+    # K9d E176: a refresh stores the consensus model's uncertainty rating with the value
+    return dict(_rec(v.anchor_value, shares=f.shares_diluted), unc_rating=(v.uncertainty or {}).get("rating"))
 
 
 # --- E167: the eight steps and the sweep ---
