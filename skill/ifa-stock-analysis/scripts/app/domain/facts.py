@@ -24,11 +24,14 @@ def effective_tax_rate(income_before_tax, tax_expense):
 
 # F63/E179: an effective rate over a pre-tax income near zero is noise, not a rate
 # (MOH: +$0.052B pre-tax on $44B revenue after the impairment add-back = 58%). The
-# weight on the computed rate ramps from 0 at TAX_BASE_LO to 1 at TAX_BASE_HI of
-# revenue, and from 1 at TAX_RATE_TAPER to 0 at the 60% ceiling, so the rate is
-# continuous in pre-tax income (no cliff at 0, at the band edges or at 60%).
+# weight on the filed rate ramps from 0 at TAX_BASE_LO to 1 at TAX_BASE_HI of revenue
+# (the rest is 21%), so the rate is continuous in pre-tax income.
+# E187 (K10 verify 1): on the filed-rate axis the rate is held at TAX_RATE_CAP from 50%
+# up, at any rate above it too. K10 tapered 50-60% toward 21%, so a higher filed tax
+# gave a lower modelled tax and a higher FV (ELV at 55%: SELL -> HOLD). The used rate is
+# now non-decreasing in the filed rate (from 0% up) and FV non-increasing.
 TAX_BASE_LO, TAX_BASE_HI = 0.0025, 0.01
-TAX_RATE_TAPER, TAX_RATE_CEIL = 0.50, 0.60
+TAX_RATE_CAP = 0.50
 
 
 def _ramp(x, lo, hi):
@@ -36,19 +39,26 @@ def _ramp(x, lo, hi):
 
 
 def blended_tax_rate(income_before_tax, tax_expense, revenue, default=DEFAULT_TAX_RATE):
-    """(rate, weight): weight x the effective rate + (1 - weight) x the default.
-    weight 0 = the default alone (a loss, a rate outside 0-60%, or pre-tax income at or
-    below 0.25% of revenue); 1 = the effective rate alone (pre-tax >= 1% of revenue and
-    rate <= 50%). Without revenue the base ramp is skipped (weight from the rate alone)."""
+    """(rate, weight): weight x min(filed rate, 50%) + (1 - weight) x the default.
+    weight 0 = the default alone (a loss, a negative rate, or pre-tax income at or below
+    0.25% of revenue); 1 at pre-tax >= 1% of revenue. A filed rate above 50% (60%, 80%)
+    is used as 50%. Without revenue the base ramp is skipped (weight 1)."""
     ibt, txe = income_before_tax, tax_expense
     if ibt is None or txe is None or ibt <= 0:
         return default, 0.0
     r = txe / ibt
-    if r < 0 or r > TAX_RATE_CEIL:
+    if r < 0:
         return default, 0.0
-    w_base = _ramp(ibt / revenue, TAX_BASE_LO, TAX_BASE_HI) if revenue and revenue > 0 else 1.0
-    w = w_base * (1.0 - _ramp(r, TAX_RATE_TAPER, TAX_RATE_CEIL))
-    return w * r + (1.0 - w) * default, w
+    w = _ramp(ibt / revenue, TAX_BASE_LO, TAX_BASE_HI) if revenue and revenue > 0 else 1.0
+    return w * min(r, TAX_RATE_CAP) + (1.0 - w) * default, w
+
+
+def filed_rate_capped(income_before_tax, tax_expense):
+    """The filed rate when it is above TAX_RATE_CAP (the flag reads it), else None."""
+    if income_before_tax and income_before_tax > 0 and tax_expense is not None:
+        r = tax_expense / income_before_tax
+        return r if r > TAX_RATE_CAP else None
+    return None
 
 
 @dataclass

@@ -2502,21 +2502,27 @@ def _normal_margin(f):
     return own_normal_margin(_margin_history(f))
 
 
-COVERAGE_TTM_WARN = ("EBIT TTM ติดลบหรือเป็นศูนย์: ความสามารถชำระดอกเบี้ยจริงวันนี้ {ttm}× "
-                     "(Kd และ WACC ใน DCF ยังใช้ EBIT ที่ margin ปกติ {dcf}×)")
+COVERAGE_WARN_BELOW = 1.5     # E190: TTM EBIT / interest under this warns
+COVERAGE_TTM_WARN = ("ความสามารถชำระดอกเบี้ยจริงวันนี้ต่ำ: EBIT TTM ÷ ดอกเบี้ย = {ttm}× "
+                     "(ต่ำกว่า 1.5×; ติดลบหรือเป็นศูนย์ = EBIT TTM ไม่พอจ่าย) "
+                     "Kd และ WACC ใน DCF ยังใช้ EBIT ที่ margin ปกติ {dcf}×")
 
 
 def _coverage_display(f, cap):
-    """kd_coverage_ttm_x: TTM EBIT / interest. kd_coverage_shown_x: the TTM figure when that
-    EBIT is <= 0 (with kd_coverage_warn), else the DCF's coverage. Display only (E180)."""
+    """kd_coverage_ttm_x: TTM EBIT / interest. kd_coverage_shown_x: the lower of that and
+    the DCF's coverage, so the chip never jumps (K10 showed 0x at EBIT 0 and 131x at EBIT
+    +$1). kd_coverage_warn when the TTM figure is below COVERAGE_WARN_BELOW (AXON 0.6x).
+    Display only: Kd/WACC keep the DCF's coverage (E131, E180, E190)."""
     oi, ie = f.operating_income, f.interest_expense
     ttm = (oi / ie) if (oi is not None and ie and ie > 0) else None
     dcf = cap.coverage
-    neg = oi is not None and oi <= 0 and ttm is not None
+    vals = [x for x in (ttm, dcf) if x is not None]
+    shown = min(vals) if vals else None
+    warn = ttm is not None and ttm < COVERAGE_WARN_BELOW
     return {"kd_coverage_ttm_x": round(ttm, 2) if ttm is not None else None,
-            "kd_coverage_shown_x": round(ttm, 2) if neg else (round(dcf, 2) if dcf is not None else None),
+            "kd_coverage_shown_x": round(shown, 2) if shown is not None else None,
             "kd_coverage_warn": (COVERAGE_TTM_WARN.format(ttm=f"{ttm:.1f}", dcf=f"{dcf:.1f}" if dcf is not None else "–")
-                                 if neg else None)}
+                                 if warn else None)}
 
 
 # E127/E131: the synthetic rating's coverage reads the scoring EBIT ("scoring") or the DCF's

@@ -806,7 +806,7 @@ x1.30-1.50 SELL -> HOLD), never BUY, never P above 3.5, for at most 180 days fro
 ## Resolutions 2026-12-09b (round K10; audit group A, K9d verification notes 1-2, import retry)
 
 R142 Tax on a near-zero base (E179). The effective rate's weight ramps from 0 at pre-tax income <= 0.25% of revenue to
-1 at >= 1%, and from 1 at a 50% rate to 0 at 60%; the rest is 21%. The rate is continuous in pre-tax income.
+1 at >= 1%; the rest is 21%. The rate is continuous in pre-tax income. (The 50-60% taper is replaced by R150.)
 
 R143 Coverage on a TTM loss (E180). The card shows TTM EBIT / interest with a Thai warning when TTM EBIT <= 0; Kd and
 WACC keep the coverage on the DCF's EBIT (R96).
@@ -817,8 +817,8 @@ month-end filer, the end a year back plus its median fiscal-year length otherwis
 R145 Reverse DCF margin (E182). The reverse DCF runs to the FCFF DCF's target margin whenever the DCF builds one;
 terminal_margin() (industry, then a generic 25% with its flag) only when it does not. Display and verdict only.
 
-R146 Import read retry (E183). Two retries after 2 s and 5 s for a timeout, reset, 5xx or 429; never for scope, 403
-or 404; the status detail names the last error.
+R146 Import read retry (E183). Up to two retries after 2 s and 5 s; the status detail names the last error. Which
+errors and how long: R151.
 
 R147 The uncertainty line (E184) names the rating whose edges P used and its source while a record is in force.
 
@@ -826,6 +826,22 @@ R148 Strictest fallback (E185) is the edge-wise max over Low..Extreme. R139's "n
 
 R149 Young-DCF cap (E186). P moves w of the way to neutral, w = ramp(value-band ratio, 3x, 4x), 1 for every other
 blocked reason; without consensus, w is at least the stored consensus weight (1 for a record without one).
+
+## Resolutions 2026-12-09c (round K10b; K10 verification notes 1-5)
+
+R150 Tax ceiling (E187). On the filed-rate axis the used rate is min(filed, 50%), also above 60%; 21% only through the
+small-base ramp (R142) or a loss / negative rate. The used rate never falls as the filed rate rises.
+
+R151 Retry only fast failures (E188): reset, 5xx, 429, Drive 403 rate limit; never a timeout or an attempt of 20 s or
+more; a retry only if it fits in 45 s from the first attempt.
+
+R152 Projected quarters (E189) repeat the same quarter's length a year back, the 53rd week dropped.
+
+R153 Coverage chip (E190) shows min(TTM, DCF coverage) and warns below 1.5x TTM.
+
+Open after round K10b: as after K10. User decision pending: the 50% ceiling above 60% moves GILD (filed 62.6% TTM) from 21% to 50%, FV $107.54 -> $84.61, HOLD -> SELL / AVOID; the alternative (21% above 60%) restores the K9d cliff at 60%. MOH at a 0.3% base: FV +0.08% as the filed rate rises from 40% to 50% (the
+after-tax Kd in WACC; NOT RATED, P unchanged). A negative filed rate on a profit still uses 21% (pre-existing). A
+53-week year still ahead splits EPS / REV until SEC files.
 
 Open after round K10: F17 and F25 (deferred by the user). F23's MU year-1 consensus peak (user decision). F19's
 non-monotone own-median range (accepted by the user, inherent to the continuous blend). The liquidation-floor reason
