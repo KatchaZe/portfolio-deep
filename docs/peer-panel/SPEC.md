@@ -787,6 +787,25 @@ consensus date)" and a tick at that value; every "x FV" uses the MoS basis.
 R137 One haircut (E174). While a remembered FV is in force, P uses the consensus bands and scale (capped at 3.5) and the
 rating stays at most HOLD / Accumulate (REMEMBERED_FV_KEEPS_NO_CONSENSUS_P = False).
 
+## Resolutions 2026-12-09a (round K9d; K9c verification notes 1-5)
+
+R138 Split reference day (E175). The remembered record keeps computed_on, the refresh that computed it; carries apply
+only splits after that day, each once, with ratios compared rounded.
+
+R139 Consensus bands (E176). While a record is in force, P cuts on the uncertainty rating stored with it (the consensus
+model's); without one, on the strictest edge of Low..Very High. P without consensus is then never above P with
+consensus at the same FV and MoS.
+
+R140 In force, not binding (E177). A flag and a value-box chip say that P uses the remembered record's bands.
+
+R141 Known, bounded limitation (E178, accepted by the user 2026-12-09). A record above the model FV keeps the consensus
+bands in force. If consensus has fallen during an outage by more than the gap between the history FV and the new
+consensus FV (ELV >= 34%, NVO >= 29%, LLY >= 76%), the row can rate one notch above what the new consensus gives (ELV
+x1.30-1.50 SELL -> HOLD), never BUY, never P above 3.5, for at most 180 days from the consensus read.
+
+Open after round K9d: R141's limitation (accepted). UNH keeps its 3.5-cap steps. A watchlist name promoted to holdings
+starts without a record. Earlier opens unchanged.
+
 Open after round K9c: UNH keeps 20 sweep steps one notch below its consensus rating while memory is in force (P capped
 at 3.5 vs its consensus 5.0) - the remaining haircut by design. A watchlist name promoted to holdings starts without a
 record. Earlier opens unchanged (MOH 58% rate, HIMS chip cliff, COST 16-week Q4, two-unfiled-quarter label, Drive token).

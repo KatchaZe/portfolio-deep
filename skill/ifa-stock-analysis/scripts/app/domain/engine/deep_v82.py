@@ -1008,7 +1008,7 @@ def fcf_yield_adj(trend_rows, enterprise_value, wacc_val):
 
 
 def _r_price(fv_anchor, price, notes, fcf_adj=0.0, fcf_note=None, uncertainty=None,
-             mos_shift=0.0, scale=1.0):
+             mos_shift=0.0, scale=1.0, bands=None):
     if fv_anchor is None or not price or fv_anchor <= 0:
         # No point fair value: an FCF yield is still a cheapness opinion, scored
         # around neutral because the margin-of-safety half is missing.
@@ -1023,7 +1023,9 @@ def _r_price(fv_anchor, price, notes, fcf_adj=0.0, fcf_note=None, uncertainty=No
     # skews the bands asymmetrically).
     mos = (fv_anchor - price) / fv_anchor
     # E155: without consensus every step needs mos_shift more margin of safety
-    b5, b4, b3, b2 = (b + mos_shift for b in uncertainty_mod.bands(uncertainty))
+    # E176: `bands` overrides the rating's edges (a remembered consensus FV in force)
+    b5, b4, b3, b2 = (b + mos_shift for b in (bands if bands is not None
+                                              else uncertainty_mod.bands(uncertainty)))
     # E98's Low bands over the fair value for a cyclical at a peak are retired (E107):
     # since E105 the range is built on the capped start margin and every cyclical's MC
     # reaches its trough, so a bigger peak no longer widens it, and the switch at the
@@ -1091,6 +1093,22 @@ FV_CONSENSUS_MAX_AGE_DAYS = 180
 # ceiling (E162) stays. "In force", not "binds": switching on binding alone made P jump when
 # the model FV crossed the remembered one (AXON x1.00 -> x1.05: P 0.35 -> 0.5 as the price rose).
 REMEMBERED_FV_KEEPS_NO_CONSENSUS_P = False
+# E176/E177 (K9c verify notes 3 and 4): with the record in force, P cuts on the consensus
+# model's uncertainty bands, stored with the record (unc_rating). The history model's own
+# rating could be wider (PFE: Medium with consensus, High without), and High is the more
+# lenient below zero, so P rose 1.0 -> 2.0 at the same FV and MoS. A record without a rating
+# uses, edge by edge, the strictest of Low..Very High. When the record does not bind, a flag
+# and a card chip say the bands come from it.
+FV_BANDS_TEXT = "คะแนน Price ใช้เกณฑ์ MoS แบบมี consensus จาก FV ที่จำไว้"
+_STRICT_RATINGS = ("Low", "Medium", "High", "Very High")
+
+
+def _memory_p_bands(rec, uncertainty):
+    """(5, 4, 3, 2) MoS edges P uses while a remembered consensus FV is in force."""
+    r = (rec or {}).get("unc_rating")
+    if r in uncertainty_mod.BANDS:
+        return tuple(uncertainty_mod.BANDS[r])
+    return tuple(max(uncertainty_mod.BANDS[x][i] for x in _STRICT_RATINGS) for i in range(4))
 FV_MEMORY_TEXT = "MoS และ rating ใช้ Fair Value ล่าสุดที่มี consensus"
 _PRICE_DATE_RE = re.compile(r"(\d{4}-\d{2}-\d{2})")
 
@@ -1385,6 +1403,17 @@ class DeepV82Engine(DeepEngine):
             # the value P / MoS / rating used, and where it came from (card chip, rows MoS)
             v.key_metrics["fv_scored"] = fv_mem["value"]
             v.key_metrics["fv_consensus_memory"] = fv_mem
+        mem_rec = remembered_consensus_fv(f) if anc.value else None
+        if mem_rec is not None:
+            # E177: the record is in force (P on its consensus bands) whether or not it binds
+            urec = (f.fv_consensus_last or {}).get("unc_rating") or "strictest"
+            v.key_metrics["fv_consensus_in_force"] = {"value": round(mem_rec[0], 2), "date": mem_rec[1],
+                                                      "unc_rating": urec, "binds": bool(fv_mem)}
+            if not fv_mem:
+                msg = (f"{FV_BANDS_TEXT} ({mem_rec[1]}, uncertainty {urec}): ค่าที่จำ ${mem_rec[0]:,.2f} "
+                       f"สูงกว่า Fair Value ${anc.value:,.2f} จึงไม่ใช้คิด MoS แต่ใช้เกณฑ์ของมัน")
+                f.flags.append(msg)
+                v.flags.append(msg)
         v.priced_in, v.scenarios, v.uncertainty = priced_in, scen, unc
         fv_outlier_mod.mark(v)
         v.expected_return = _expected_return(f, cap, gr, ctype, rf, anc)
@@ -3385,10 +3414,19 @@ def _pillars(f, cap, gr, pv, anchor_value, ex, notes, ctype=CompanyType.STANDARD
     if no_cons and not haircut:
         notes.append("P remembered consensus FV in force: consensus bands and scale, no "
                      "no-consensus shift or x0.7 (one haircut: the 3.5 cap and the rating ceiling)")
+    mem_bands = (_memory_p_bands(getattr(f, "fv_consensus_last", None), uncertainty)
+                 if (no_cons and not haircut) else None)
     P = _r_price(anchor_value, f.price, notes,
                  fcf_adj=fy_adj, fcf_note=fy_note, uncertainty=uncertainty,
                  mos_shift=NO_CONSENSUS_MOS_SHIFT if haircut else 0.0,
-                 scale=NO_CONSENSUS_P_SCALE if haircut else 1.0)
+                 scale=NO_CONSENSUS_P_SCALE if haircut else 1.0, bands=mem_bands)
+    if mem_bands is not None and isinstance(uncertainty, dict):
+        # the card's band note, advice and the ADD gate read the edges P cut on (E176)
+        rec = getattr(f, "fv_consensus_last", None) or {}
+        uncertainty["bands_pct"] = [round(x * 100, 1) for x in mem_bands]
+        uncertainty["add_min_mos"] = mem_bands[1]
+        uncertainty["p_bands_rating"] = rec.get("unc_rating") or "strictest"
+        uncertainty["p_bands_memory_date"] = str(rec.get("date"))[:10]
     if haircut and isinstance(uncertainty, dict):
         # the advice line, the card's band note and the Risk Desk add gate read the same
         # (shifted) edges the P-score cut on

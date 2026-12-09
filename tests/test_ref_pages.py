@@ -214,6 +214,19 @@ def test_ref_k9c_matches_the_code():
     print("Ref K9c entries match the code OK")
 
 
+def test_ref_k9d_matches_the_code():
+    """Round K9d: split reference day (E175), consensus bands (E176), the in-force chip (E177),
+    the accepted limitation (E178) and the gate's warn codes."""
+    from pipeline import lastgood as LG
+    src = open(os.path.join(ROOT, "static", "js", "card_value.js"), encoding="utf-8").read()
+    assert "Price ใช้เกณฑ์ MoS แบบมี consensus (FV ที่จำไว้" in src
+    _has("no-consensus", "Price ใช้เกณฑ์ MoS แบบมี consensus (FV ที่จำไว้", "วันรีเฟรช ไม่ใช่วันที่อ่าน consensus",
+         "uncertainty ของโมเดลที่มี consensus", "PFE", "ข้อจำกัดที่รู้และยอมรับ", "ELV ราคา ×1.3–1.5", "≥34%")
+    for code in LG.FV_DOUBT_WARNS:
+        _has("no-consensus", code)
+    print("Ref K9d entries match the code OK")
+
+
 def test_ref_thresholds_equal_the_code():
     from domain import moat_trend as MT, peer_panel as PP, trend as TR, ledger as L
     from domain.engine import deep_v82 as E, uncertainty as U
