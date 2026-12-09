@@ -60,7 +60,8 @@ def test_E179_blend_band():
     check(abs(w - 0.5) < 1e-9 and abs(r - (0.5 * 0.2 + 0.5 * 0.21)) < 1e-12, "halfway in the band: half each",
           f"{r} {w}")
     check(blended_tax_rate(-1.0, 0.1, rev) == (DEFAULT_TAX_RATE, 0.0), "a loss: 21%")
-    check(abs(blended_tax_rate(10.0, 5.5, rev)[1] - 0.5) < 1e-9, "55% rate: halfway down the 50-60% taper")
+    check(blended_tax_rate(10.0, 5.5, rev) == (0.5, 1.0), "55% filed: used at the 50% ceiling (K10b E187)")
+    check(blended_tax_rate(10.0, 8.0, rev) == (0.5, 1.0), "80% filed: still 50%, never back to 21%")
     check(blended_tax_rate(10.0, 2.0, None) == (0.2, 1.0), "no revenue: the base ramp is skipped")
 
 
@@ -76,6 +77,37 @@ def test_E179_continuous_across_zero():
             prev = r
         check(worst < 0.01, f"tax {tax}: no jump in the rate as pre-tax income crosses 0, the band and 60%",
               f"largest step {worst:.4f}")
+
+
+def test_E187_used_rate_non_decreasing_in_the_filed_rate():
+    rev = 1000.0
+    for base in (-0.02, 0.0, 0.002, 0.004, 0.006, 0.01, 0.03, 0.08):
+        p = base * rev
+        prev = None
+        for i in range(0, 1001):
+            r = i / 1000                                   # filed 0% .. 100%
+            used, _ = blended_tax_rate(p, r * p, rev)
+            if prev is not None:
+                check(used >= prev - 1e-12, f"base {base:.1%}: filed {r:.1%} -> used {used:.4f} not below {prev:.4f}")
+            prev = used
+        top, _ = blended_tax_rate(p, 0.7 * p, rev)
+        check(top <= 0.5 + 1e-12, f"base {base:.1%}: used rate never above 50%", str(top))
+
+
+def test_E187_elv_fv_non_increasing_in_the_filed_rate():
+    from tests.test_round_k9b import _facts
+    f0 = _facts("ELV")
+    add = f0.one_time_addback or 0.0
+    from domain.one_time import ADDBACK_TAX_RATE
+    ib = f0.income_before_tax + add
+    prev = None
+    for r in (0.40, 0.45, 0.50, 0.52, 0.55, 0.58, 0.60, 0.62, 0.70):
+        f = _facts("ELV", tax_expense=r * ib - add * ADDBACK_TAX_RATE)
+        v = E.DeepV82Engine().evaluate(f, rf=0.045)
+        if prev is not None:
+            check(v.anchor_value <= prev[0] + 1e-6 and E._RECO_RANK.get(v.recommendation, 0) <= E._RECO_RANK.get(prev[1], 0),
+                  f"ELV filed {r:.0%}: FV {v.anchor_value} and {v.recommendation} not above the lower rate's {prev}")
+        prev = (v.anchor_value, v.recommendation)
 
 
 def test_E179_moh_add_back_no_longer_lowers_fv():
@@ -109,12 +141,34 @@ def test_E180_cost_negative_ttm_shows_the_actual_coverage():
     check(km["kd_coverage_shown_x"] is not None and km["kd_coverage_shown_x"] <= 0
           and km["kd_coverage_shown_x"] == km["kd_coverage_ttm_x"],
           "the card shows the TTM coverage (<= 0x)", f"{km['kd_coverage_shown_x']} {km['kd_coverage_ttm_x']}")
-    check(km["kd_coverage_warn"] and "EBIT TTM ติดลบ" in km["kd_coverage_warn"], "with a Thai warning",
+    check(km["kd_coverage_warn"] and "ความสามารถชำระดอกเบี้ยจริงวันนี้ต่ำ" in km["kd_coverage_warn"], "with a Thai warning",
           str(km["kd_coverage_warn"]))
-    from tests.test_round_k2 import _value
+    from tests.test_round_k2 import _value, _facts
     a = _value("ABBV")
-    check(a.key_metrics["kd_coverage_shown_x"] == a.key_metrics["kd_coverage_x"] and not a.key_metrics["kd_coverage_warn"],
-          "a positive TTM: the DCF coverage, no warning", str(a.key_metrics["kd_coverage_shown_x"]))
+    k = a.key_metrics
+    check(k["kd_coverage_shown_x"] == min(k["kd_coverage_x"], k["kd_coverage_ttm_x"]) and not k["kd_coverage_warn"],
+          "ABBV: the lower of TTM and DCF coverage, no warning", f"{k['kd_coverage_shown_x']} {k['kd_coverage_ttm_x']}")
+
+
+def test_E190_coverage_warns_below_1_5x_and_does_not_jump():
+    from tests.test_round_k2 import _value, _facts
+    ax = _value("AXON").key_metrics
+    check(ax["kd_coverage_ttm_x"] is not None and ax["kd_coverage_ttm_x"] < 1.5 and ax["kd_coverage_warn"]
+          and ax["kd_coverage_shown_x"] == ax["kd_coverage_ttm_x"],
+          "AXON TTM 0.6x warns and shows 0.6x (was 3.0x, no warning)", f"{ax['kd_coverage_ttm_x']} {ax['kd_coverage_shown_x']}")
+    f = _facts("COST")
+    ie = f.interest_expense
+    prev = None
+    for ebit_x in (-0.5, -0.01, 0.0, 0.01, 0.5, 1.0, 1.49, 1.5, 2.0, 5.0, 50.0, 200.0):
+        k = _value("COST", operating_income=ebit_x * ie).key_metrics
+        if ebit_x == 0.0:
+            check(k["kd_coverage_warn"] and k["kd_coverage_shown_x"] == 0.0, "EBIT == 0: 0x with the warning",
+                  f"{k['kd_coverage_shown_x']} {bool(k['kd_coverage_warn'])}")
+        check(bool(k["kd_coverage_warn"]) == (ebit_x < 1.5), f"TTM {ebit_x}x: warning only below 1.5x")
+        if prev is not None:
+            check(k["kd_coverage_shown_x"] >= prev and k["kd_coverage_shown_x"] - prev <= (ebit_x - pe) + 0.02,
+                  f"TTM {pe}x -> {ebit_x}x: shown {prev} -> {k['kd_coverage_shown_x']} rises no faster than the TTM (no 0x -> 131x jump)")
+        prev, pe = k["kd_coverage_shown_x"], ebit_x
 
 
 def _node(prog):
@@ -148,8 +202,8 @@ def test_E180_drawer_renders_the_warning():
     if out is None:
         print("SKIP node not available")
         return
-    check("EBIT TTM ติดลบ" in out[0] and "⚠" in out[0], "drawer: Coverage chip with ⚠ and the Thai warning")
-    check("EBIT TTM ติดลบ" not in out[1] and ("%.1f×" % km["kd_coverage_x"]) in out[1],
+    check("ชำระดอกเบี้ยจริงวันนี้ต่ำ" in out[0] and "⚠" in out[0], "drawer: Coverage chip with ⚠ and the Thai warning")
+    check("ชำระดอกเบี้ยจริงวันนี้ต่ำ" not in out[1] and ("%.1f×" % km["kd_coverage_x"]) in out[1],
           "no warning on a positive TTM; the chip shows the DCF coverage")
 
 
@@ -204,6 +258,32 @@ def test_E181_nvda_mu_calendar():
     check(_q(again) == _q(u), "idempotent")
 
 
+AAPL23 = ["2021-09-25", "2021-12-25", "2022-03-26", "2022-06-25", "2022-09-24", "2022-12-31", "2023-04-01",
+          "2023-07-01", "2023-09-30", "2023-12-30"]
+
+
+def test_E189_after_a_53_week_year():
+    ends = AAPL23
+    fmp = fq.align(_eps([("2024-05-02", 1.0), ("2024-08-01", 2.0)]), ends)
+    y = fq.align(_eps([("2024-03-30", 1.0), ("2024-06-29", 2.0)]), ends, report_dated=False)
+    check(_q(fmp) == [("2024-03-30", 1.0), ("2024-06-29", 2.0)],
+          "AAPL after FY23 (14-week Q1): FMP 05-02 -> 03-30, two unfiled 08-01 -> 06-29 (K10: 04-03 / 07-03)", str(_q(fmp)))
+    check([r["quarter"] for r in y] == [r["quarter"] for r in fmp], "paired with the Yahoo period-end rows", str(_q(y)))
+    p = fq.projected_ends([fq._d(x) for x in ends[:-1]], 2)
+    check([d.isoformat() for d in p] == ["2023-12-30", "2024-03-30"],
+          "projecting FY24 Q1 from the 14-week FY23 Q1: the extra week is dropped", str(p))
+    p = fq.projected_ends([fq._d(x) for x in ends[4:9]], 1)
+    check(p[0].isoformat() == "2023-12-30", "one year of history: the 98-day Q1 counts as 91", str(p))
+
+
+def test_E181_min_report_lag_pinned():
+    out = fq.align(_eps([("2026-10-05", 1.0)]), LLY2)
+    check(fq.MIN_REPORT_LAG == 10 and _q(out) == [("2026-06-30", 1.0)],
+          "a release 5 days after a projected end (09-30) reports the quarter before it", str(_q(out)))
+    out = fq.align(_eps([("2026-10-12", 1.0)]), LLY2)
+    check(_q(out) == [("2026-09-30", 1.0)], "12 days after it: that projected quarter", str(_q(out)))
+
+
 def test_E181_eps_rev_mgn_pair():
     from pipeline import rows
     ends = COST7[-5:]
@@ -247,16 +327,21 @@ def test_E182_hog_reverse_dcf_reads_the_dcf_margin():
 
 
 # --- E183: the store-folder read retries a transient error -----------------------------------
-def test_E183_import_read_retries_transient_errors():
+def test_E183_E188_import_read_retries_fast_errors_only():
     from tests.test_round_k7 import FakeDrive, _with_drive, PORTFOLIO, IMPORT
     from sources import gdrive_store as g
     import httplib2
     from googleapiclient.errors import HttpError
+    now = [0.0]
     slept = []
-    keep = g._sleep
-    g._sleep = slept.append
 
-    def flaky(drive, side, errs):
+    def fake_sleep(x):
+        slept.append(x)
+        now[0] += x
+    keep = (g._sleep, g._clock)
+    g._sleep, g._clock = fake_sleep, (lambda: now[0])
+
+    def flaky(drive, side, errs, cost=0.1):
         svc = getattr(drive, side)
         real = svc.files
 
@@ -265,6 +350,7 @@ def test_E183_import_read_retries_transient_errors():
             lst = F.list
 
             def wrapped(*a, **k):
+                now[0] += cost
                 if errs:
                     e = errs.pop(0)
 
@@ -277,29 +363,48 @@ def test_E183_import_read_retries_transient_errors():
             return F
         svc.files = files
         return drive
-    try:
-        for side in ("store", "reader"):
-            slept.clear()
-            d = flaky(FakeDrive([PORTFOLIO, IMPORT]), side, [socket.timeout("The read operation timed out")])
-            doc, status, why = _with_drive(d, lambda: g.read_store_folder_json("consensus_import.json"))
-            check(status == "ok" and doc is not None and slept == [2.0],
-                  f"{side} client times out once, then the import reads (one 2 s backoff)", f"{status} {why} {slept}")
+
+    def http(code, reason):
+        body = b'{"error": {"code": %d, "message": "%s", "errors": [{"reason": "%s"}]}}' % (
+            code, reason.encode(), reason.encode())
+        return HttpError(httplib2.Response({"status": code}), body)
+
+    def run(side, errs, cost=0.1):
         slept.clear()
-        d = flaky(FakeDrive([PORTFOLIO, IMPORT]), "store", [socket.timeout("The read operation timed out")] * 5)
-        doc, status, why = _with_drive(d, lambda: g.read_store_folder_json("consensus_import.json"))
-        check(status == "error" and "store folder: The read operation timed out" in why and "3 attempts" in why
-              and slept == [2.0, 5.0] and sum(slept) <= 20,
-              "every attempt times out: error naming the last error and the attempts; backoff <= 20 s",
+        now[0] = 0.0
+        d = flaky(FakeDrive([PORTFOLIO, IMPORT]), side, list(errs), cost)
+        return _with_drive(d, lambda: g.read_store_folder_json("consensus_import.json"))
+    try:
+        doc, status, why = run("store", [socket.timeout("The read operation timed out")], cost=30.0)
+        check(status == "error" and slept == [] and "timed out" in why and "attempts" not in why,
+              "a timeout is not retried (it already took the 30 s socket timeout)", f"{status} {why} {slept}")
+        doc, status, why = run("store", [RuntimeError("socket timed out")])
+        check(status == "error" and slept == [], "a timeout named only in the text is not retried either", f"{why} {slept}")
+        doc, status, why = run("store", [ConnectionError("Connection timed out")])
+        check(status == "error" and slept == [], "a connection error that timed out is not retried", f"{why} {slept}")
+        doc, status, why = run("store", [ConnectionResetError("Connection reset by peer")])
+        check(status == "ok" and doc is not None and slept == [2.0], "a fast connection reset is retried, then reads",
               f"{status} {why} {slept}")
-        for code, retried in ((429, True), (503, True), (404, False), (403, False)):
-            slept.clear()
-            errs = [HttpError(httplib2.Response({"status": code}), b'{"error": {"code": %d}}' % code)]
-            d = flaky(FakeDrive([PORTFOLIO, IMPORT]), "reader", errs)
-            doc, status, why = _with_drive(d, lambda: g.read_store_folder_json("consensus_import.json"))
+        doc, status, why = run("reader", [http(403, "userRateLimitExceeded")])
+        check(status == "ok" and slept == [2.0], "a Drive 403 userRateLimitExceeded is retried", f"{status} {why} {slept}")
+        doc, status, why = run("reader", [http(403, "rateLimitExceeded")])
+        check(status == "ok" and slept == [2.0], "a Drive 403 rateLimitExceeded is retried", f"{status} {why} {slept}")
+        doc, status, why = run("reader", [http(403, "forbidden")])
+        check(status != "ok" and slept == [], "a 403 forbidden is not retried", f"{status} {why} {slept}")
+        for code, retried in ((429, True), (503, True), (404, False)):
+            doc, status, why = run("reader", [http(code, "x")])
             check((status == "ok") == retried and bool(slept) == retried,
                   f"HTTP {code}: {'retried' if retried else 'not retried'}", f"{status} {why} {slept}")
+        doc, status, why = run("store", [ConnectionResetError("Connection reset by peer")] * 5)
+        check(status == "error" and "Connection reset by peer" in why and "3 attempts" in why and slept == [2.0, 5.0],
+              "every fast attempt fails: 3 attempts, the detail names the last error", f"{status} {why} {slept}")
+        doc, status, why = run("store", [ConnectionResetError("reset")] * 5, cost=19.0)
+        check(now[0] <= g.READ_DEADLINE_S + 1e-9 and slept == [2.0],
+              "deadline: 19 s attempts stop before 45 s (one retry only)", f"total {now[0]} {slept}")
+        doc, status, why = run("store", [ConnectionResetError("reset")] * 5, cost=21.0)
+        check(slept == [], "an attempt of 20 s or more is not retried", f"{slept}")
     finally:
-        g._sleep = keep
+        g._sleep, g._clock = keep
 
 
 # --- E184: the uncertainty line names the rating P cut on ------------------------------------
@@ -333,6 +438,35 @@ def test_E184_pfe_uncertainty_line_render():
     check("เกณฑ์เข้มที่สุด · ต้องการ MoS ≥ 40%" in lines[2] and "ไม่มีระดับบันทึกไว้" in lines[2],
           "record without a rating: the strictest edges, said so", lines[2])
     check(lines[3].startswith("ความไม่แน่นอน Medium · ต้องการ MoS ≥ 10%"), "history Unrated: still shown", lines[3])
+
+
+def test_E191_history_unrated_uncertainty_line_render():
+    """The history model rated Unrated with a record in force: the line still shows the record's rating
+    (rated record) or the strictest edges (no rating), never hidden."""
+    from tests.test_round_k9b import _ev, _memory, NOCONS
+    from tests.test_round_k9c import _pcard
+    from pipeline import rows
+    import re
+    import html as H
+    mem = _memory("PFE")
+    out = []
+    for rec in (mem, {k: v for k, v in mem.items() if k != "unc_rating"}):
+        v, f = _ev("PFE", 1.0, fv_consensus_last=rec, **NOCONS)
+        row = rows.valuation_row("PFE", f.to_dict(), v.to_dict(), {}, None, rev_surprises=None,
+                                 has_new_schema=True, fmp_on=False)
+        u = dict(v.uncertainty)
+        u["rating"] = "Unrated"
+        row["uncertainty"] = u
+        out.append(row)
+    html = _pcard(out)
+    if html is None:
+        print("SKIP node not available")
+        return
+    lines = [H.unescape((re.search(r"ความไม่แน่นอน[^<]*", h) or [""])[0]) for h in html]
+    check(lines[0].startswith("ความไม่แน่นอน Medium · ต้องการ MoS ≥ 10%") and "โมเดลประวัติ Unrated" in lines[0],
+          "history Unrated, record Medium: shown, Medium", lines[0])
+    check("เกณฑ์เข้มที่สุด · ต้องการ MoS ≥ 40%" in lines[1] and "โมเดลประวัติ Unrated" in lines[1],
+          "history Unrated, record without a rating: the strictest edges", lines[1])
 
 
 # --- E185: the strictest fallback includes Extreme -------------------------------------------

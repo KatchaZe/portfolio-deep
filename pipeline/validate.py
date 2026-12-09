@@ -288,18 +288,31 @@ def _assumption_flags(ff):
     elif w < 1:
         ff.flags.append("tax rate %.1f%%: the effective rate is blended %.0f%% toward 21%% "
                         "(pre-tax income near 0, E179)" % (ff.tax_rate * 100, (1 - w) * 100))
+    capped = _tax_filed_capped(ff)
+    if capped is not None and w > 0:
+        ff.flags.append("filed effective tax rate %.1f%% is used as 50%% (ceiling, E187)" % (capped * 100))
     if ff.growth_lt is None:
         ff.flags.append("growth missing → defaults to 8% (assumption)")
 
 
-def _tax_base_small(ff):
-    """The filed rate exists (0-60% on a pre-tax profit) but the base ramp zeroed it."""
-    from domain.facts import blended_tax_rate, effective_tax_rate
+def _tax_adjusted(ff):
     from domain.one_time import ADDBACK_TAX_RATE
     ibt, txe, add = ff.income_before_tax, ff.tax_expense, ff.one_time_addback
     if add and ibt is not None and txe is not None:
         ibt, txe = ibt + add, txe + add * ADDBACK_TAX_RATE
-    return effective_tax_rate(ibt, txe) is not None and blended_tax_rate(ibt, txe, None)[1] > 0
+    return ibt, txe
+
+
+def _tax_base_small(ff):
+    """A filed rate exists (>= 0 on a pre-tax profit) but the base ramp zeroed it."""
+    from domain.facts import blended_tax_rate
+    ibt, txe = _tax_adjusted(ff)
+    return blended_tax_rate(ibt, txe, None)[1] > 0
+
+
+def _tax_filed_capped(ff):
+    from domain.facts import filed_rate_capped
+    return filed_rate_capped(*_tax_adjusted(ff))
 
 
 NO_PATH_PENALTY = 8

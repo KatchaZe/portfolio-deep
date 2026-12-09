@@ -6,7 +6,7 @@ const KM_TIP={
   'Ke':'Cost of equity = Rf + beta x (ERP + country risk premium)',
   'WACC':'Ke x (E/V) + Kd-after-tax x (D/V) — the bar ROIC has to clear',
   'Kd a-t':'Cost of debt after tax = (Rf + default spread) x (1 - tax)',
-  'Coverage':'Interest coverage = EBIT / interest. Kd reads it on the DCF EBIT (normal margin); with a TTM EBIT at or below 0 the chip shows the TTM figure and a warning (E180)',
+  'Coverage':'Interest coverage = EBIT / interest: the lower of TTM and the DCF EBIT (normal margin) that Kd reads; under 1.5x on the TTM the chip warns (E180, E190)',
   'ROE':'ธนาคาร/ประกัน: ROE = กำไรสุทธิ / equity ต้นปี (เงินฝากคือวัตถุดิบ ไม่ใช่ทุน)',
   'Ke (bar)':'ธนาคาร/ประกัน: ใช้ Ke เป็นต้นทุนเงินทุน (WACC ไม่มีความหมาย)',
   'ROIC*':'ROIC ที่ปรับแล้ว (normalized) — อาจต่างจาก "R&D-capitalized ROIC" บรรทัดแรกของ audit trail ซึ่งเป็นค่าก่อน normalize',

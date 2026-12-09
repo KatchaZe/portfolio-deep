@@ -486,33 +486,57 @@ def _scope_problem(e):
 
 
 # E183 (K9d live refresh 2026-12-09: "store folder: The read operation timed out" cost the
-# consensus import for the whole refresh): a transient failure (timeout, connection reset,
-# 5xx, 429) is tried again READ_RETRIES times after READ_BACKOFF_S seconds; the backoff
-# sleeps add at most sum(READ_BACKOFF_S) = 7 s (each attempt keeps the client's 30 s socket
-# timeout). A scope / 403 / 404 answer is never retried. Every attempt failing returns the
-# LAST error in the detail, with the attempt count.
+# consensus import for the whole refresh): a FAST transient failure is tried again, up to
+# READ_RETRIES times after READ_BACKOFF_S seconds.
+# E188 (K10 verify 2): only fast failures are retried: a connection reset, a 5xx, a 429, or
+# Drive's 403 rateLimitExceeded / userRateLimitExceeded. A timeout is not (the attempt
+# already spent the client's 30 s socket timeout), nor an attempt that took
+# READ_SLOW_ATTEMPT_S or more, nor scope / other 403 / 404. A retry starts only when the
+# time so far + its backoff + the last attempt's length fits in READ_DEADLINE_S (45 s), so
+# the read stays near 45 s in total. If every attempt fails, the detail names the LAST
+# error with the attempt count.
 READ_RETRIES = 2
 READ_BACKOFF_S = (2.0, 5.0)
+READ_DEADLINE_S = 45.0
+READ_SLOW_ATTEMPT_S = 20.0
 _sleep = None           # tests swap in a fake; None = time.sleep
+_clock = None           # tests swap in a fake; None = time.monotonic
+_RATE_LIMIT_REASONS = ("ratelimitexceeded", "userratelimitexceeded")
+
+
+def _status_of(e):
+    status = getattr(getattr(e, "resp", None), "status", None)
+    try:
+        return int(status) if status is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _rate_limited_403(e):
+    text = (str(e) + " " + str(getattr(e, "content", b"") or b"")).lower().replace(" ", "")
+    return any(r in text for r in _RATE_LIMIT_REASONS)
 
 
 def _transient(e):
-    """True for an error worth a second try: a timeout, a reset or refused connection,
-    an HTTP 5xx or 429. A scope problem, 403 or 404 is not."""
+    """True for a FAST error worth a second try: a reset or aborted connection, an HTTP
+    5xx or 429, or a 403 that is Drive's rate limit. A timeout, a scope problem, any other
+    403 and a 404 are not."""
+    status = _status_of(e)
+    if status is not None:
+        if status == 403:
+            return _rate_limited_403(e)
+        return status == 429 or 500 <= status < 600
     if _scope_problem(e):
         return False
-    status = getattr(getattr(e, "resp", None), "status", None)
-    try:
-        status = int(status) if status is not None else None
-    except (TypeError, ValueError):
-        status = None
-    if status is not None:
-        return status == 429 or 500 <= status < 600
-    if isinstance(e, (socket.timeout, TimeoutError, ConnectionError)):
-        return True
     text = str(e).lower()
-    return any(k in text for k in ("timed out", "timeout", "connection reset", "connection aborted",
-                                   "temporarily unavailable", "broken pipe"))
+    # a timeout (socket.timeout, TimeoutError, or a connection error that timed out) is
+    # never retried: that attempt already spent the full socket timeout
+    if "timed out" in text or "timeout" in text:
+        return False
+    if isinstance(e, ConnectionError):
+        return True
+    return any(k in text for k in ("connection reset", "connection aborted", "temporarily unavailable",
+                                   "broken pipe"))
 
 
 def read_store_folder_json(name):
@@ -522,21 +546,30 @@ def read_store_folder_json(name):
 
     status: ok | off (no Drive) | absent (no such file there) | no_folder | no_scope
     (old drive.file-only token, or the folder not shared with the service account)
-    | error | parse. A transient error is retried (E183)."""
+    | error | parse. A fast transient error is retried within READ_DEADLINE_S (E183, E188)."""
     if not enabled():
         return None, READ_OFF, "Google Drive is not configured"
     import time
     sleep = _sleep or time.sleep
+    clock = _clock or time.monotonic
+    t0 = clock()
     attempts = 0
     while True:
         attempts += 1
+        a0 = clock()
         out, exc = _read_store_folder_once(name)
-        if exc is None or not _transient(exc) or attempts > READ_RETRIES:
-            if exc is not None and attempts > 1:
+        took = clock() - a0
+        if exc is None:
+            return out
+        wait = READ_BACKOFF_S[min(attempts - 1, len(READ_BACKOFF_S) - 1)]
+        retry = (_transient(exc) and attempts <= READ_RETRIES and took < READ_SLOW_ATTEMPT_S
+                 and (clock() - t0) + wait + took <= READ_DEADLINE_S)
+        if not retry:
+            if attempts > 1:
                 out = (out[0], out[1], (f"{out[2]} (after {attempts} attempts)")[:240])
             return out
         log.warning("Drive: reading %s failed (attempt %d, retrying): %s", name, attempts, exc)
-        sleep(READ_BACKOFF_S[min(attempts - 1, len(READ_BACKOFF_S) - 1)])
+        sleep(wait)
 
 
 def _read_store_folder_once(name):

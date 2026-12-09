@@ -56,8 +56,9 @@ def projected_ends(ends, n=N_PROJECTED):
     """The filer's next `n` quarter ends after its last SEC end, from its own calendar
     (E181, F61): month-end filers (calendar quarters, ORCL's May year) step three month
     ends at a time; a filer
-    with a year of history repeats the end four quarters back plus its median fiscal-year
-    length (COST 12/12/12/16 weeks: 2025-08-31 + 364 = 2026-08-30, not 05-10 + 91 = 08-09);
+    with a year of history repeats each quarter's length from a year earlier (COST
+    12/12/12/16 weeks: Q4 = 05-10 + 112 = 2026-08-30, not 05-10 + 91 = 08-09), a 53-week
+    year's extra week dropped (E189);
     with less history, its median quarter gap (QUARTER_DAYS when it has one end)."""
     ends = sorted(set(ends))
     if not ends:
@@ -68,11 +69,21 @@ def projected_ends(ends, n=N_PROJECTED):
             out.append(_month_end_after(out[-1]))
         return out
     seq = list(ends)
-    years = [(seq[i] - seq[i - 4]).days for i in range(4, len(seq))][-8:]
-    if years:
-        y = dt.timedelta(days=round(_median(years)))
+    if len(seq) >= 5:
+        # E189 (K10 verify 3): each quarter repeats the length of the same quarter a year
+        # earlier, not a median fiscal-year length (367.5 days after AAPL's 53-week FY23 put
+        # every projection 3-4 days late). A 53-week year's extra week is dropped: when
+        # the same quarter two years back is a week shorter, that length is used; with one
+        # year of history, a 14-week (98-day) quarter counts as 91 days.
         while len(seq) < len(ends) + n:
-            seq.append(seq[-4] + y)
+            k = len(seq)
+            last = (seq[k - 4] - seq[k - 5]).days               # the same quarter a year back
+            two = (seq[k - 8] - seq[k - 9]).days if k >= 9 else None
+            if two is not None and 6 <= last - two <= 8:
+                last = two
+            elif two is None and 97 <= last <= 99:
+                last -= 7
+            seq.append(seq[-1] + dt.timedelta(days=last))
         return seq[len(ends):]
     gaps = [(b - a).days for a, b in zip(seq, seq[1:])][-8:]
     step = dt.timedelta(days=round(_median(gaps)) if gaps else QUARTER_DAYS)
