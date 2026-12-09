@@ -115,8 +115,9 @@ def test_E176_bands_from_the_record_and_strictest_fallback():
     got = E._memory_p_bands({"unc_rating": "Medium"}, {"rating": "High"})
     check(tuple(got) == tuple(med), "record Medium, history High: the Medium (consensus) bands", str(got))
     strict = E._memory_p_bands({}, {"rating": "High"})
-    want = tuple(max(U.BANDS[r][i] for r in ("Low", "Medium", "High", "Very High")) for i in range(4))
-    check(tuple(strict) == want, "no rating stored: the strictest edge of every rating up to Very High", str(strict))
+    # K10 E185: Extreme is included (K9d verify note 2)
+    want = tuple(max(U.BANDS[r][i] for r in ("Low", "Medium", "High", "Very High", "Extreme")) for i in range(4))
+    check(tuple(strict) == want, "no rating stored: the strictest edge of every rating, Extreme included", str(strict))
     # PFE-shaped case: history High is more lenient below zero than consensus Medium
     for mos in (-0.12, -0.14, 0.12, 0.25):
         p_med = E._r_price(100.0, 100 * (1 - mos), [], uncertainty={"rating": "Medium"})

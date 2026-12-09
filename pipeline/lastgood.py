@@ -130,11 +130,14 @@ def remember_consensus_fv(ff, val, today):
     day = str(ff.consensus_as_of or today)[:10]
     # computed_on: the refresh that computed the value, so every split up to it is already
     # in the value and the share count (E175); unc_rating: the consensus model's uncertainty
-    # rating, which P's bands use while the record is in force (E176)
+    # rating, which P's bands use while the record is in force (E176); young_unc_w: the
+    # young-DCF cap weight, the floor of the no-consensus one while the record is in force
     ff.fv_consensus_last = {"value": round(float(fv), 4), "date": day, "source": src,
                             "shares": ff.shares_diluted, "build": config.BUILD,
                             "computed_on": str(today)[:10],
-                            "unc_rating": (getattr(val, "uncertainty", None) or {}).get("rating")}
+                            "unc_rating": (getattr(val, "uncertainty", None) or {}).get("rating"),
+                            # E186: the young-DCF Price-cap weight the consensus model applied
+                            "young_unc_w": (getattr(val, "key_metrics", None) or {}).get("young_uncertain_w")}
     return ff.fv_consensus_last
 
 

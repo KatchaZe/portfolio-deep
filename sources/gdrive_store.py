@@ -485,6 +485,36 @@ def _scope_problem(e):
     return str(status) == "403"
 
 
+# E183 (K9d live refresh 2026-12-09: "store folder: The read operation timed out" cost the
+# consensus import for the whole refresh): a transient failure (timeout, connection reset,
+# 5xx, 429) is tried again READ_RETRIES times after READ_BACKOFF_S seconds; the backoff
+# sleeps add at most sum(READ_BACKOFF_S) = 7 s (each attempt keeps the client's 30 s socket
+# timeout). A scope / 403 / 404 answer is never retried. Every attempt failing returns the
+# LAST error in the detail, with the attempt count.
+READ_RETRIES = 2
+READ_BACKOFF_S = (2.0, 5.0)
+_sleep = None           # tests swap in a fake; None = time.sleep
+
+
+def _transient(e):
+    """True for an error worth a second try: a timeout, a reset or refused connection,
+    an HTTP 5xx or 429. A scope problem, 403 or 404 is not."""
+    if _scope_problem(e):
+        return False
+    status = getattr(getattr(e, "resp", None), "status", None)
+    try:
+        status = int(status) if status is not None else None
+    except (TypeError, ValueError):
+        status = None
+    if status is not None:
+        return status == 429 or 500 <= status < 600
+    if isinstance(e, (socket.timeout, TimeoutError, ConnectionError)):
+        return True
+    text = str(e).lower()
+    return any(k in text for k in ("timed out", "timeout", "connection reset", "connection aborted",
+                                   "temporarily unavailable", "broken pipe"))
+
+
 def read_store_folder_json(name):
     """(parsed JSON or None, status, detail) for the ONE file called `name` whose parent
     is the store's folder: the folder that holds portfolio.json. Nothing else is listed,
@@ -492,35 +522,51 @@ def read_store_folder_json(name):
 
     status: ok | off (no Drive) | absent (no such file there) | no_folder | no_scope
     (old drive.file-only token, or the folder not shared with the service account)
-    | error | parse."""
+    | error | parse. A transient error is retried (E183)."""
     if not enabled():
         return None, READ_OFF, "Google Drive is not configured"
+    import time
+    sleep = _sleep or time.sleep
+    attempts = 0
+    while True:
+        attempts += 1
+        out, exc = _read_store_folder_once(name)
+        if exc is None or not _transient(exc) or attempts > READ_RETRIES:
+            if exc is not None and attempts > 1:
+                out = (out[0], out[1], (f"{out[2]} (after {attempts} attempts)")[:240])
+            return out
+        log.warning("Drive: reading %s failed (attempt %d, retrying): %s", name, attempts, exc)
+        sleep(READ_BACKOFF_S[min(attempts - 1, len(READ_BACKOFF_S) - 1)])
+
+
+def _read_store_folder_once(name):
+    """One attempt: ((json, status, detail), the exception or None)."""
     try:
         folder = _store_folder(_client())
     except Exception as e:
-        return None, READ_ERROR, f"store folder: {e}"[:200]
+        return (None, READ_ERROR, f"store folder: {e}"[:200]), e
     if not folder:
-        return None, READ_NO_FOLDER, "no portfolio.json on Drive and no GDRIVE_FOLDER_ID"
+        return (None, READ_NO_FOLDER, "no portfolio.json on Drive and no GDRIVE_FOLDER_ID"), None
     try:
         rd = _reader_client()
         q = f"name = '{name}' and '{folder}' in parents and trashed = false"
         res = rd.files().list(q=q, spaces="drive", fields="files(id, name, parents)",
                               orderBy="modifiedTime desc", pageSize=5).execute()
         if _read_scope_missing():
-            return None, READ_NO_SCOPE, "token granted: " + " ".join(_reader_creds.granted_scopes)
+            return (None, READ_NO_SCOPE, "token granted: " + " ".join(_reader_creds.granted_scopes)), None
         hits = [f for f in (res or {}).get("files", [])
                 if f.get("name") == name and folder in (f.get("parents") or [])]
         if not hits:
-            return None, READ_ABSENT, f"no {name} in the folder of {REMOTE_NAME}"
+            return (None, READ_ABSENT, f"no {name} in the folder of {REMOTE_NAME}"), None
         data = _download(rd, hits[0]["id"])
     except Exception as e:
         kind = READ_NO_SCOPE if _scope_problem(e) else READ_ERROR
         log.warning("Drive: reading %s failed (%s): %s", name, kind, e)
-        return None, kind, str(e)[:200]
+        return (None, kind, str(e)[:200]), e
     try:
-        return json.loads(data.decode("utf-8")), READ_OK, None
+        return (json.loads(data.decode("utf-8")), READ_OK, None), None
     except Exception as e:
-        return None, READ_PARSE, str(e)[:200]
+        return (None, READ_PARSE, str(e)[:200]), None
 
 
 def status():

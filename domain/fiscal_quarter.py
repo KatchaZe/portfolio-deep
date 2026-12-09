@@ -32,15 +32,65 @@ def _is_calendar_end(x):
     return (x.month, x.day) in ((3, 31), (6, 30), (9, 30), (12, 31))
 
 
+MIN_REPORT_LAG = 10    # a release this soon after a PROJECTED end reports the quarter before it
+N_PROJECTED = 8
+
+
+def _is_month_end(x):
+    return (x + dt.timedelta(days=1)).day == 1
+
+
+def _month_end_after(e, months=3):
+    """The month end `months` after month end e (ORCL 2026-08-31 -> 2026-11-30)."""
+    y, m = divmod(e.year * 12 + (e.month - 1) + months + 1, 12)
+    return dt.date(y, m + 1, 1) - dt.timedelta(days=1)
+
+
+def _median(xs):
+    xs = sorted(xs)
+    n = len(xs)
+    return xs[n // 2] if n % 2 else (xs[n // 2 - 1] + xs[n // 2]) / 2
+
+
+def projected_ends(ends, n=N_PROJECTED):
+    """The filer's next `n` quarter ends after its last SEC end, from its own calendar
+    (E181, F61): month-end filers (calendar quarters, ORCL's May year) step three month
+    ends at a time; a filer
+    with a year of history repeats the end four quarters back plus its median fiscal-year
+    length (COST 12/12/12/16 weeks: 2025-08-31 + 364 = 2026-08-30, not 05-10 + 91 = 08-09);
+    with less history, its median quarter gap (QUARTER_DAYS when it has one end)."""
+    ends = sorted(set(ends))
+    if not ends:
+        return []
+    if all(_is_month_end(e) for e in ends[-4:]):
+        out = [_month_end_after(ends[-1])]
+        while len(out) < n:
+            out.append(_month_end_after(out[-1]))
+        return out
+    seq = list(ends)
+    years = [(seq[i] - seq[i - 4]).days for i in range(4, len(seq))][-8:]
+    if years:
+        y = dt.timedelta(days=round(_median(years)))
+        while len(seq) < len(ends) + n:
+            seq.append(seq[-4] + y)
+        return seq[len(ends):]
+    gaps = [(b - a).days for a, b in zip(seq, seq[1:])][-8:]
+    step = dt.timedelta(days=round(_median(gaps)) if gaps else QUARTER_DAYS)
+    return [ends[-1] + step * (k + 1) for k in range(n)]
+
+
 def period_end(date, period_ends, report_dated=True):
     """(the period end `date` stands for, True when it was moved). `period_ends` are the
     filer's SEC quarter ends (any order, ISO strings). None when `date` is not a date.
-    With `report_dated=False` (Yahoo, Finnhub, Alpha Vantage, the SEC-built tracks) a
-    date one quarter after the last SEC end (QUARTER_DAYS +/- SNAP_DAYS) is the next period
-    end, released before its 10-Q/10-K, and stays (E156: LLY's Q4 row 2026-12-31 was read
-    as a report date, moved onto 2026-09-30 and overwrote the real Q3). Any other date
-    still goes through the report-date rule: Finnhub dates a fiscal quarter by the
-    calendar quarter end after it (ORCL's 2026-08-31 quarter reads 2026-09-30)."""
+    Quarters SEC has not filed yet are the filer's projected ends (projected_ends: its
+    own quarter lengths, E181), not fixed 91-day steps. With `report_dated=False` (Yahoo,
+    Finnhub, Alpha Vantage, the SEC-built tracks) a date within SNAP_DAYS of a projected
+    end is that period end, released before its 10-Q/10-K, and stays (E156: LLY's Q4 row
+    2026-12-31 was read as a report date and overwrote the real Q3; F61: two unfiled
+    quarters put the 12-31 row on 09-29, a second Q3). Any other date goes through the
+    report-date rule: the latest known or projected end before it, within MAX_REPORT_LAG
+    (a projected end only from MIN_REPORT_LAG days on). Finnhub dates a fiscal quarter by
+    the calendar quarter end after it (ORCL's 2026-08-31 quarter reads 2026-09-30)."""
     r = _d(date)
     if r is None:
         return None, False
@@ -49,14 +99,12 @@ def period_end(date, period_ends, report_dated=True):
     if near:
         e = min(near, key=lambda e: abs((r - e).days))
         return e.isoformat(), e != r
-    if not report_dated and ends and abs((r - ends[-1]).days - QUARTER_DAYS) <= SNAP_DAYS:
+    proj = projected_ends(ends)
+    if not report_dated and any(abs((r - p).days) <= SNAP_DAYS for p in proj):
         return r.isoformat(), False
-    before = [e for e in ends if e < r]
-    if before:
-        e = before[-1]
-        # released before SEC has this quarter: step on a quarter at a time
-        while (r - e).days > MAX_REPORT_LAG and e + dt.timedelta(days=QUARTER_DAYS) < r:
-            e = e + dt.timedelta(days=QUARTER_DAYS)
+    cands = [e for e in ends if e < r] + [p for p in proj if (r - p).days >= MIN_REPORT_LAG]
+    if cands:
+        e = max(cands)
         if (r - e).days <= MAX_REPORT_LAG:
             return e.isoformat(), True
         return r.isoformat(), False

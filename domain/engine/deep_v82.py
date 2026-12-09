@@ -1100,7 +1100,7 @@ REMEMBERED_FV_KEEPS_NO_CONSENSUS_P = False
 # uses, edge by edge, the strictest of Low..Very High. When the record does not bind, a flag
 # and a card chip say the bands come from it.
 FV_BANDS_TEXT = "คะแนน Price ใช้เกณฑ์ MoS แบบมี consensus จาก FV ที่จำไว้"
-_STRICT_RATINGS = ("Low", "Medium", "High", "Very High")
+_STRICT_RATINGS = ("Low", "Medium", "High", "Very High", "Extreme")   # E185: Extreme included
 
 
 def _memory_p_bands(rec, uncertainty):
@@ -1369,9 +1369,9 @@ class DeepV82Engine(DeepEngine):
         # E167: without consensus P, the MoS caps and the rating read the lower of the FV and
         # the last consensus-backed FV; the card still shows anc.value
         fv_scored, fv_mem = _scored_value(f, anc.value)
+        young_w = _young_uncertain_w(anc, f)
         scores = _pillars(f, cap, gr, pv, fv_scored, ex, notes, ctype, memory_in_force=bool(anc.value) and remembered_consensus_fv(f) is not None,
-                          young_uncertain=bool((anc.ydcf or {}).get("uncertain"))
-                          and anc.method.startswith("Young-Company"),
+                          young_uncertain=young_w,
                           uncertainty=unc)
         comp, reco = _overall(f, scores, notes, unc, anc, fv_scored=fv_scored)
 
@@ -2081,8 +2081,20 @@ def _priced_in(f, cap, gr, rf, ctype=CompanyType.STANDARD):
                                  roic_term=gr.roic_term)
     else:
         tmargin, tm_label, tm_anchored = young
+        # E182 (F42): a loss-making firm whose FCFF DCF has a target margin is priced on
+        # that margin, not on the industry or generic one (HOG: DCF 13.5%, reverse DCF ran
+        # at a generic 25%). terminal_margin() stays for a firm the DCF cannot build.
+        # read-only here: the flags _dcf_inputs writes belong to the model that values the row
+        saved = list(f.flags)
+        dcf_kw = (_dcf_inputs(f, cap, gr, ctype, rf) if (cap.mcap and m_now is not None) else None)
+        f.flags[:] = saved
+        if dcf_kw and (dcf_kw[0].get("margin_target") or 0) > 0:
+            tmargin = dcf_kw[0]["margin_target"]
+            tm_label = (f"terminal margin {tmargin*100:.1f}% (the FCFF DCF's target margin: "
+                        f"{dcf_kw[1].get('margin_target')})")
+            tm_anchored = True
         # "anchored" does not mean the firm's own margin survived the clamp
-        if "CAPPED" in tm_label or "FLOORED" in tm_label:
+        elif "CAPPED" in tm_label or "FLOORED" in tm_label:
             _add_flag(f, tm_label)
         # a pre-profit firm has no margin of its own for the forward model to hold
         rdcf = reverse_dcf(price=f.price, shares=f.shares_diluted, revenue=f.revenue, rev_1y=rev_1y,
@@ -2488,6 +2500,23 @@ def _normal_margin(f):
     target margin from the firm's sustainable margin, not one year: on TTM alone the
     2026 managed-care trough was valued forever (ELV 2.8% vs a 5.2% median)."""
     return own_normal_margin(_margin_history(f))
+
+
+COVERAGE_TTM_WARN = ("EBIT TTM ติดลบหรือเป็นศูนย์: ความสามารถชำระดอกเบี้ยจริงวันนี้ {ttm}× "
+                     "(Kd และ WACC ใน DCF ยังใช้ EBIT ที่ margin ปกติ {dcf}×)")
+
+
+def _coverage_display(f, cap):
+    """kd_coverage_ttm_x: TTM EBIT / interest. kd_coverage_shown_x: the TTM figure when that
+    EBIT is <= 0 (with kd_coverage_warn), else the DCF's coverage. Display only (E180)."""
+    oi, ie = f.operating_income, f.interest_expense
+    ttm = (oi / ie) if (oi is not None and ie and ie > 0) else None
+    dcf = cap.coverage
+    neg = oi is not None and oi <= 0 and ttm is not None
+    return {"kd_coverage_ttm_x": round(ttm, 2) if ttm is not None else None,
+            "kd_coverage_shown_x": round(ttm, 2) if neg else (round(dcf, 2) if dcf is not None else None),
+            "kd_coverage_warn": (COVERAGE_TTM_WARN.format(ttm=f"{ttm:.1f}", dcf=f"{dcf:.1f}" if dcf is not None else "–")
+                                 if neg else None)}
 
 
 # E127/E131: the synthetic rating's coverage reads the scoring EBIT ("scoring") or the DCF's
@@ -3448,13 +3477,41 @@ def _pillars(f, cap, gr, pv, anchor_value, ex, notes, ctype=CompanyType.STANDARD
         P = NEUTRAL_SCORE
     # A young-company value with a wide or loss-making band anchors (v8.6) but cannot
     # call the stock cheap.
-    if young_uncertain and P is not None and P > NEUTRAL_SCORE:
-        notes.append(f"P young-DCF uncertain={NEUTRAL_SCORE - P:+.2f}")
-        P = NEUTRAL_SCORE
+    # E186 (F64): `young_uncertain` is a weight 0-1 (band ratio 3x -> 4x, 1 for every other
+    # blocked reason); P moves that share of the way down to neutral, so P has no jump
+    # where the chip switches on (HIMS 4.5 -> 2.5 on a +0.84% FV move)
+    w_y = float(young_uncertain or 0.0)
+    if w_y > 0 and P is not None and P > NEUTRAL_SCORE:
+        cut = _q2(_D(repr(w_y * (P - NEUTRAL_SCORE))))
+        if cut > 0:
+            notes.append(f"P young-DCF uncertain (weight {w_y:.2f})={-cut:+.2f}")
+            P = _q2(_D(repr(P)) - _D(repr(cut)))
+            if w_y < 1:
+                _add_flag(f, (f"young-company DCF value band is nearing the 4x limit: Price is "
+                              f"pulled {w_y:.0%} of the way to neutral {NEUTRAL_SCORE} (E186)"))
     if no_cons and P is not None and P > NO_CONSENSUS_P_CAP:
         notes.append(f"P no-consensus growth (historical only)={NO_CONSENSUS_P_CAP - P:+.2f}")
         P = NO_CONSENSUS_P_CAP
     return {"D": D, "E_exec": E_exec, "E_econ": E_econ, "P": P}
+
+
+def _young_uncertain_w(anc, f=None):
+    """0-1 weight of the young-DCF Price cap (E186); 0 unless the young model anchors.
+    Without consensus, while a remembered consensus FV is in force, never below the weight
+    the consensus model applied (stored with the record as young_unc_w): the history
+    model's narrower band must not lift P at the same scored FV (HIMS 2.62 -> 2.64). A
+    record without the field (written before K10) counts as weight 1, the strictest."""
+    y = anc.ydcf or {}
+    if not anc.method.startswith("Young-Company"):
+        return 0.0
+    w = 1.0 if y.get("uncertain") else float(y.get("uncertain_w") or 0.0)
+    if f is not None and anc.value and remembered_consensus_fv(f) is not None:
+        rec = getattr(f, "fv_consensus_last", None) or {}
+        # a record written before K10 has no weight: the strictest, as for its bands (E176)
+        rw = rec.get("young_unc_w", 1.0) if "young_unc_w" in rec else 1.0
+        if isinstance(rw, (int, float)):
+            w = max(w, min(1.0, float(rw)))
+    return w
 
 
 def _overall(f, scores, notes, unc=None, anc=None, fv_scored=None):
@@ -3551,6 +3608,11 @@ def _key_metrics(f, cap, gr, dil, pv, pi, ex, fv_disagreement, ctype=CompanyType
             "kd_pct": _pct(cap.kd_pre, 2),                       # pre-tax
             "kd_after_pct": _pct(cap.kd_pre * (1 - cap.tax), 2) if cap.kd_pre else None,
             "kd_coverage_x": round(cap.coverage, 2) if cap.coverage is not None else None,
+            "young_uncertain_w": _young_uncertain_w(anc) if anc else None,
+            # F27/E180: what the card shows. The DCF's Kd/WACC keep the coverage above (on
+            # the DCF's EBIT, E131); with a TTM EBIT at or below 0 the card shows the TTM
+            # coverage (<= 0x) and a warning instead of the normal-margin coverage (COST 131x)
+            **_coverage_display(f, cap),
             "roic_pct": _pct(cap.roic, 2),
             # what the card prints beside WACC and the spread was built from: I2
             # requires the same number

@@ -6,6 +6,7 @@ const KM_TIP={
   'Ke':'Cost of equity = Rf + beta x (ERP + country risk premium)',
   'WACC':'Ke x (E/V) + Kd-after-tax x (D/V) — the bar ROIC has to clear',
   'Kd a-t':'Cost of debt after tax = (Rf + default spread) x (1 - tax)',
+  'Coverage':'Interest coverage = EBIT / interest. Kd reads it on the DCF EBIT (normal margin); with a TTM EBIT at or below 0 the chip shows the TTM figure and a warning (E180)',
   'ROE':'ธนาคาร/ประกัน: ROE = กำไรสุทธิ / equity ต้นปี (เงินฝากคือวัตถุดิบ ไม่ใช่ทุน)',
   'Ke (bar)':'ธนาคาร/ประกัน: ใช้ Ke เป็นต้นทุนเงินทุน (WACC ไม่มีความหมาย)',
   'ROIC*':'ROIC ที่ปรับแล้ว (normalized) — อาจต่างจาก "R&D-capitalized ROIC" บรรทัดแรกของ audit trail ซึ่งเป็นค่าก่อน normalize',
@@ -82,10 +83,11 @@ function deepDrawer(x){
   const chips=(fin
     ?[['Ke',signedPct(km.ke_pct)],['ROE',signedPct(km.roic_pct)],['Spread',signedPct(km.spread_pct)],['EVA',evaTxt]]
     :[['Ke',signedPct(km.ke_pct)],['WACC',signedPct(km.wacc_pct)],['Kd a-t',signedPct(km.kd_after_pct)],
+      ['Coverage',km.kd_coverage_shown_x!=null?plainNum(km.kd_coverage_shown_x,1)+'×'+(km.kd_coverage_warn?' ⚠':''):'&mdash;'],
       ['ROIC*',signedPct(km.roic_adj_pct!=null?km.roic_adj_pct:km.roic_pct)],['Spread',signedPct(km.spread_pct)],['EVA',evaTxt],
       ['Beta',km.beta!=null?plainNum(km.beta,2):'&mdash;'],['CRP',km.crp_pct!=null?km.crp_pct+'%':'&mdash;'],
       ['SBC % rev',km.sbc_pct_of_rev!=null?km.sbc_pct_of_rev+'%':'&mdash;'],['Justified P/E',km.justified_pe!=null?km.justified_pe+'×':'&mdash;']])
-    .map(c=>metricCard(c[0],c[1])).join('')+`<div class="kchip" title="Earnings quality (cash conversion / accruals / SBC)"><span class="cap">Earnings quality</span><b>${esc(x.eq_verdict||'—')}</b></div>`;
+    .map(c=>metricCard(c[0],c[1])).join('')+(km.kd_coverage_warn?`<div class="note warn" role="note">⚠ ${esc(km.kd_coverage_warn)}</div>`:'')+`<div class="kchip" title="Earnings quality (cash conversion / accruals / SBC)"><span class="cap">Earnings quality</span><b>${esc(x.eq_verdict||'—')}</b></div>`;
   const sp=km.spread_pct, roic=km.roic_adj_pct!=null?km.roic_adj_pct:km.roic_pct;
   const moat=sp==null?null:sp>=10?['--bull','Moat กว้าง','ROIC สูงกว่าต้นทุนเงินทุนมาก — มีความได้เปรียบชัด']:sp>=0?['--base','Moat แคบ','สร้างมูลค่าเหนือทุนได้ แต่ส่วนต่างไม่มาก']:['--bear','ไม่มี moat','ROIC ต่ำกว่า WACC — ยิ่งโตยิ่งทำลายมูลค่า'];
   const tW=km.terminal_wacc_pct??km.wacc_pct, tR=km.terminal_roic_pct, inc=km.incremental_roic_pct;

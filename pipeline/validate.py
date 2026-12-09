@@ -280,10 +280,26 @@ def _assumption_flags(ff):
         # the right UNIT for a depositary listing, but derived, not filed
         ff.flags.append("shares outstanding derived from market cap / price "
                         "(SEC count missing or in a different share unit)")
-    if ff.tax_rate_defaulted:
-        ff.flags.append("tax rate defaults to 21% (no usable filing data)")
+    w = ff.tax_rate_weight
+    if w <= 0:
+        ff.flags.append("tax rate defaults to 21% (no usable filing data)"
+                        if not _tax_base_small(ff) else
+                        "tax rate 21%: pre-tax income is too close to 0 for its effective rate (E179)")
+    elif w < 1:
+        ff.flags.append("tax rate %.1f%%: the effective rate is blended %.0f%% toward 21%% "
+                        "(pre-tax income near 0, E179)" % (ff.tax_rate * 100, (1 - w) * 100))
     if ff.growth_lt is None:
         ff.flags.append("growth missing → defaults to 8% (assumption)")
+
+
+def _tax_base_small(ff):
+    """The filed rate exists (0-60% on a pre-tax profit) but the base ramp zeroed it."""
+    from domain.facts import blended_tax_rate, effective_tax_rate
+    from domain.one_time import ADDBACK_TAX_RATE
+    ibt, txe, add = ff.income_before_tax, ff.tax_expense, ff.one_time_addback
+    if add and ibt is not None and txe is not None:
+        ibt, txe = ibt + add, txe + add * ADDBACK_TAX_RATE
+    return effective_tax_rate(ibt, txe) is not None and blended_tax_rate(ibt, txe, None)[1] > 0
 
 
 NO_PATH_PENALTY = 8
