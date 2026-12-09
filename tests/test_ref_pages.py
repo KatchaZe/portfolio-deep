@@ -165,7 +165,8 @@ def test_ref_k8_matches_the_code():
     _has("pillar-p", "เพิ่ม %s จุด" % g(shift * 100), "ไม่เกิน %s" % g(E.NO_CONSENSUS_P_CAP))
     _has("one-time", "4 ไตรมาสเดียวกับรายได้ TTM", "PEP")
     _has("consensus-source", "ภายใน %d วัน" % CS.REPORTED_YEAR_SLACK_DAYS, "สกุลที่บริษัทรายงาน")
-    _has("earn-row", "%d ± %d วัน" % (FQ.QUARTER_DAYS, FQ.SNAP_DAYS), "2026-05-10 = Q2'26")
+    # K10 E181: unfiled quarters come from the filer's projected ends, within SNAP_DAYS
+    _has("earn-row", "ภายใน %d วันจากงวดที่คาด" % FQ.SNAP_DAYS, "2026-05-10 = Q2'26")
     print("Ref K8 entries match the code OK")
 
 
@@ -225,6 +226,31 @@ def test_ref_k9d_matches_the_code():
     for code in LG.FV_DOUBT_WARNS:
         _has("no-consensus", code)
     print("Ref K9d entries match the code OK")
+
+
+def test_ref_k10_matches_the_code():
+    """Round K10: tax blend (E179), coverage display (E180), projected quarter ends (E181), the
+    reverse-DCF margin (E182), the import retry (E183), the uncertainty line (E184), the
+    strictest fallback with Extreme (E185) and the young-DCF ramp (E186)."""
+    from domain import facts as FA
+    from domain.engine import deep_v82 as E
+    from domain.engine import young_dcf as Y
+    from sources import gdrive_store as G
+    assert (FA.TAX_BASE_LO, FA.TAX_BASE_HI, FA.TAX_RATE_TAPER, FA.TAX_RATE_CEIL) == (0.0025, 0.01, 0.50, 0.60)
+    _has("one-time", "0.25% ของรายได้", "1% ของรายได้", "50% ถึง 60%", "$569.28")
+    assert "EBIT TTM ติดลบหรือเป็นศูนย์" in E.COVERAGE_TTM_WARN
+    _has("kd", "EBIT TTM ติดลบหรือเป็นศูนย์", "131×", "HOG แสดง −12.0×")
+    _has("earn-row", "12/12/12/16 สัปดาห์", "2026-08-30 ไม่ใช่ 08-09", "2 ไตรมาสยังไม่ยื่น")
+    _has("revdcf", "HOG 25% → 13.5%", "ACHC 25% → 11.6%")
+    assert (G.READ_RETRIES, G.READ_BACKOFF_S) == (2, (2.0, 5.0))
+    _has("consensus-source", "ลองใหม่ 2 ครั้งหลัง 2 และ 5 วินาที", "403 หรือ 404")
+    src = open(os.path.join(ROOT, "static", "js", "card_value.js"), encoding="utf-8").read()
+    assert "เกณฑ์เข้มที่สุด" in src and "จาก FV ที่จำไว้" in src
+    _has("uncertainty", "เกณฑ์เข้มที่สุด", "จาก FV ที่จำไว้ 2026-11-19; โมเดลประวัติ High", "75% / 40% / −5% / −25%")
+    assert "Extreme" in E._STRICT_RATINGS
+    assert (Y.BAND_RAMP_LO, Y.BAND_MAX_RATIO) == (3.0, 4.0)
+    _has("young", "3 เท่าไม่กด ถึง 4 เท่ากดเต็ม", "HIMS ช่วง 3.94 เท่า: P 2.62")
+    print("Ref K10 entries match the code OK")
 
 
 def test_ref_thresholds_equal_the_code():

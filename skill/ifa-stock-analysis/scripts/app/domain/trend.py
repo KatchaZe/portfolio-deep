@@ -32,7 +32,7 @@ not the adjusted numbers a company presents on its earnings call.
 """
 import datetime as dt
 
-from domain.facts import DEFAULT_TAX_RATE, effective_tax_rate
+from domain.facts import DEFAULT_TAX_RATE, blended_tax_rate
 
 # how far apart the first and last point must be before a row is called a trend
 CAGR_FLAT_PCT = 2.0        # revenue / FCF: |CAGR| <= 2%/yr reads as flat
@@ -298,8 +298,8 @@ def _tax_rate(f):
     """Effective tax rate from either shape, with FinancialFacts' own 0-60% guard."""
     if not isinstance(f, dict):
         return f.tax_rate
-    r = effective_tax_rate(f.get("income_before_tax"), f.get("tax_expense"))
-    if r is not None:
+    r, w = blended_tax_rate(f.get("income_before_tax"), f.get("tax_expense"), f.get("revenue"))
+    if w > 0:
         return r
     return f.get("tax_rate") if isinstance(f.get("tax_rate"), (int, float)) else DEFAULT_TAX_RATE
 

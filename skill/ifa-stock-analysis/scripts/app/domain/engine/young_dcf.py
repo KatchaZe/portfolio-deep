@@ -68,6 +68,11 @@ MC_MARGIN_SPAN_ASSUMED = 0.10
 # move a recommendation if we actually know something. A p90/p10 spread wider than
 # this means the inputs, not the company, are driving the answer.
 BAND_MAX_RATIO = 4.0
+# E186 (F64): the Price cap at neutral ramps in over band ratios BAND_RAMP_LO..BAND_MAX_RATIO
+# (weight 0 -> 1) instead of switching on at 4.0 (HIMS: ratio 3.98 -> 4.02 moved P 4.5 -> 2.5).
+# Every other blocked reason (p10 <= 0, equity <= 0, the liquidation floor) is weight 1;
+# p10 falling to 0 sends the ratio to infinity first, so that edge is continuous too.
+BAND_RAMP_LO = 3.0
 
 
 def survival_probability(cash, cfo, fcff, revenue):
@@ -366,6 +371,12 @@ def evaluate(f, *, g_stable, wacc, roic_term, invested_capital, debt_eff, tax,
         blocked = (f"the value is held at the liquidation floor ${round(distress, 2)} - "
                    f"the going-concern case alone is worth less than net cash")
     uncertain = blocked is not None
+    if uncertain:
+        uncertain_w = 1.0
+    elif band_ratio is not None:
+        uncertain_w = round(min(1.0, max(0.0, (band_ratio - BAND_RAMP_LO) / (BAND_MAX_RATIO - BAND_RAMP_LO))), 4)
+    else:
+        uncertain_w = 0.0
 
     return {
         "going_concern_per_share": round(gc["going_concern_per_share"], 2),
@@ -377,6 +388,7 @@ def evaluate(f, *, g_stable, wacc, roic_term, invested_capital, debt_eff, tax,
         "band_ratio": band_ratio,
         "promote": promote,
         "uncertain": uncertain,
+        "uncertain_w": uncertain_w,
         "blocked_reason": blocked,
         "terminal_share_of_value_pct": (round(gc["pv_terminal"] / gc["firm_value"] * 100, 1)
                                         if gc["firm_value"] else None),

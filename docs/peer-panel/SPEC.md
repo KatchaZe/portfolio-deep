@@ -803,6 +803,36 @@ bands in force. If consensus has fallen during an outage by more than the gap be
 consensus FV (ELV >= 34%, NVO >= 29%, LLY >= 76%), the row can rate one notch above what the new consensus gives (ELV
 x1.30-1.50 SELL -> HOLD), never BUY, never P above 3.5, for at most 180 days from the consensus read.
 
+## Resolutions 2026-12-09b (round K10; audit group A, K9d verification notes 1-2, import retry)
+
+R142 Tax on a near-zero base (E179). The effective rate's weight ramps from 0 at pre-tax income <= 0.25% of revenue to
+1 at >= 1%, and from 1 at a 50% rate to 0 at 60%; the rest is 21%. The rate is continuous in pre-tax income.
+
+R143 Coverage on a TTM loss (E180). The card shows TTM EBIT / interest with a Thai warning when TTM EBIT <= 0; Kd and
+WACC keep the coverage on the DCF's EBIT (R96).
+
+R144 Unfiled quarters (E181). Quarters after the last SEC end are the filer's projected ends (three month ends for a
+month-end filer, the end a year back plus its median fiscal-year length otherwise), never fixed 91-day steps.
+
+R145 Reverse DCF margin (E182). The reverse DCF runs to the FCFF DCF's target margin whenever the DCF builds one;
+terminal_margin() (industry, then a generic 25% with its flag) only when it does not. Display and verdict only.
+
+R146 Import read retry (E183). Two retries after 2 s and 5 s for a timeout, reset, 5xx or 429; never for scope, 403
+or 404; the status detail names the last error.
+
+R147 The uncertainty line (E184) names the rating whose edges P used and its source while a record is in force.
+
+R148 Strictest fallback (E185) is the edge-wise max over Low..Extreme. R139's "never above" now holds for Extreme.
+
+R149 Young-DCF cap (E186). P moves w of the way to neutral, w = ramp(value-band ratio, 3x, 4x), 1 for every other
+blocked reason; without consensus, w is at least the stored consensus weight (1 for a record without one).
+
+Open after round K10: F17 and F25 (deferred by the user). F23's MU year-1 consensus peak (user decision). F19's
+non-monotone own-median range (accepted by the user, inherent to the continuous blend). The liquidation-floor reason
+in the young cap is still all-or-nothing. K9d verify notes 3-4 (pre-K9d records keep the K9c split defect; a split
+dated on computed_on with pre-split shares) are bounded and documented. A month-end projection drifts up to 7 days
+for 53-week filers until SEC files (snapped then). Earlier opens unchanged.
+
 Open after round K9d: R141's limitation (accepted). UNH keeps its 3.5-cap steps. A watchlist name promoted to holdings
 starts without a record. Earlier opens unchanged.
 

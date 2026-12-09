@@ -22,6 +22,35 @@ def effective_tax_rate(income_before_tax, tax_expense):
     return None
 
 
+# F63/E179: an effective rate over a pre-tax income near zero is noise, not a rate
+# (MOH: +$0.052B pre-tax on $44B revenue after the impairment add-back = 58%). The
+# weight on the computed rate ramps from 0 at TAX_BASE_LO to 1 at TAX_BASE_HI of
+# revenue, and from 1 at TAX_RATE_TAPER to 0 at the 60% ceiling, so the rate is
+# continuous in pre-tax income (no cliff at 0, at the band edges or at 60%).
+TAX_BASE_LO, TAX_BASE_HI = 0.0025, 0.01
+TAX_RATE_TAPER, TAX_RATE_CEIL = 0.50, 0.60
+
+
+def _ramp(x, lo, hi):
+    return 0.0 if x <= lo else 1.0 if x >= hi else (x - lo) / (hi - lo)
+
+
+def blended_tax_rate(income_before_tax, tax_expense, revenue, default=DEFAULT_TAX_RATE):
+    """(rate, weight): weight x the effective rate + (1 - weight) x the default.
+    weight 0 = the default alone (a loss, a rate outside 0-60%, or pre-tax income at or
+    below 0.25% of revenue); 1 = the effective rate alone (pre-tax >= 1% of revenue and
+    rate <= 50%). Without revenue the base ramp is skipped (weight from the rate alone)."""
+    ibt, txe = income_before_tax, tax_expense
+    if ibt is None or txe is None or ibt <= 0:
+        return default, 0.0
+    r = txe / ibt
+    if r < 0 or r > TAX_RATE_CEIL:
+        return default, 0.0
+    w_base = _ramp(ibt / revenue, TAX_BASE_LO, TAX_BASE_HI) if revenue and revenue > 0 else 1.0
+    w = w_base * (1.0 - _ramp(r, TAX_RATE_TAPER, TAX_RATE_CEIL))
+    return w * r + (1.0 - w) * default, w
+
+
 @dataclass
 class FinancialFacts:
     ticker: str
@@ -274,16 +303,25 @@ class FinancialFacts:
     def tax_rate(self):
         """Effective rate on the same pre-tax income the EBIT describes. The one-time
         charges added back to EBIT come back with the tax they saved: CELH's $413M
-        restructuring left an 8.8% rate on an EBIT that no longer carried it."""
-        r = self._sourced_tax_rate()
-        return DEFAULT_TAX_RATE if r is None else r
+        restructuring left an 8.8% rate on an EBIT that no longer carried it. Blended
+        toward 21% when that pre-tax income is near zero (blended_tax_rate, E179)."""
+        return self._tax_blend()[0]
 
-    def _sourced_tax_rate(self):
+    def _tax_blend(self):
         from domain.one_time import ADDBACK_TAX_RATE
         ibt, txe, add = self.income_before_tax, self.tax_expense, self.one_time_addback
         if add and ibt is not None and txe is not None:
             ibt, txe = ibt + add, txe + add * ADDBACK_TAX_RATE
-        return effective_tax_rate(ibt, txe)
+        return blended_tax_rate(ibt, txe, self.revenue)
+
+    def _sourced_tax_rate(self):
+        r, w = self._tax_blend()
+        return r if w > 0 else None
+
+    @property
+    def tax_rate_weight(self):
+        """Weight on the filed effective rate (0 = all default, 1 = all filed)."""
+        return self._tax_blend()[1]
 
     @property
     def tax_rate_defaulted(self):
