@@ -2506,6 +2506,8 @@ COVERAGE_WARN_BELOW = 1.5     # E190: TTM EBIT / interest under this warns
 COVERAGE_TTM_WARN = ("ความสามารถชำระดอกเบี้ยจริงวันนี้ต่ำ: EBIT TTM ÷ ดอกเบี้ย = {ttm}× "
                      "(ต่ำกว่า 1.5×; ติดลบหรือเป็นศูนย์ = EBIT TTM ไม่พอจ่าย) "
                      "Kd และ WACC ใน DCF ยังใช้ EBIT ที่ margin ปกติ {dcf}×")
+COVERAGE_DCF_WARN = ("ความสามารถชำระดอกเบี้ยต่ำแม้ที่ margin ปกติ: EBIT ของ DCF ÷ ดอกเบี้ย = {dcf}× "
+                     "(ต่ำกว่า 1.5×; EBIT TTM ÷ ดอกเบี้ย = {ttm}×)")
 
 
 def _coverage_display(f, cap):
@@ -2518,11 +2520,17 @@ def _coverage_display(f, cap):
     dcf = cap.coverage
     vals = [x for x in (ttm, dcf) if x is not None]
     shown = min(vals) if vals else None
-    warn = ttm is not None and ttm < COVERAGE_WARN_BELOW
+    fmt = lambda x: f"{x:.1f}" if x is not None else "–"
+    if ttm is not None and ttm < COVERAGE_WARN_BELOW:
+        warn = COVERAGE_TTM_WARN.format(ttm=fmt(ttm), dcf=fmt(dcf))
+    elif dcf is not None and dcf < COVERAGE_WARN_BELOW:
+        # E197 (K10b verify 4): the chip shows the DCF figure below 1.5x, so it warns too
+        warn = COVERAGE_DCF_WARN.format(ttm=fmt(ttm), dcf=fmt(dcf))
+    else:
+        warn = None
     return {"kd_coverage_ttm_x": round(ttm, 2) if ttm is not None else None,
             "kd_coverage_shown_x": round(shown, 2) if shown is not None else None,
-            "kd_coverage_warn": (COVERAGE_TTM_WARN.format(ttm=f"{ttm:.1f}", dcf=f"{dcf:.1f}" if dcf is not None else "–")
-                                 if warn else None)}
+            "kd_coverage_warn": warn}
 
 
 # E127/E131: the synthetic rating's coverage reads the scoring EBIT ("scoring") or the DCF's

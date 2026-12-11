@@ -61,8 +61,8 @@ TASKS = (
     ("ไม่จัดอันดับ: เหตุผลอยู่ใน flag (uncertainty Extreme · มูลค่า liquidation · terminal เกิน 100% · TTM ไม่ครบ)", ["rating"]),
   )),
   ("deploy", "รับอัปเดตและ deploy", "bundle → merge → Manual Deploy → Refresh", (
-    ("ไฟล์ .bundle จะอยู่ในโฟลเดอร์ Stock Screening เช่น round-k10b-2026-12-09.bundle (ต้องมี round-k9d อยู่แล้ว: 7e16029)", []),
-    ("ใน repo บนเครื่อง: git fetch \"<path>/round-k10b-2026-12-09.bundle\" round-k10b แล้ว git merge FETCH_HEAD บน main และรัน python run_tests.py (ท้ายผลบอกว่า data/portfolio.json ไม่ถูกแก้)", []),
+    ("ไฟล์ .bundle จะอยู่ในโฟลเดอร์ Stock Screening เช่น round-k10c-2026-12-11.bundle (ต้องมี main ที่ ca8a295 อยู่แล้ว)", []),
+    ("ใน repo บนเครื่อง: git fetch \"<path>/round-k10c-2026-12-11.bundle\" round-k10c แล้ว git merge FETCH_HEAD บน main และรัน python run_tests.py (ท้ายผลบอกว่า data/portfolio.json ไม่ถูกแก้)", []),
     ("ถ้าอัปเดตเปลี่ยนสิทธิ์ Google Drive (เช่น round K7) ทำตาม docs/drive_reauth.md ก่อน deploy", ["drive"]),
     ("git push ขึ้น GitHub แล้วเปิด Render → service ของแอป → Manual Deploy → Deploy latest commit", []),
     ("เมื่อ deploy เสร็จ เปิดแอปแล้วกด Ctrl+F5 ดู Build stamp ท้ายหน้าว่าตรงกับ server", ["build-stamp"]),

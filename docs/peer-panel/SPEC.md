@@ -844,6 +844,21 @@ R154 Tax above 50%: no normalized rate (E192, user decision C, 2026-12-11). A fi
 $349 SELL -> $442 HOLD). GILD (filed 62.6% TTM) stays at 50%, FV $84.61, SELL / AVOID, until its acquired IPR&D leaves
 the TTM.
 
+## Resolutions 2026-12-11a (round K10c; the live import timeout after a deploy, K10b verification notes)
+
+R155 One Drive client per thread (E193). No httplib2.Http is shared across threads; credentials are shared.
+
+R156 Store folder (E193): GDRIVE_FOLDER_ID, else the parent learned by the pull's _find_id; a lookup only when neither
+is known.
+
+R157 Import-read time (E194): every call <= min(15 s, time left); a new attempt only with >= 5 s left; 45 s is a hard
+cap. Retries: fast failures up to 2 (R151); a folder-lookup timeout once; a read timeout never.
+
+R158 Coverage warning (E197): TTM < 1.5x or DCF coverage < 1.5x.
+
+Open after round K10c: as after K10b. The other Drive paths (push, aux pulls) keep the 30 s client timeout and no
+deadline; with per-thread clients they no longer stall one another.
+
 Open after round K10b: as after K10. Decided (R154): the 50% ceiling stays above 60%; GILD SELL / AVOID until its IPR&D leaves the TTM. MOH at a 0.3% base: FV +0.08% as the filed rate rises from 40% to 50% (the
 after-tax Kd in WACC; NOT RATED, P unchanged). A negative filed rate on a profit still uses 21% (pre-existing). A
 53-week year still ahead splits EPS / REV until SEC files.

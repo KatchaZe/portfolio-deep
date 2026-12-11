@@ -242,8 +242,12 @@ def test_ref_k10_matches_the_code():
     _has("kd", "ความสามารถชำระดอกเบี้ยจริงวันนี้ต่ำ", "ต่ำกว่า 1.5×", "131×", "HOG แสดง −12.0×", "AXON TTM 0.6×")
     _has("earn-row", "12/12/12/16 สัปดาห์", "2026-08-30 ไม่ใช่ 08-09", "2 ไตรมาสยังไม่ยื่น")
     _has("revdcf", "HOG 25% → 13.5%", "ACHC 25% → 11.6%")
-    assert (G.READ_RETRIES, G.READ_BACKOFF_S, G.READ_DEADLINE_S, G.READ_SLOW_ATTEMPT_S) == (2, (2.0, 5.0), 45.0, 20.0)
-    _has("consensus-source", "2 ครั้งหลัง 2 และ 5 วินาที", "รวมไม่เกิน 45 วินาที", "ไม่ลองซ้ำเมื่อ timeout", "403 rate limit")
+    assert (G.READ_RETRIES, G.READ_BACKOFF_S, G.READ_DEADLINE_S, G.META_TIMEOUT_S, G.MIN_ATTEMPT_S) == (2, (2.0, 5.0), 45.0, 15.0, 5.0)
+    _has("consensus-source", "2 ครั้งหลัง 2 และ 5 วินาที", "ไม่เกิน 45 วินาทีจริง", "timeout ไม่เกิน 15 วินาที",
+         "ลองใหม่ได้ 1 ครั้ง", "403 rate limit", "client Drive ของตัวเอง")
+    from domain.engine import deep_v82 as E2
+    assert "EBIT ของ DCF" in E2.COVERAGE_DCF_WARN
+    _has("kd", "ความสามารถชำระดอกเบี้ยต่ำแม้ที่ margin ปกติ")
     _has("earn-row", "AAPL หลังปีงบ 2023", "2024-03-30")
     src = open(os.path.join(ROOT, "static", "js", "card_value.js"), encoding="utf-8").read()
     assert "เกณฑ์เข้มที่สุด" in src and "จาก FV ที่จำไว้" in src
