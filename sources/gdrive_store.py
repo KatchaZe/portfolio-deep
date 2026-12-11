@@ -23,6 +23,7 @@ import json
 import socket
 import logging
 import datetime as _dt
+import threading
 
 log = logging.getLogger("portfolio.gdrive")
 
@@ -56,9 +57,13 @@ _SCOPES = [SCOPE_FILE, SCOPE_READ]       # what tools/get_gdrive_token mints
 # portfolio.json (E151). So only the import reader holds the read scope.
 _STORE_SCOPES = {"oauth": [SCOPE_FILE], "sa": [SCOPE_FILE], None: [SCOPE_FILE]}
 
-_service = None          # cached Drive client
-_reader = None           # cached client with the read scope (import file only)
+_service = None          # a client injected by tests; production keeps one per thread (E193)
+_reader = None           # likewise for the read-scope client (import file only)
+_store_creds = None      # shared credentials (thread-safe enough: a race refreshes twice)
 _reader_creds = None     # its credentials: granted_scopes is known after the first call
+_tls = threading.local()  # E193: per-thread Drive clients, so no httplib2.Http crosses threads
+_creds_lock = threading.Lock()
+CLIENT_TIMEOUT_S = 30.0
 _store_folder_id = None  # the folder that holds portfolio.json, once found
 _ids = {}                # remote name -> cached Drive file id (None = not found)
 _enabled = None          # None = not probed yet
@@ -122,27 +127,50 @@ def _build(creds):
         import httplib2
         from google_auth_httplib2 import AuthorizedHttp
         return build("drive", "v3", cache_discovery=False,
-                     http=AuthorizedHttp(creds, http=httplib2.Http(timeout=30)))
+                     http=AuthorizedHttp(creds, http=httplib2.Http(timeout=CLIENT_TIMEOUT_S)))
     except ImportError:                     # very old client libs
         return build("drive", "v3", credentials=creds, cache_discovery=False)
 
 
+# E193 (live 2026-12-09 and 2026-12-11, the first refresh after a deploy: "store folder: The
+# read operation timed out"): ONE cached client was shared by every thread. httplib2.Http
+# keeps one connection per host in an unlocked dict, so the push worker uploading
+# fmp_cache.json (after each FMP fetch of a cold refresh) and a fetch worker looking up
+# the store folder used the same socket; one thread's response was read by the other and
+# the loser waited out the 30 s timeout. Each thread now builds its own client (its own
+# Http) over shared credentials.
 def _client():
-    """Build (and cache) the authenticated Drive client for portfolio.json and the
-    app's own auxiliary files."""
-    global _service
-    if _service is None:
-        _service = _build(_credentials(_STORE_SCOPES[_auth_mode()]))
-    return _service
+    """The authenticated Drive client for portfolio.json and the app's own auxiliary
+    files: one per thread (E193). A client injected as _service (tests) wins."""
+    global _store_creds
+    if _service is not None:
+        return _service
+    svc = getattr(_tls, "store", None)
+    if svc is None:
+        with _creds_lock:
+            if _store_creds is None:
+                _store_creds = _credentials(_STORE_SCOPES[_auth_mode()])
+        svc = _tls.store = _build(_store_creds)
+    return svc
 
 
 def _reader_client():
-    """The client with drive.readonly. Used by read_store_folder_json ONLY."""
-    global _reader, _reader_creds
-    if _reader is None:
-        _reader_creds = _credentials(_SCOPES)
-        _reader = _build(_reader_creds)
-    return _reader
+    """The client with drive.readonly, one per thread. Used by read_store_folder_json ONLY."""
+    global _reader_creds
+    if _reader is not None:
+        return _reader
+    svc = getattr(_tls, "reader", None)
+    if svc is None:
+        with _creds_lock:
+            if _reader_creds is None:
+                _reader_creds = _credentials(_SCOPES)
+        svc = _tls.reader = _build(_reader_creds)
+    return svc
+
+
+def _reset_clients():
+    """Drop this thread's cached clients (tests)."""
+    _tls.__dict__.clear()
 
 
 def _read_scope_missing():
@@ -162,13 +190,18 @@ def _find_id(svc, name):
     """Locate `name` (inside GDRIVE_FOLDER_ID when set); cache the id."""
     if _ids.get(name):
         return _ids[name]
+    global _store_folder_id
     q = f"name = '{name}' and trashed = false"
     if _folder():
         q += f" and '{_folder()}' in parents"
-    res = svc.files().list(q=q, spaces="drive", fields="files(id, name)",
+    res = svc.files().list(q=q, spaces="drive", fields="files(id, name, parents)",
                            pageSize=1).execute()
     files = res.get("files", [])
     _ids[name] = files[0]["id"] if files else None
+    # E193: the startup pull learns the store's folder in the same call, so the
+    # consensus import never needs its own lookup
+    if name == REMOTE_NAME and files and (files[0].get("parents") or []):
+        _store_folder_id = files[0]["parents"][0]
     return _ids[name]
 
 
@@ -458,18 +491,28 @@ READ_OFF, READ_OK, READ_ABSENT = "off", "ok", "absent"
 READ_NO_FOLDER, READ_NO_SCOPE, READ_ERROR, READ_PARSE = "no_folder", "no_scope", "error", "parse"
 
 
-def _store_folder(svc):
-    """The folder that holds portfolio.json (its parent), else GDRIVE_FOLDER_ID, else None."""
+def _store_folder(svc, before_call=None):
+    """GDRIVE_FOLDER_ID when set, else the folder that holds portfolio.json: cached when
+    the pull's _find_id saw it (E193), else one lookup (list with parents; a get on an id
+    cached without them). None when neither exists."""
     global _store_folder_id
+    if _folder():
+        return _folder()
     if _store_folder_id:
         return _store_folder_id
+    if before_call and not _ids.get(REMOTE_NAME):
+        before_call(svc)
     fid = _find_id(svc, REMOTE_NAME)
+    if _store_folder_id:
+        return _store_folder_id
     if fid:
+        if before_call:
+            before_call(svc)
         parents = (svc.files().get(fileId=fid, fields="parents").execute() or {}).get("parents") or []
         if parents:
             _store_folder_id = parents[0]
             return _store_folder_id
-    return _folder()
+    return None
 
 
 def _scope_problem(e):
@@ -485,23 +528,53 @@ def _scope_problem(e):
     return str(status) == "403"
 
 
-# E183 (K9d live refresh 2026-12-09: "store folder: The read operation timed out" cost the
-# consensus import for the whole refresh): a FAST transient failure is tried again, up to
-# READ_RETRIES times after READ_BACKOFF_S seconds.
-# E188 (K10 verify 2): only fast failures are retried: a connection reset, a 5xx, a 429, or
-# Drive's 403 rateLimitExceeded / userRateLimitExceeded. A timeout is not (the attempt
-# already spent the client's 30 s socket timeout), nor an attempt that took
-# READ_SLOW_ATTEMPT_S or more, nor scope / other 403 / 404. A retry starts only when the
-# time so far + its backoff + the last attempt's length fits in READ_DEADLINE_S (45 s), so
-# the read stays near 45 s in total. If every attempt fails, the detail names the LAST
-# error with the attempt count.
+# E183 (K9d live refresh 2026-12-09) / E188 (K10 verify 2) / E194 (K10c): the import read.
+# A fast failure (reset, 5xx, 429, Drive's 403 rate limit) is retried, up to READ_RETRIES
+# times after READ_BACKOFF_S. The folder lookup, a cheap metadata call, is retried once
+# even after a timeout (the live failure was a lookup stalled by a shared connection,
+# E193). Every HTTP call of the read runs with a socket timeout of
+# min(META_TIMEOUT_S, time left to READ_DEADLINE_S), and no attempt starts with less than
+# MIN_ATTEMPT_S left, so READ_DEADLINE_S is a hard cap (K10b verify 1: it was an estimate).
+# Every attempt failing: the detail names the LAST error with the attempt count.
 READ_RETRIES = 2
 READ_BACKOFF_S = (2.0, 5.0)
 READ_DEADLINE_S = 45.0
-READ_SLOW_ATTEMPT_S = 20.0
+META_TIMEOUT_S = 15.0
+MIN_ATTEMPT_S = 5.0
 _sleep = None           # tests swap in a fake; None = time.sleep
 _clock = None           # tests swap in a fake; None = time.monotonic
 _RATE_LIMIT_REASONS = ("ratelimitexceeded", "userratelimitexceeded")
+
+
+class ReadDeadline(TimeoutError):
+    """The import read's hard deadline was reached before a call could start."""
+
+
+def _http_of(svc):
+    h = getattr(svc, "_http", None)
+    return getattr(h, "http", h)
+
+
+def _set_timeout(svc, secs):
+    """This thread's socket timeout for `svc`'s next calls (its Http is not shared, E193):
+    the Http's own and every pooled connection's. Tests read current_timeout()."""
+    _tls.timeout = secs
+    h = _http_of(svc)
+    if h is None or not hasattr(h, "timeout"):
+        return
+    h.timeout = secs
+    for c in (getattr(h, "connections", None) or {}).values():
+        c.timeout = secs
+        sock = getattr(c, "sock", None)
+        if sock is not None:
+            try:
+                sock.settimeout(secs)
+            except OSError:
+                pass
+
+
+def current_timeout():
+    return getattr(_tls, "timeout", None)
 
 
 def _status_of(e):
@@ -539,6 +612,11 @@ def _transient(e):
                                    "broken pipe"))
 
 
+def _is_timeout(e):
+    text = str(e).lower()
+    return isinstance(e, (socket.timeout, TimeoutError)) or "timed out" in text or "timeout" in text
+
+
 def read_store_folder_json(name):
     """(parsed JSON or None, status, detail) for the ONE file called `name` whose parent
     is the store's folder: the folder that holds portfolio.json. Nothing else is listed,
@@ -546,60 +624,73 @@ def read_store_folder_json(name):
 
     status: ok | off (no Drive) | absent (no such file there) | no_folder | no_scope
     (old drive.file-only token, or the folder not shared with the service account)
-    | error | parse. A fast transient error is retried within READ_DEADLINE_S (E183, E188)."""
+    | error | parse. Retries and the hard READ_DEADLINE_S: see above (E183, E188, E194)."""
     if not enabled():
         return None, READ_OFF, "Google Drive is not configured"
     import time
     sleep = _sleep or time.sleep
     clock = _clock or time.monotonic
-    t0 = clock()
-    attempts = 0
-    while True:
-        attempts += 1
-        a0 = clock()
-        out, exc = _read_store_folder_once(name)
-        took = clock() - a0
-        if exc is None:
-            return out
-        wait = READ_BACKOFF_S[min(attempts - 1, len(READ_BACKOFF_S) - 1)]
-        retry = (_transient(exc) and attempts <= READ_RETRIES and took < READ_SLOW_ATTEMPT_S
-                 and (clock() - t0) + wait + took <= READ_DEADLINE_S)
-        if not retry:
-            if attempts > 1:
-                out = (out[0], out[1], (f"{out[2]} (after {attempts} attempts)")[:240])
-            return out
-        log.warning("Drive: reading %s failed (attempt %d, retrying): %s", name, attempts, exc)
-        sleep(wait)
-
-
-def _read_store_folder_once(name):
-    """One attempt: ((json, status, detail), the exception or None)."""
+    deadline = clock() + READ_DEADLINE_S
+    attempts, folder_timeouts = 0, 0
     try:
-        folder = _store_folder(_client())
+        while True:
+            attempts += 1
+            out, exc, stage = _read_store_folder_once(name, clock, deadline)
+            if exc is None:
+                return out
+            wait = READ_BACKOFF_S[min(attempts - 1, len(READ_BACKOFF_S) - 1)]
+            folder_timeout = stage == "folder" and _is_timeout(exc) and not isinstance(exc, ReadDeadline)
+            retry = (attempts <= READ_RETRIES
+                     and (_transient(exc) or (folder_timeout and folder_timeouts == 0))
+                     and deadline - clock() - wait >= MIN_ATTEMPT_S)
+            if not retry:
+                if attempts > 1:
+                    out = (out[0], out[1], (f"{out[2]} (after {attempts} attempts)")[:240])
+                return out
+            folder_timeouts += folder_timeout
+            log.warning("Drive: reading %s failed (attempt %d, %s, retrying): %s", name, attempts, stage, exc)
+            sleep(wait)
+    finally:
+        for svc in (getattr(_tls, "store", None), getattr(_tls, "reader", None), _service, _reader):
+            if svc is not None:
+                _set_timeout(svc, CLIENT_TIMEOUT_S)
+
+
+def _read_store_folder_once(name, clock, deadline):
+    """One attempt: ((json, status, detail), the exception or None, the stage it failed in)."""
+    def budget(svc):
+        left = deadline - clock()
+        if left < 1.0:
+            raise ReadDeadline(f"import read deadline {READ_DEADLINE_S:.0f}s reached")
+        _set_timeout(svc, min(META_TIMEOUT_S, left))
+    try:
+        folder = _store_folder(_client(), before_call=budget)
     except Exception as e:
-        return (None, READ_ERROR, f"store folder: {e}"[:200]), e
+        return (None, READ_ERROR, f"store folder: {e}"[:200]), e, "folder"
     if not folder:
-        return (None, READ_NO_FOLDER, "no portfolio.json on Drive and no GDRIVE_FOLDER_ID"), None
+        return (None, READ_NO_FOLDER, "no portfolio.json on Drive and no GDRIVE_FOLDER_ID"), None, "folder"
     try:
         rd = _reader_client()
+        budget(rd)
         q = f"name = '{name}' and '{folder}' in parents and trashed = false"
         res = rd.files().list(q=q, spaces="drive", fields="files(id, name, parents)",
                               orderBy="modifiedTime desc", pageSize=5).execute()
         if _read_scope_missing():
-            return (None, READ_NO_SCOPE, "token granted: " + " ".join(_reader_creds.granted_scopes)), None
+            return (None, READ_NO_SCOPE, "token granted: " + " ".join(_reader_creds.granted_scopes)), None, "read"
         hits = [f for f in (res or {}).get("files", [])
                 if f.get("name") == name and folder in (f.get("parents") or [])]
         if not hits:
-            return (None, READ_ABSENT, f"no {name} in the folder of {REMOTE_NAME}"), None
+            return (None, READ_ABSENT, f"no {name} in the folder of {REMOTE_NAME}"), None, "read"
+        budget(rd)
         data = _download(rd, hits[0]["id"])
     except Exception as e:
         kind = READ_NO_SCOPE if _scope_problem(e) else READ_ERROR
         log.warning("Drive: reading %s failed (%s): %s", name, kind, e)
-        return (None, kind, str(e)[:200]), e
+        return (None, kind, str(e)[:200]), e, "read"
     try:
-        return (json.loads(data.decode("utf-8")), READ_OK, None), None
+        return (json.loads(data.decode("utf-8")), READ_OK, None), None, "read"
     except Exception as e:
-        return (None, READ_PARSE, str(e)[:200]), None
+        return (None, READ_PARSE, str(e)[:200]), None, "read"
 
 
 def status():

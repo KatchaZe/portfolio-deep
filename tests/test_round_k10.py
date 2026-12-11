@@ -375,12 +375,13 @@ def test_E183_E188_import_read_retries_fast_errors_only():
         d = flaky(FakeDrive([PORTFOLIO, IMPORT]), side, list(errs), cost)
         return _with_drive(d, lambda: g.read_store_folder_json("consensus_import.json"))
     try:
-        doc, status, why = run("store", [socket.timeout("The read operation timed out")], cost=30.0)
+        # K10c E194: a timeout in the folder lookup (store side) is retried once; on the read it is not
+        doc, status, why = run("reader", [socket.timeout("The read operation timed out")], cost=15.0)
         check(status == "error" and slept == [] and "timed out" in why and "attempts" not in why,
               "a timeout is not retried (it already took the 30 s socket timeout)", f"{status} {why} {slept}")
-        doc, status, why = run("store", [RuntimeError("socket timed out")])
+        doc, status, why = run("reader", [RuntimeError("socket timed out")])
         check(status == "error" and slept == [], "a timeout named only in the text is not retried either", f"{why} {slept}")
-        doc, status, why = run("store", [ConnectionError("Connection timed out")])
+        doc, status, why = run("reader", [ConnectionError("Connection timed out")])
         check(status == "error" and slept == [], "a connection error that timed out is not retried", f"{why} {slept}")
         doc, status, why = run("store", [ConnectionResetError("Connection reset by peer")])
         check(status == "ok" and doc is not None and slept == [2.0], "a fast connection reset is retried, then reads",
@@ -402,7 +403,8 @@ def test_E183_E188_import_read_retries_fast_errors_only():
         check(now[0] <= g.READ_DEADLINE_S + 1e-9 and slept == [2.0],
               "deadline: 19 s attempts stop before 45 s (one retry only)", f"total {now[0]} {slept}")
         doc, status, why = run("store", [ConnectionResetError("reset")] * 5, cost=21.0)
-        check(slept == [], "an attempt of 20 s or more is not retried", f"{slept}")
+        check(slept == [2.0] and now[0] <= g.READ_DEADLINE_S + 1e-9,
+              "K10c: 21 s attempts get one retry and stop inside the 45 s deadline", f"total {now[0]} {slept}")
     finally:
         g._sleep, g._clock = keep
 
