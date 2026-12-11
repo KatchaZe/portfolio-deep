@@ -856,7 +856,10 @@ cap. Retries: fast failures up to 2 (R151); a folder-lookup timeout once; a read
 
 R158 Coverage warning (E197): TTM < 1.5x or DCF coverage < 1.5x.
 
-Open after round K10c: as after K10b. The other Drive paths (push, aux pulls) keep the 30 s client timeout and no
+R159 One import read per refresh, awaited (E198): every fetch worker waits for the read in flight and uses its
+status; a failed read is read again after 2 minutes, a good one after 10.
+
+Open after round K10c: as after K10b. Set GDRIVE_FOLDER_ID on Render to the folder that holds portfolio.json. The other Drive paths (push, aux pulls) keep the 30 s client timeout and no
 deadline; with per-thread clients they no longer stall one another.
 
 Open after round K10b: as after K10. Decided (R154): the 50% ceiling stays above 60%; GILD SELL / AVOID until its IPR&D leaves the TTM. MOH at a 0.3% base: FV +0.08% as the filed rate rises from 40% to 50% (the
