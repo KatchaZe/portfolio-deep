@@ -231,5 +231,84 @@ def test_E197_coverage_warns_on_a_low_dcf_coverage():
     check(w["kd_coverage_warn"] and "ความสามารถชำระดอกเบี้ยจริงวันนี้ต่ำ" in w["kd_coverage_warn"], "TTM 1.0x: the TTM warning")
 
 
+# --- E198: a failed refresh followed by a successful one leaves no stale flag ---
+def test_E198_workers_wait_for_the_read_and_see_this_refreshs_status():
+    import json
+    import tempfile
+    from sources import consensus_import as ci
+    keep = (dict(ci._state), g.read_store_folder_json)
+    d = tempfile.mkdtemp()
+    path = os.path.join(d, "consensus_import.json")
+    import time as _time
+    clock = _time.time
+
+    def later(secs):                                    # move the last read back in time
+        ci._state["pulled_at"] -= secs
+    try:
+        ci._state.update(pulled_at=None, source=None, key=None, drive={"status": None, "detail": None, "at": None})
+        g.read_store_folder_json = lambda name: (None, "error", "store folder: The read operation timed out")
+        ci.sync_from_drive(path, "consensus_import.json", clock=clock)
+        src = ci.source(path, "consensus_import.json", "2026-12-11")
+        check(src.file_error and "timed out" in src.file_error, "refresh 1 (failed): the file-level reason", str(src.file_error))
+        later(300)                                      # refresh 2, 5 min later (< PULL_MIN_SECS)
+        started, release = threading.Event(), threading.Event()
+        doc = {"schema": "consensus-import/1", "records": []}
+
+        def slow_ok(name):
+            started.set()
+            release.wait(5)
+            return doc, "ok", None
+        g.read_store_folder_json = slow_ok
+        got = {}
+
+        def reader():
+            ci.sync_from_drive(path, "consensus_import.json", clock=clock)
+
+        def worker():
+            started.wait(5)
+            ci.sync_from_drive(path, "consensus_import.json", clock=clock)
+            got["src"] = ci.source(path, "consensus_import.json", "2026-12-11")
+        tr, tw = threading.Thread(target=reader), threading.Thread(target=worker)
+        tr.start(); tw.start()
+        started.wait(5)
+        tw.join(0.3)
+        check(tw.is_alive(), "a second worker waits for the read in flight (it used to go on with the old status)")
+        release.set()
+        tr.join(5); tw.join(5)
+        s2 = got.get("src")
+        check(s2 is not None and not s2.file_error, "refresh 2: no file-level reason after the read succeeded",
+              str(getattr(s2, "file_error", None)))
+        r = s2.refuse("NVO") if hasattr(s2, "refuse") else None
+        check(ci.drive_status()["status"] == "ok", "status ok", str(ci.drive_status()))
+        # a failed read is read again after PULL_FAIL_MIN_SECS, a good one only after PULL_MIN_SECS
+        calls = []
+        g.read_store_folder_json = lambda name: (calls.append(1), (None, "error", "x"))[1]
+        ci.sync_from_drive(path, "consensus_import.json", clock=clock)
+        check(calls == [], "a good read is not repeated within PULL_MIN_SECS", str(calls))
+        later(ci.PULL_MIN_SECS + 1)
+        ci.sync_from_drive(path, "consensus_import.json", clock=clock)
+        ci.sync_from_drive(path, "consensus_import.json", clock=clock)
+        later(ci.PULL_FAIL_MIN_SECS + 1)
+        ci.sync_from_drive(path, "consensus_import.json", clock=clock)
+        check(len(calls) == 2, "after a failed read the next refresh (>= 2 min) reads again", str(calls))
+    finally:
+        ci._state.clear(); ci._state.update(keep[0])
+        g.read_store_folder_json = keep[1]
+
+
+def test_E198_row_flags_after_failed_then_good_refresh():
+    from tests.test_round_k7 import _Env, _import_flags
+    with _Env((None, "error", "store folder: The read operation timed out")) as env:
+        ff = env.run("NVO", None)
+        check(_import_flags(ff) and "timed out" in _import_flags(ff)[0], "failed refresh: NVO has the Thai flag",
+              str(_import_flags(ff)))
+        env.drive_result = ({"schema": "consensus-import/1", "records": []}, "ok", None)
+        ff = env.run("NVO", None)
+        check(_import_flags(ff) == [], "good refresh, NVO not in the file: no stale Thai flag", str(_import_flags(ff)))
+        refs = ff.consensus_sources["refusals"]
+        check(any(r["source"].startswith("import") and r["reason"] == "not in the import file" for r in refs),
+              "the refusal is 'not in the import file'", str(refs))
+
+
 if __name__ == "__main__":
     run_suite(globals(), "ALL ROUND K10C TESTS PASSED")

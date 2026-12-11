@@ -211,9 +211,11 @@ class FileImportSource:
 #  The file on Drive                                                           #
 # --------------------------------------------------------------------------- #
 PULL_MIN_SECS = 600          # a refresh of 41 names reads the file once, not 82 times
+PULL_FAIL_MIN_SECS = 120     # E198: after a failed read ("error") the next refresh reads again
 _state = {"pulled_at": None, "source": None, "key": None,
           "drive": {"status": None, "detail": None, "at": None}}
 _lock = threading.Lock()
+_read_lock = threading.Lock()   # E198: one read at a time; the other workers wait for its result
 
 REAUTH_DOC = "docs/drive_reauth.md"
 # Why there is no usable file, by gdrive_store.read_store_folder_json status. Thai, like
@@ -242,24 +244,34 @@ def why_unavailable(status, detail=None):
 
 def sync_from_drive(path, name, clock=time.time):
     """Copy the Drive file `name` (in the store's folder, where the scheduled task writes
-    it) to `path`, at most every PULL_MIN_SECS. Drive's copy wins: the app never writes
-    this file. No Drive, or no file there, leaves `path` as it is; the read's status is
-    kept for drive_status() and for the row flag."""
-    with _lock:
-        if _state["pulled_at"] is not None and clock() - _state["pulled_at"] < PULL_MIN_SECS:
-            return
-        _state["pulled_at"] = clock()
-    from sources import gdrive_store
-    doc, status, detail = gdrive_store.read_store_folder_json(name)
-    _state["drive"] = {"status": status, "detail": detail,
-                       "at": time.strftime("%Y-%m-%dT%H:%MZ", time.gmtime(clock()))}
-    if doc is None:
-        return
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = f"{path}.{os.getpid()}.tmp"
-    with open(tmp, "w", encoding="utf-8") as fh:
-        json.dump(doc, fh)
-    os.replace(tmp, path)
+    it) to `path`, at most every PULL_MIN_SECS (PULL_FAIL_MIN_SECS after a failed read).
+    Drive's copy wins: the app never writes this file. No Drive, or no file there, leaves
+    `path` as it is; the read's status is kept for drive_status() and for the row flag.
+
+    E198 (live 2026-12-11 15:45Z: NVO and ASML kept "ไม่ได้ใช้ consensus import: ...
+    store folder: The read operation timed out" on a refresh whose read succeeded): the
+    fetch workers run in parallel and the throttle stamp was set BEFORE the read, so every
+    worker but the reader went on at once with the previous refresh's failed status and
+    flagged its row with it. The read now holds _read_lock, the others wait for it, and
+    the stamp and status are written together after the read."""
+    with _read_lock:
+        with _lock:
+            last, st = _state["pulled_at"], (_state["drive"] or {}).get("status")
+            gap = PULL_FAIL_MIN_SECS if st == "error" else PULL_MIN_SECS
+            if last is not None and clock() - last < gap:
+                return
+        from sources import gdrive_store
+        doc, status, detail = gdrive_store.read_store_folder_json(name)
+        if doc is not None:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            tmp = f"{path}.{os.getpid()}.tmp"
+            with open(tmp, "w", encoding="utf-8") as fh:
+                json.dump(doc, fh)
+            os.replace(tmp, path)
+        with _lock:
+            _state["drive"] = {"status": status, "detail": detail,
+                               "at": time.strftime("%Y-%m-%dT%H:%MZ", time.gmtime(clock()))}
+            _state["pulled_at"] = clock()
 
 
 def source(path, name, today, max_age=MAX_AGE_DAYS):
