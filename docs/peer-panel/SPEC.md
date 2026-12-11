@@ -839,7 +839,12 @@ R152 Projected quarters (E189) repeat the same quarter's length a year back, the
 
 R153 Coverage chip (E190) shows min(TTM, DCF coverage) and warns below 1.5x TTM.
 
-Open after round K10b: as after K10. User decision pending: the 50% ceiling above 60% moves GILD (filed 62.6% TTM) from 21% to 50%, FV $107.54 -> $84.61, HOLD -> SELL / AVOID; the alternative (21% above 60%) restores the K9d cliff at 60%. MOH at a 0.3% base: FV +0.08% as the filed rate rises from 40% to 50% (the
+R154 Tax above 50%: no normalized rate (E192, user decision C, 2026-12-11). A filed rate above 50% is used as 50%
+(R150). A normalized multi-year rate was rejected because it inverts FV across the 45-50% band (ELV filed 45% -> 50%:
+$349 SELL -> $442 HOLD). GILD (filed 62.6% TTM) stays at 50%, FV $84.61, SELL / AVOID, until its acquired IPR&D leaves
+the TTM.
+
+Open after round K10b: as after K10. Decided (R154): the 50% ceiling stays above 60%; GILD SELL / AVOID until its IPR&D leaves the TTM. MOH at a 0.3% base: FV +0.08% as the filed rate rises from 40% to 50% (the
 after-tax Kd in WACC; NOT RATED, P unchanged). A negative filed rate on a profit still uses 21% (pre-existing). A
 53-week year still ahead splits EPS / REV until SEC files.
 
