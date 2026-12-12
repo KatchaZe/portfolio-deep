@@ -1827,6 +1827,13 @@ def _capital(f, rf, notes, ctype=CompanyType.STANDARD):
                                  "(การประเมินมูลค่ายังใช้ค่าที่วัดได้จริง)")
     spread = (roic_scored - w) if roic_scored is not None else None
     moat, moat_note = moat_class(roic_map, w)
+    if moat == "wide" and float_funded(f):
+        # D31 (audit 2026-12-13): an insurance carrier's ROIC is high because customer
+        # premiums (float) fund its assets, not because rivals cannot compete: the
+        # ROIC test cannot show a wide moat here, so it is capped at narrow.
+        moat = "narrow"
+        moat_note = (moat_note or "") + " · บริษัทประกัน: ROIC สูงจากเงินลูกค้า (float) จำกัด moat ไว้ที่ narrow"
+        _add_flag(f, "moat capped at narrow: insurance carrier (SIC 63xx), ROIC is lifted by float")
     return _Capital(beta=beta, tax=tax, nopat=nopat, lease=lease, debt_eff=debt_eff, ic=ic,
                     roic=roic, rd=rd, roic_used=roic_used, roic_scored=roic_scored,
                     spread=spread, roic_map=roic_map, mcap=mcap, wacc=w, ke=ke,
@@ -1909,6 +1916,21 @@ def _own_median_roic(roic_now, roic_map):
     n = len(srt)
     med = srt[n // 2] if n % 2 else (srt[n // 2 - 1] + srt[n // 2]) / 2
     return roic_now * med / vals[-1]
+
+
+FLOAT_SIC = range(6300, 6400)     # insurance carriers (health plans 6324 included)
+
+
+def float_funded(f):
+    """An insurance carrier valued as an operating firm (managed care: Damodaran files it
+    under Healthcare Support Services, not a financial industry), read from the SEC SIC.
+    Banks and the insurance industries proper are CompanyType.FINANCIAL already."""
+    sic = getattr(f, "sic", None)
+    code = sic[0] if isinstance(sic, (list, tuple)) and sic else sic
+    try:
+        return int(str(code)[:4]) in FLOAT_SIC
+    except (TypeError, ValueError):
+        return False
 
 
 def _growth(f, cap, acq, rf, ctype=CompanyType.STANDARD):
