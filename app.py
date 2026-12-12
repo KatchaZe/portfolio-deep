@@ -486,6 +486,11 @@ def api_ledger():
     return perf_pipe.ledger_view(st.load())
 
 
+@app.get("/api/fv-track")
+def api_fv_track():
+    return perf_pipe.fv_track_view(st.load())
+
+
 @app.post("/api/ledger/start")
 def api_ledger_start():
     try:

@@ -831,6 +831,20 @@ def attach_panel(ff, val, block, universe, today):
         panel_failed(val, e)
 
 
+def _track_fv(s, t, ff, result, today):
+    """Append this refresh's fair value to s["fv_history"][t]. A failure logs and never
+    blocks the commit (a display record, not an input)."""
+    from domain import fv_track
+    import config
+    try:
+        e = fv_track.entry(result, ff.price, today, build=getattr(config, "BUILD", None),
+                           shares=ff.shares_diluted, revenue=ff.revenue)
+        hist = s.setdefault("fv_history", {})
+        hist[t] = fv_track.record(hist.get(t), e)
+    except Exception as e:                       # never fail a refresh on the record
+        log.warning("%s fv history failed: %s", t, e)
+
+
 def commit_fundamentals(s, fetched, skipped=None, now=None):
     """STORE PHASE, fast merge of fetched results. Caller must hold store.LOCK.
     `skipped` {ticker: reason} this run did not reach: their card keeps the
@@ -848,6 +862,8 @@ def commit_fundamentals(s, fetched, skipped=None, now=None):
         skip.pop(t, None)
         # build-forward revenue beat/miss history (persisted, holdings only)
         rev_track.update(s, t, ff.rev_estimate_curq, ff.revenue_quarters, today)
+        # D16: the FV, its inputs and the price, one entry per day (Performance tab)
+        _track_fv(s, t, ff, s["results"][t], today)
     for t, why in (skipped or {}).items():
         if t in s["facts"]:
             skip[t] = {"at": now, "reason": why}

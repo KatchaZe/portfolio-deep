@@ -21,7 +21,7 @@ const TAB_OPENERS={
   2:()=>loadWatchlist(),
   3:()=>{renderCashStance();loadAllocation();loadRisk();loadScreen();},
   6:()=>loadCorr(),
-  7:()=>loadLedger(),
+  7:()=>{loadLedger();loadFvTrack();},
   8:()=>loadScout(),
 };
 const TAB_ORDER=[1,2,3,6,7,8,4,5];

@@ -39,7 +39,9 @@ _DEFAULT = {"holdings": {}, "watchlist": [], "facts": {}, "results": {},
             # NAV log + flows not yet booked (pipeline/performance.py)
             "performance": {},
             # transactions; once started, holdings and cash are derived from it (domain/ledger)
-            "ledger": {}}
+            "ledger": {},
+            # D16: per ticker, the FV, its inputs and the price per refresh day (domain/fv_track)
+            "fv_history": {}}
 
 _PER_TICKER = ("holdings", "facts", "results", "momentum", "rev_snapshots", "rev_surprises",
                "refreshed_at", "skipped")

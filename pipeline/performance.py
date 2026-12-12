@@ -97,3 +97,12 @@ def ledger_view(s):
                txns=sorted(txns, key=lambda x: (x["date"], x["id"]), reverse=True),
                performance=view(s), withholding=config.DIVIDEND_WITHHOLDING)
     return out
+
+
+def fv_track_view(s):
+    """The Performance tab's fair-value tracking block (D16): every current holding's FV
+    history against its price, and the moves no input explains."""
+    from domain import fv_track
+    import store as store_mod
+    return fv_track.book_summary(s.get("fv_history") or {}, (s.get("holdings") or {}).keys(),
+                                 store_mod.today())
