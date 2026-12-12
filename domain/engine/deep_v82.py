@@ -922,22 +922,32 @@ MOAT_PERIODS = {"none": (3, 8), "narrow": (5, 10), "wide": (7, 12)}
 WIDE_SPREAD = 0.05
 
 
-def moat_class(roic_map, wacc_val, years=5):
+def moat_class(roic_map, wacc_val, years=5, asset_light=()):
     """(class, note) from the competitive advantage period: every one of the last 5
     fiscal years above today's WACC + WIDE_SPREAD = wide, 2 or fewer above WACC = none,
-    else narrow. (None, None) with fewer than CAP_MIN_YEARS contiguous years."""
-    if not roic_map or not wacc_val or wacc_val <= 0:
+    else narrow. (None, None) with fewer than CAP_MIN_YEARS contiguous years.
+    `asset_light`: year ends with positive operating income on zero or negative invested
+    capital (trend.asset_light_years), counted as beating both hurdles (D29)."""
+    if not wacc_val or wacc_val <= 0 or not (roic_map or asset_light):
         return None, None
-    win = trend_mod._window(roic_map, years=years)
+    light = dict(asset_light or {})
+    roic_map = roic_map or {}
+    dates = set(roic_map) | set(light)
+
+    def beats(d, hurdle):
+        return light[d] if d in light else roic_map[d]["roic"] > hurdle * 100
+    win = trend_mod._window(dates, years=years)
     if len(win) < CAP_MIN_YEARS:
         return None, None
-    above = sum(1 for d in win if roic_map[d]["roic"] > wacc_val * 100)
-    wide = sum(1 for d in win if roic_map[d]["roic"] > (wacc_val + WIDE_SPREAD) * 100)
+    above = sum(1 for d in win if beats(d, wacc_val))
+    wide = sum(1 for d in win if beats(d, wacc_val + WIDE_SPREAD))
     n = len(win)
     cls = "wide" if (wide == n and n >= 5) else "none" if above <= 2 else "narrow"
     hi, tot = MOAT_PERIODS[cls]
+    nl = sum(1 for d in win if light.get(d))
     return cls, (f"{above}/{n} ปี ROIC > WACC, {wide}/{n} ปี > WACC + {WIDE_SPREAD * 100:.0f}pp"
-                 f" → moat {cls}: โต {hi} ปี + fade ถึงปี {tot}")
+                 + (f" (รวม {nl} ปีที่กำไรบวกบนเงินลงทุนสุทธิ ≤ 0)" if nl else "")
+                 + f" → moat {cls}: โต {hi} ปี + fade ถึงปี {tot}")
 
 
 def sector_relative(roic_used, sector_roc):
@@ -1852,7 +1862,8 @@ def _capital(f, rf, notes, ctype=CompanyType.STANDARD):
         _add_flag(f, norm_note + " — คะแนน Economics และ ROIC บนการ์ดใช้ค่าที่ normalize แล้ว "
                                  "(การประเมินมูลค่ายังใช้ค่าที่วัดได้จริง)")
     spread = (roic_scored - w) if roic_scored is not None else None
-    moat, moat_note = moat_class(roic_map, w)
+    moat, moat_note = moat_class(roic_map, w, asset_light=trend_mod.asset_light_years(
+        returns_oi_dated(f), getattr(f, "ic_components_dated", None) or {}))
     if moat == "wide" and float_funded(f):
         # D31 (audit 2026-12-13): an insurance carrier's ROIC is high because customer
         # premiums (float) fund its assets, not because rivals cannot compete: the

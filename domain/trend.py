@@ -226,6 +226,23 @@ def roic_series(oi_dated, ic_components, tax_rate):
     return out
 
 
+def asset_light_years(oi_dated, ic_components):
+    """{fiscal-year end: earned} for the years invested capital (debt + equity - cash)
+    is zero or negative (CELH FY2022-24, cash above debt + equity): roic_series drops
+    them (no denominator). earned = positive operating income: the business earns on no
+    net capital, a year the moat test counts as beating the cost of capital; a loss
+    year still counts, as one that did not (D29, audit 2026-12-13)."""
+    oi = _pairs(oi_dated)
+    out = {}
+    for d, comp in (ic_components or {}).items():
+        if d not in oi or not isinstance(comp, dict) or oi[d] is None:
+            continue
+        eq, cash, debt = comp.get("equity"), comp.get("cash"), comp.get("debt") or 0
+        if eq is not None and cash is not None and debt + eq - cash <= 0:
+            out[d] = oi[d] > 0
+    return out
+
+
 def incremental_window(roic_map, years=MAX_YEARS):
     """The window incremental ROIC is measured over: the newest contiguous run of at
     most `years` year-ends, starting at the first year with positive NOPAT in it
