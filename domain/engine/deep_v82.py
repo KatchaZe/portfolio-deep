@@ -26,7 +26,7 @@ ERP = config.ERP             # snapshot at import — do NOT use in calculations
 ERP_AS_OF = config.ERP_AS_OF
 ROIC_TERMINAL = 0.15
 # D22: a wide moat's stable-phase ROIC may sit this far above its industry's (app rule)
-WIDE_TERMINAL_PREMIUM = 0.05
+WIDE_TERMINAL_PREMIUM = 0.03
 REVERSE_HORIZON = 10
 GROWTH_CAP = 0.30
 # The terminal value is NOPAT x (1 - g/ROIC) / (WACC - g): a spread of 2pp makes it
@@ -398,7 +398,7 @@ def dilute(eps, rate, years=1):
     return eps / (1 + rate) ** years
 
 
-def terminal_roic(roic_now, wacc_val, sector_cap=None, moat=None):
+def terminal_roic(roic_now, wacc_val, sector_cap=None, moat=None, own_median=None):
     """Stable-phase ROIC under Damodaran's terminal rules: excess returns fade, a
     durable moat keeps a modest part of its spread, and the cost of capital is the
     floor. So: keep half of today's spread, never above the industry ceiling, never
@@ -416,6 +416,10 @@ def terminal_roic(roic_now, wacc_val, sector_cap=None, moat=None):
         if moat == "none":
             return wacc_val
         own = roic_now if (roic_now is not None and roic_now > 0) else cap
+        if own_median is not None and own_median > 0:
+            # D30: one good year is not the steady state: the lower of today's ROIC and
+            # its 5-year median (on today's adjusted basis)
+            own = min(own, own_median)
         top = cap + (WIDE_TERMINAL_PREMIUM if moat == "wide" else 0.0)
         return max(wacc_val, min(own, top))
     if roic_now is None or wacc_val is None or wacc_val <= 0:
@@ -1797,12 +1801,15 @@ def _capital(f, rf, notes, ctype=CompanyType.STANDARD):
                                       f.interest_expense, oi_cov,
                                       beta_override=beta_t, crp=crp)
     d_ind, kd_spread = getattr(f, "industry_debt_ratio", None), getattr(f, "industry_kd_spread", None)
-    if d_ind is not None and kd_spread is not None and 0 <= d_ind < 1:
-        # D23 (audit 2026-12-12): a stable firm carries its industry's financing, not
-        # today's: the debt weight and the cost of debt move to the Damodaran industry
-        # figures (wacc.html), taxed at the marginal rate; Ke keeps the stable beta.
+    wd_firm = ((debt_eff or 0) / (mcap + (debt_eff or 0))) if mcap else None
+    if (d_ind is not None and kd_spread is not None and 0 <= d_ind < 1
+            and wd_firm is not None and wd_firm > d_ind):
+        # D23 / D28 (audit 2026-12-12): a firm MORE levered than its industry moves to
+        # the industry's financing in the stable phase (debt weight and cost of debt,
+        # Damodaran wacc.html, taxed at the marginal rate; Ke keeps the stable beta). A
+        # firm below it keeps its own: no value is credited for debt it never carried.
         w_term = ke_term * (1 - d_ind) + (rf + kd_spread) * (1 - _MARGINAL_TAX) * d_ind
-    else:
+    elif d_ind is None:
         _add_flag(f, "terminal WACC: no Damodaran industry debt ratio - today's capital "
                      "structure and cost of debt carried into the stable phase")
     if abs(beta_t - beta) > 0.4:
@@ -1888,6 +1895,22 @@ class _Growth(NamedTuple):
     g_stable: float
 
 
+def _own_median_roic(roic_now, roic_map):
+    """The firm's 5-year median ROIC on today's (R&D / lease adjusted) basis: today's ROIC
+    x (raw 5-year median / raw latest year). The raw map supplies the shape only, the
+    adjusted figure the level (as normalized_roic). None with < 4 contiguous years."""
+    if roic_now is None or roic_now <= 0 or not roic_map:
+        return None
+    win = trend_mod._window(roic_map, years=5)
+    vals = [roic_map[d]["roic"] for d in win]
+    if len(vals) < NORMALIZE_MIN_YEARS or vals[-1] <= 0:
+        return None
+    srt = sorted(vals)
+    n = len(srt)
+    med = srt[n // 2] if n % 2 else (srt[n // 2 - 1] + srt[n // 2]) / 2
+    return roic_now * med / vals[-1]
+
+
 def _growth(f, cap, acq, rf, ctype=CompanyType.STANDARD):
     """Terminal ROIC, the growth the valuation may assume, realised revenue growth,
     trailing EPS, and the stable-phase Ke and growth."""
@@ -1901,7 +1924,8 @@ def _growth(f, cap, acq, rf, ctype=CompanyType.STANDARD):
     # discounted at: today's higher WACC as the floor handed a high-beta firm excess
     # returns forever (TSLA: terminal ROIC 13.9% against a 10.6% stable WACC)
     roic_term = terminal_roic(own_roic, cap.wacc_term, sector_roic,
-                              moat=None if ctype is CompanyType.FINANCIAL else (cap.moat or "narrow"))
+                              moat=None if ctype is CompanyType.FINANCIAL else (cap.moat or "narrow"),
+                              own_median=_own_median_roic(own_roic, cap.roic_map))
     if sector_roic and abs(roic_term - sector_roic) < 1e-9 and roic_term > cap.wacc_term:
         _add_flag(f, f"terminal ROIC {roic_term*100:.1f}% set by industry ceiling (Damodaran ROC)")
 
@@ -2224,8 +2248,12 @@ def _dcf_sales_to_capital(f, cap):
 # year 2 with the LAST row whatever its coverage (MSFT's year-5 30.1% held its DCF
 # growth at 24.9% for five years).
 # D4 (audit 2026-12-12): consensus drives years 1-2 only; the DCF fades from there to the
-# stable rate by the end of the moat's growth period (fcff_dcf)
+# stable rate by the end of the moat's growth period. The analysts' own years 3-5, read
+# under the old coverage rules, are a CEILING on that fade, never a floor: dropping a
+# decelerating out-year must not let the extrapolation run above what analysts forecast
+# (NVDA: consensus 18%, 9%, 7% in years 3-5 against a 30% fade start).
 PATH_MIN_ANALYSTS_NEAR, PATH_MIN_ANALYSTS_FAR, PATH_MAX_YEARS = 3, 10, 2
+OUTYEAR_CEILING_YEARS = 5
 # An out-year (3-5) that re-accelerates by more than this over the year before is a
 # provider artefact, not a forecast: FMP's TSLA FY2029 row read +54% after +19% (the
 # quarterly sum is about +15%), MSFT's FY2031 +30% after +17%. Held at the year before.
@@ -2287,7 +2315,7 @@ def ntm_rebase(f, rows):
     return out
 
 
-def consensus_growth_path(f, held=None, rebase=True):
+def consensus_growth_path(f, held=None, rebase=True, max_years=None):
     """Consensus revenue growth year by year: [g1, g2, ...], as reported up to
     CONSENSUS_SANITY_CAP (GROWTH_CAP bounds only the extrapolated years, in fcff_dcf).
     Years 1-2 need PATH_MIN_ANALYSTS_NEAR or the path stops there. Years 3-5 with
@@ -2303,7 +2331,7 @@ def consensus_growth_path(f, held=None, rebase=True):
     if rebase:
         rows = ntm_rebase(f, rows)
     path = []
-    for i, (g, n) in enumerate(rows[:PATH_MAX_YEARS]):
+    for i, (g, n) in enumerate(rows[:(max_years or PATH_MAX_YEARS)]):
         if g is None:
             break
         g = _clamp(g, -0.05, CONSENSUS_SANITY_CAP)
@@ -2452,7 +2480,17 @@ def _dcf_revenue_growth(f, gr, cyc=None, weight=0.0, total_years=fcff_dcf.TOTAL_
                 + (f" (peak weight {weight:.2f})" if weight < 1 else ""), "consensus")
     if path:
         src = f.provenance.get("rev_growth_path") or "consensus"
-        return path, f"consensus revenue growth ({src}, {len(path)}y)", "consensus"
+        full = _faded_path(path, gr.g_stable, total_years, GROWTH_CAP, years=total_years - 1)
+        ceil = consensus_growth_path(f, max_years=OUTYEAR_CEILING_YEARS)
+        capped = list(path)
+        for i in range(len(path), len(ceil)):
+            capped.append(min(full[i], ceil[i]))
+        # past the analysts' years the fade restarts from where the capped path ended
+        capped = _faded_path(capped, gr.g_stable, total_years, GROWTH_CAP, years=total_years - 1)
+        note = (f"; analysts' years {len(path) + 1}-{len(ceil)} cap the fade"
+                if any(c < g - 1e-9 for c, g in zip(capped, full)) else "")
+        return capped, (f"consensus revenue growth ({src}, {len(path)}y), then a fade to "
+                        f"{gr.g_stable*100:.1f}%{note}"), "consensus"
     g, note = organic_growth(f)
     if g is None:
         real = [x for x in (gr.rev_growth_yoy, gr.actual_3y) if x is not None]
