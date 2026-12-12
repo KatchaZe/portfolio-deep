@@ -18,12 +18,15 @@ from . import scenarios as scenarios_mod
 from . import financial as financial_mod
 from . import uncertainty as uncertainty_mod
 from .contract import DeepEngine, Valuation
+from sources.damodaran import MARGINAL_TAX_US as _MARGINAL_TAX  # noqa: E402
 
 # Functions read config.ERP / config.ERP_AS_OF at call time so the dashboard's
 # Assumptions override applies without a restart. These snapshots are reference only.
 ERP = config.ERP             # snapshot at import — do NOT use in calculations
 ERP_AS_OF = config.ERP_AS_OF
 ROIC_TERMINAL = 0.15
+# D22: a wide moat's stable-phase ROIC may sit this far above its industry's (app rule)
+WIDE_TERMINAL_PREMIUM = 0.05
 REVERSE_HORIZON = 10
 GROWTH_CAP = 0.30
 # The terminal value is NOPAT x (1 - g/ROIC) / (WACC - g): a spread of 2pp makes it
@@ -395,7 +398,7 @@ def dilute(eps, rate, years=1):
     return eps / (1 + rate) ** years
 
 
-def terminal_roic(roic_now, wacc_val, sector_cap=None):
+def terminal_roic(roic_now, wacc_val, sector_cap=None, moat=None):
     """Stable-phase ROIC under Damodaran's terminal rules: excess returns fade, a
     durable moat keeps a modest part of its spread, and the cost of capital is the
     floor. So: keep half of today's spread, never above the industry ceiling, never
@@ -404,6 +407,17 @@ def terminal_roic(roic_now, wacc_val, sector_cap=None):
     `sector_cap` is Damodaran's industry ROIC (sources/damodaran.py); without it the
     ceiling is ROIC_TERMINAL = 15%, close to his market-wide adjusted figure."""
     cap = sector_cap if (sector_cap and sector_cap > 0) else ROIC_TERMINAL
+    if moat is not None and wacc_val is not None and wacc_val > 0:
+        # D2 / D22 (audit 2026-12-12): the stable-phase return follows the measured moat.
+        # none: excess returns are competed away, ROIC = the stable cost of capital.
+        # narrow: the industry's return, never above the firm's own.
+        # wide: up to WIDE_TERMINAL_PREMIUM over the industry, never above the firm's own.
+        # The cost of capital is the floor in every case.
+        if moat == "none":
+            return wacc_val
+        own = roic_now if (roic_now is not None and roic_now > 0) else cap
+        top = cap + (WIDE_TERMINAL_PREMIUM if moat == "wide" else 0.0)
+        return max(wacc_val, min(own, top))
     if roic_now is None or wacc_val is None or wacc_val <= 0:
         # No ROIC to fade from: start at the market-average default and let the
         # industry figure only pull it down (an industry ROIC of 77% would be a gift).
@@ -1146,7 +1160,10 @@ def remembered_consensus_fv(f):
 
 
 def _scored_value(f, anchor_value):
-    """(the FV that P, the MoS caps and the rating read, memory block or None)."""
+    """(the FV that P, the MoS caps and the rating read, memory block or None).
+    D24 (audit 2026-12-12): the remembered consensus FV is retired; a row without an
+    analyst path is rated on its own FV with one notch more uncertainty."""
+    return anchor_value, None
     mem = remembered_consensus_fv(f) if anchor_value else None
     if mem is None or mem[0] >= anchor_value:
         return anchor_value, None
@@ -1366,14 +1383,21 @@ class DeepV82Engine(DeepEngine):
         unc = uncertainty_mod.assess(
             scen, anc.ydcf,
             floor="Very High" if anc.method.startswith("Young-Company") else None)
+        if _no_consensus(f, anc.value):
+            # D24: no analyst revenue path - one notch more uncertainty is the only haircut
+            unc = uncertainty_mod.bump(unc, "no consensus")
+            if unc.get("bumped_from"):
+                _add_flag(f, (f"{NO_CONSENSUS_BADGE}: uncertainty {unc['bumped_from']} -> "
+                              f"{unc['rating']}, so the rating needs MoS >= "
+                              f"{unc['add_min_mos']*100:.0f}% for BUY"))
         # E167: without consensus P, the MoS caps and the rating read the lower of the FV and
         # the last consensus-backed FV; the card still shows anc.value
         fv_scored, fv_mem = _scored_value(f, anc.value)
         young_w = _young_uncertain_w(anc, f)
-        scores = _pillars(f, cap, gr, pv, fv_scored, ex, notes, ctype, memory_in_force=bool(anc.value) and remembered_consensus_fv(f) is not None,
+        scores = _pillars(f, cap, gr, pv, fv_scored, ex, notes, ctype, memory_in_force=False,
                           young_uncertain=young_w,
                           uncertainty=unc)
-        comp, reco = _overall(f, scores, notes, unc, anc, fv_scored=fv_scored)
+        comp, reco = _overall(f, scores, notes, unc, anc, fv_scored=fv_scored, cap=cap)
 
         # EVA on ONE basis: the measured return on the capital it was measured on
         # (R&D-capitalized ROIC x R&D-capitalized capital). The median-damped scoring
@@ -1601,6 +1625,8 @@ class _Capital(NamedTuple):
     scoring_basis: str = "ttm"              # "normal" at w 1, "blend" for 0 < w < 1, "ttm" at w 0 (E130)
     trend_w: float = 0.0                    # E130 trend weight (trend_weight)
     trend_d: Optional[float] = None         # its d, pt (None with no year-ago quarter)
+    moat: Optional[str] = None              # D5: the one moat class (moat_class), None = < 4 years
+    moat_note: Optional[str] = None
 
 
 def relevered_beta(beta_unlevered, debt, equity_mktcap, marginal_tax=None):
@@ -1770,6 +1796,15 @@ def _capital(f, rf, notes, ctype=CompanyType.STANDARD):
     w_term, ke_term, _, _ = wacc_true(rf, beta, mcap, debt_eff or None, f.cash, tax,
                                       f.interest_expense, oi_cov,
                                       beta_override=beta_t, crp=crp)
+    d_ind, kd_spread = getattr(f, "industry_debt_ratio", None), getattr(f, "industry_kd_spread", None)
+    if d_ind is not None and kd_spread is not None and 0 <= d_ind < 1:
+        # D23 (audit 2026-12-12): a stable firm carries its industry's financing, not
+        # today's: the debt weight and the cost of debt move to the Damodaran industry
+        # figures (wacc.html), taxed at the marginal rate; Ke keeps the stable beta.
+        w_term = ke_term * (1 - d_ind) + (rf + kd_spread) * (1 - _MARGINAL_TAX) * d_ind
+    else:
+        _add_flag(f, "terminal WACC: no Damodaran industry debt ratio - today's capital "
+                     "structure and cost of debt carried into the stable phase")
     if abs(beta_t - beta) > 0.4:
         _add_flag(f, (f"terminal beta {beta:.2f} -> {beta_t:.2f} (stable-phase risk fade) - "
                       f"FV leans on this assumption"))
@@ -1784,6 +1819,7 @@ def _capital(f, rf, notes, ctype=CompanyType.STANDARD):
         _add_flag(f, norm_note + " — คะแนน Economics และ ROIC บนการ์ดใช้ค่าที่ normalize แล้ว "
                                  "(การประเมินมูลค่ายังใช้ค่าที่วัดได้จริง)")
     spread = (roic_scored - w) if roic_scored is not None else None
+    moat, moat_note = moat_class(roic_map, w)
     return _Capital(beta=beta, tax=tax, nopat=nopat, lease=lease, debt_eff=debt_eff, ic=ic,
                     roic=roic, rd=rd, roic_used=roic_used, roic_scored=roic_scored,
                     spread=spread, roic_map=roic_map, mcap=mcap, wacc=w, ke=ke,
@@ -1791,7 +1827,7 @@ def _capital(f, rf, notes, ctype=CompanyType.STANDARD):
                     ic_val=(rd_v[1] if rd_v else ic_r), roic_measured=roic_measured,
                     roic_ebit=oi_s, roic_ic=ic_s, roic_ic_addback=in_s,
                     scoring_basis=_scoring_basis(oi_s, oi_m, oi_r),
-                    trend_w=trend.w, trend_d=trend.d_pts)
+                    trend_w=trend.w, trend_d=trend.d_pts, moat=moat, moat_note=moat_note)
 
 
 def _financial_capital(f, rf, beta, tax, crp):
@@ -1864,7 +1900,8 @@ def _growth(f, cap, acq, rf, ctype=CompanyType.STANDARD):
     # floored at the STABLE-phase cost of capital, the rate the terminal value is
     # discounted at: today's higher WACC as the floor handed a high-beta firm excess
     # returns forever (TSLA: terminal ROIC 13.9% against a 10.6% stable WACC)
-    roic_term = terminal_roic(own_roic, cap.wacc_term, sector_roic)
+    roic_term = terminal_roic(own_roic, cap.wacc_term, sector_roic,
+                              moat=None if ctype is CompanyType.FINANCIAL else (cap.moat or "narrow"))
     if sector_roic and abs(roic_term - sector_roic) < 1e-9 and roic_term > cap.wacc_term:
         _add_flag(f, f"terminal ROIC {roic_term*100:.1f}% set by industry ceiling (Damodaran ROC)")
 
@@ -2132,7 +2169,6 @@ class _Anchor(NamedTuple):
 
 # Damodaran's marginal tax rate for the stable phase (the US federal + state rate his
 # industry betas are un-levered at).
-from sources.damodaran import MARGINAL_TAX_US as _MARGINAL_TAX  # noqa: E402
 CYCLICAL_MARGIN_YEARS = 3       # years for a cyclical's margin to revert to its median
 # E93 (user decision 2026-11-28): a cyclical's consensus is used for its first two years
 # only (at today's margin); after that margin and growth return to the cycle's normal.
@@ -2187,7 +2223,9 @@ def _dcf_sales_to_capital(f, cap):
 # every broker models, ten for years 3-5, whose coverage thins out. The old rule averaged
 # year 2 with the LAST row whatever its coverage (MSFT's year-5 30.1% held its DCF
 # growth at 24.9% for five years).
-PATH_MIN_ANALYSTS_NEAR, PATH_MIN_ANALYSTS_FAR, PATH_MAX_YEARS = 3, 10, 5
+# D4 (audit 2026-12-12): consensus drives years 1-2 only; the DCF fades from there to the
+# stable rate by the end of the moat's growth period (fcff_dcf)
+PATH_MIN_ANALYSTS_NEAR, PATH_MIN_ANALYSTS_FAR, PATH_MAX_YEARS = 3, 10, 2
 # An out-year (3-5) that re-accelerates by more than this over the year before is a
 # provider artefact, not a forecast: FMP's TSLA FY2029 row read +54% after +19% (the
 # quarterly sum is about +15%), MSFT's FY2031 +30% after +17%. Held at the year before.
@@ -2580,47 +2618,32 @@ def stage_blend(today, own, industry_margin):
     return (1 - w) * stage + w * ownp, w, anchor, stage, ownp
 
 
-def _dcf_target_margin(f, m_now, own=None, m_adj=0.0):
-    """Where today's margin goes in the FCFF DCF (E128):
-        w = stage_weight(own)
-        target = (1 - w) x max(today, min(industry, 10%)) + w x max(today, own)
-    limited at twice the industry margin (a 64% NVDA is not forced down to the reverse
-    DCF's 40% ceiling, which is a forecast of competition, not a normalization). `own`
-    is the 5-year median (its weight reads it raw; the lease add-back `m_adj` is added
-    to it like to today's). Continuous in today's margin, the own median and the
-    industry margin; non-decreasing in today's and the industry's; NOT monotone in the
-    own median where own < min(industry, 10%) (the industry anchor's weight falls).
-    With no industry margin the anchor is the own normal: max(today, own).
-    Returns (margin, label)."""
+def _dcf_target_margin(f, m_now, own=None, m_adj=0.0, moat=None):
+    """Where the FCFF DCF's margin goes, by the measured moat (D3, audit 2026-12-12):
+        own'  = max(today, own 5-year median) (today with no median; the lease add-back
+                `m_adj` is added to the median like to today's)
+        none   -> the industry margin: excess margins are competed away, a thin one
+                  rises to what the industry earns (both directions)
+        narrow -> halfway between own' and the industry margin
+        wide   -> own': a durable advantage holds the firm's own margin
+    With no industry margin the target is own'. An unmeasured moat (< 4 years) reads
+    as narrow, like the DCF's length. Returns (margin, label)."""
     ind = getattr(f, "industry_margin", None)
-    hi = max(TERMINAL_MARGIN_CAP, 2 * ind) if ind and ind > 0 else None
-    # no industry margin: the stage has no anchor but the firm's own normal (E112's
-    # reversion to the 5-year median, as before E128). The weight reads the own median
-    # raw; the lease add-back is added to the median it blends in.
-    target, _, anchor, stage, ownp = stage_blend(m_now, None if own is None else own + m_adj, ind)
-    w = stage_weight(own)
-    target = (1 - w) * stage + w * ownp
-    if hi is not None and target > hi:
-        return hi, f"own {m_now*100:.1f}% held to 2x industry {hi*100:.1f}%"
-    held = f", held to {STAGE_MARGIN_END*100:.0f}%" if (ind or 0) > STAGE_MARGIN_END else ""
-    if anchor is None:
-        if ownp > m_now:
-            return target, (f"5y median {(own + m_adj)*100:.1f}% (today's {m_now*100:.1f}% is below the "
-                            f"firm's own normal)")
-        return target, f"own margin {m_now*100:.1f}%"
-    if w <= 0.0:
-        if stage > m_now:
-            return target, f"industry margin {ind*100:.1f}%{held} (today's {m_now*100:.1f}% is a stage)"
-        return target, f"own margin {m_now*100:.1f}%"
-    if w >= 1.0:
-        if ownp > m_now:
-            return target, (f"5y median {(own + m_adj)*100:.1f}% (today's {m_now*100:.1f}% is below the "
-                            f"firm's own normal)")
-        return target, f"own margin {m_now*100:.1f}%"
-    if abs(stage - ownp) < 1e-12:
-        return target, f"own margin {m_now*100:.1f}%"
-    return target, (f"blend {target*100:.1f}%: {w:.0%} own 5y median {(own + m_adj)*100:.1f}% / "
-                    f"{1-w:.0%} industry {(anchor or 0)*100:.1f}%{held} (today's {m_now*100:.1f}%)")
+    moat = moat or "narrow"
+    ownp = max(m_now, own + m_adj) if own is not None else m_now
+    if not ind or ind <= 0:
+        if own is not None and ownp > m_now + 1e-12:
+            return ownp, (f"5y median {ownp*100:.1f}% (today's {m_now*100:.1f}% is below the "
+                          f"firm's own normal; no industry margin)")
+        return ownp, f"own margin {ownp*100:.1f}% (no industry margin)"
+    if moat == "none":
+        return ind, (f"industry margin {ind*100:.1f}% (moat none: own {ownp*100:.1f}% "
+                     f"converges to the industry)")
+    if moat == "wide":
+        return ownp, f"own margin {ownp*100:.1f}% held (moat wide; industry {ind*100:.1f}%)"
+    t = (ownp + ind) / 2
+    return t, (f"halfway {t*100:.1f}%: own {ownp*100:.1f}% and industry {ind*100:.1f}% "
+               f"(moat narrow)")
 
 
 class _MarginPlan(NamedTuple):
@@ -2632,7 +2655,7 @@ class _MarginPlan(NamedTuple):
     cyc: Optional[object]           # the Cycle, cyclicals only
 
 
-def _margin_plan(f, ctype, m_adj=0.0, oi=None):
+def _margin_plan(f, ctype, m_adj=0.0, oi=None, moat=None):
     """The FCFF DCF's margin path, start and target, from facts alone (no capital):
     the DCF reads it with the lease add-back `m_adj`, the cost of debt and the terminal
     ROIC with none (valuation_oi), so both see the same normalization. A cyclical starts
@@ -2656,7 +2679,7 @@ def _margin_plan(f, ctype, m_adj=0.0, oi=None):
     # median below; with no such median there is nothing to revert to
     if m_now <= 0 and (norm is None or norm <= 0):
         return None
-    target, t_label = _dcf_target_margin(f, m_now, norm, m_adj)
+    target, t_label = _dcf_target_margin(f, m_now, norm, m_adj, moat)
     return _MarginPlan(m_now, target, t_label, 5, 0.0, None)
 
 
@@ -2673,10 +2696,14 @@ def valuation_oi(f, ctype, oi=None):
     if (ctype not in (CompanyType.STANDARD, CompanyType.CYCLICAL) or oi_r is None
             or not f.revenue or f.revenue <= 0):
         return oi_r
-    plan = _margin_plan(f, ctype, oi=oi)
-    if plan is None:
-        return oi_r
-    return max(oi_r, plan.target * f.revenue)
+    if ctype is CompanyType.CYCLICAL:
+        plan = _margin_plan(f, ctype, oi=oi)
+        return oi_r if plan is None else max(oi_r, plan.target * f.revenue)
+    # T1-04 (audit 2026-12-12): one normalized EBIT, the firm's OWN normal: a trough
+    # TTM is lifted to its 5-year median margin, never to a story target (an industry
+    # margin is where the DCF goes, not what the firm earns today)
+    norm = _normal_margin(f)
+    return max(oi_r, norm * f.revenue) if (norm is not None and norm > 0) else oi_r
 
 
 # E130: the trend weight's two ramps, in percentage points of margin. w rises from 0 at
@@ -2915,7 +2942,7 @@ def _dcf_inputs(f, cap, gr, ctype, rf):
         return None
     addback = _lease_ebit_addback(f, cap, rf)
     m_adj = addback / f.revenue
-    plan = _margin_plan(f, ctype, m_adj)
+    plan = _margin_plan(f, ctype, m_adj, moat=cap.moat)
     if plan is None:
         return None
     m_now, target, t_label, years, weight, cyc = plan
@@ -2927,15 +2954,10 @@ def _dcf_inputs(f, cap, gr, ctype, rf):
                           f"margin the cycle is credited with"))
         _add_flag(f, (f"cyclical: operating margin {m_now*100:.1f}% reverts to its "
                       f"normalized {target*100:.1f}% over {years}y"))
-    elif t_label.startswith("5y median"):
-        _add_flag(f, (f"margin target: today's {m_now*100:.1f}% reverts to the 5-year "
-                      f"median {target*100:.1f}% over 5y - a trough year is not the "
-                      f"firm's steady state"))
-    elif t_label.startswith("blend") and target > m_now + 1e-9:
-        _add_flag(f, (f"margin target: today's {m_now*100:.1f}% reverts to {target*100:.1f}% "
-                      f"over 5y, the E128 blend of the 5-year median and the industry margin "
-                      f"({t_label})"))
-    moat, moat_note = moat_class(cap.roic_map, cap.wacc)
+    elif abs(target - m_now) >= 0.005:
+        _add_flag(f, (f"margin target: today's {m_now*100:.1f}% moves to {target*100:.1f}% "
+                      f"over 5y ({t_label})"))
+    moat, moat_note = cap.moat, cap.moat_note
     high_years, total_years = MOAT_PERIODS[moat or "narrow"]
     g_path, g_src, g_basis = _dcf_revenue_growth(f, gr, cyc, weight if cyc is not None else 0.0,
                                                  total_years)
@@ -3123,23 +3145,21 @@ def _anchor(f, cap, fcff, gr, dil_rate, pv, pi, rf, ctype=CompanyType.STANDARD):
         if ctype is CompanyType.FINANCIAL and not eps_pos:
             # a loss-making bank has no FCFF and no young-company story to tell
             method = "No point valuation (loss-making financial)"
-        elif not eps_pos:
+        elif not eps_pos or ctype is CompanyType.YOUNG:
             method, value, ydcf = _young_company_anchor(
                 f, cap, fcff, gr, dil_rate, pi,
                 own_target=_fallback_target(f) if dcf is not None else None)
-        elif cap.spread is not None and cap.spread > 0.10 and (gr.rev_growth_yoy or 0) > 0.15:
-            method, value = "Future Value Projection", fv_fvp
         else:
-            method, value = "Fundamental PEG", fv_peg
-    if value is None and method not in ("Terminal-Anchored Reverse DCF",
-                                        "No point valuation (loss-making financial)"):
-        if method == "Fundamental PEG" and fv_fvp:
-            method, value = "Future Value Projection", fv_fvp
-        elif method == "Future Value Projection" and fv_peg:
-            method, value = "Fundamental PEG", fv_peg
-        if value is None:
+            # D25 (audit 2026-12-12): PEG / FVP are earnings multiples, not intrinsic
+            # value; a firm the DCF cannot value gets no point value (NOT RATED) and the
+            # card shows the growth its price implies (reverse DCF). Both stay as cross-checks.
             method = ("No point valuation (financial)" if ctype is CompanyType.FINANCIAL
                       else "Terminal-Anchored Reverse DCF")
+    if value is None and method not in ("Terminal-Anchored Reverse DCF",
+                                        "No point valuation (loss-making financial)",
+                                        "No point valuation (financial)"):
+        method = ("No point valuation (financial)" if ctype is CompanyType.FINANCIAL
+                  else "Terminal-Anchored Reverse DCF")
 
     # Per-share unit gate, placed after every valuation method has run so no
     # method can bypass it. When filings and quote disagree on units we cannot
@@ -3436,7 +3456,7 @@ def _pillars(f, cap, gr, pv, anchor_value, ex, notes, ctype=CompanyType.STANDARD
     E_exec = _r_execution(ex.eq_verdict, ex.margin_trend, ex.inc_roic, cap.wacc, notes,
                           fcf_adj=fcf_adj, fcf_note=fcf_note, inc_src=ex.inc_src,
                           skip_inc_note=ex.inc_declined,
-                          beat_adj=beat_adj, beat_note=beat_note)
+                          beat_adj=0.0, beat_note=None)
     cap_adj, cap_note = competitive_advantage_period(cap.roic_map, cap.wacc)
     # the same ROIC the spread was built from (invariant I2)
     fin = ctype is CompanyType.FINANCIAL
@@ -3453,7 +3473,7 @@ def _pillars(f, cap, gr, pv, anchor_value, ex, notes, ctype=CompanyType.STANDARD
     no_cons = _no_consensus(f, anchor_value)
     # E174: the shift and the scale are the haircut for growth read off history; with a
     # remembered consensus FV in force, REMEMBERED_FV_KEEPS_NO_CONSENSUS_P decides
-    haircut = no_cons and not (memory_in_force and not REMEMBERED_FV_KEEPS_NO_CONSENSUS_P)
+    haircut = False                 # D24: the no-consensus haircut is the uncertainty notch
     if no_cons and not haircut:
         notes.append("P remembered consensus FV in force: consensus bands and scale, no "
                      "no-consensus shift or x0.7 (one haircut: the 3.5 cap and the rating ceiling)")
@@ -3478,7 +3498,7 @@ def _pillars(f, cap, gr, pv, anchor_value, ex, notes, ctype=CompanyType.STANDARD
         uncertainty["add_min_mos"] = b[1]
         uncertainty["no_consensus_shift_pct"] = round(NO_CONSENSUS_MOS_SHIFT * 100, 1)
         uncertainty["no_consensus_p_max"] = NO_CONSENSUS_P_CAP
-    if no_cons:
+    if False:
         _add_flag(f, f"no analyst revenue path: growth is historical, Price needs "
                      f"{NO_CONSENSUS_MOS_SHIFT*100:.0f} pts more margin of safety per step and "
                      f"is scaled 0-5 -> 0-{NO_CONSENSUS_P_CAP} (rating at most "
@@ -3503,9 +3523,6 @@ def _pillars(f, cap, gr, pv, anchor_value, ex, notes, ctype=CompanyType.STANDARD
             if w_y < 1:
                 _add_flag(f, (f"young-company DCF value band is nearing the 4x limit: Price is "
                               f"pulled {w_y:.0%} of the way to neutral {NEUTRAL_SCORE} (E186)"))
-    if no_cons and P is not None and P > NO_CONSENSUS_P_CAP:
-        notes.append(f"P no-consensus growth (historical only)={NO_CONSENSUS_P_CAP - P:+.2f}")
-        P = NO_CONSENSUS_P_CAP
     return {"D": D, "E_exec": E_exec, "E_econ": E_econ, "P": P}
 
 
@@ -3528,49 +3545,49 @@ def _young_uncertain_w(anc, f=None):
     return w
 
 
-def _overall(f, scores, notes, unc=None, anc=None, fv_scored=None):
-    """Composite and recommendation, with the caps for unmeasured pillars, then
-    NOT RATED when the value cannot carry a rating (not_rated_reasons).
-    Returns (composite, recommendation)."""
+RATING_TEXT = {"BUY": "MoS >= {b1}% (uncertainty {r})", "HOLD / Accumulate": "MoS {b2}% to {b1}%",
+               "HOLD": "MoS {b3}% to {b2}%", "SELL / AVOID": "MoS below {b3}%"}
+
+
+def rating_from_mos(mos, bands):
+    """D6 (audit 2026-12-12), Morningstar's star logic: the rating is where the margin of
+    safety sits against the bands its uncertainty asks for. bands = (5, 4, 3, 2) edges:
+    >= the 4 edge BUY, >= the 3 edge HOLD / Accumulate, >= the 2 edge HOLD, else SELL."""
+    _, b4, b3, b2 = bands
+    return ("BUY" if mos >= b4 else "HOLD / Accumulate" if mos >= b3
+            else "HOLD" if mos >= b2 else "SELL / AVOID")
+
+
+def _overall(f, scores, notes, unc=None, anc=None, fv_scored=None, cap=None):
+    """(composite, recommendation). The recommendation is the margin of safety against
+    the uncertainty bands (rating_from_mos); one quality gate: a business whose return on
+    capital is below its cost of capital is at most HOLD (D6). The composite is a display
+    of the pillars only (D26); it no longer sets the rating. NOT RATED when the value
+    cannot carry a rating (not_rated_reasons) or there is no fair value (D25)."""
     comp = composite(scores)
-    # Say so when composite()'s neutral bound moved the score. This float renorm
-    # mirrors composite()'s Decimal one; it only prints the flag, so it stays float.
-    missing = [k for k in WEIGHTS if scores.get(k) is None]
-    if missing and comp is not None:
-        avail = {k: v for k, v in scores.items() if v is not None}
-        wsum = sum(WEIGHTS[k] for k in avail)
-        renorm = sum(avail[k] * WEIGHTS[k] for k in avail) / wsum if wsum else None
-        if renorm is not None and renorm > comp + 1e-9:
-            _add_flag(f, (f"composite {renorm:.2f} -> {comp:.2f}: {', '.join(missing)} not "
-                          f"measurable, scored NEUTRAL ({NEUTRAL_SCORE}) instead of inheriting "
-                          f"the average of the pillars that were"))
-        # Also in the breakdown drawer, where scores are read. Must NOT end in
-        # "=<number>": the drawer colours a trailing number as an adjustment.
-        for k in missing:
-            notes.append(f"{k} วัดไม่ได้=ใช้ค่ากลาง {NEUTRAL_SCORE} "
-                         f"(น้ำหนัก {WEIGHTS[k]:.0%} · ไม่มีข้อมูลพอ ไม่ได้แปลว่าแย่)")
     fv = fv_scored if fv_scored is not None else (anc.value if anc is not None else None)
     mos = (fv - f.price) / fv if (fv and fv > 0 and f.price) else None
-    reco = recommendation(comp, mos) if comp is not None else None
-    if reco is not None and reco != recommendation(comp):
-        line, top = mos_cap(mos)
-        _add_flag(f, (f"{mos_cap_flag(line, top)}: {mos_text(mos, line)} "
-                      f"(composite {comp:.2f} reads {recommendation(comp)})"))
-    for cap_reco, pillar in ((cap_reco_without_price, "P"), (cap_reco_without_quality, "E_econ")):
-        reco, why = cap_reco(reco, scores[pillar])
-        if why:
-            _add_flag(f, why)
-    reco, why = cap_reco_without_consensus(reco, _no_consensus(f, fv))
-    if why:
-        _add_flag(f, why)
+    if mos is None:
+        why = ("no fair value - the DCF could not run, the reverse DCF shows what the price "
+               "implies" if (anc is None or anc.value is None) else "no price")
+        _add_flag(f, f"NOT RATED: {why}")
+        return comp, NOT_RATED
+    bands = uncertainty_mod.bands(unc)
+    reco = rating_from_mos(mos, bands)
+    notes.append(f"rating(MoS {mos*100:+.1f}%, uncertainty {(unc or {}).get('rating') or 'Unrated'}: "
+                 f"BUY >= {bands[1]*100:.0f}%, Accumulate >= {bands[2]*100:.0f}%, "
+                 f"HOLD >= {bands[3]*100:.0f}%) -> {reco}")
+    spread = ((cap.roic_used - cap.wacc) if (cap is not None and cap.roic_used is not None)
+              else None)
+    if spread is not None and spread < 0 and _RECO_RANK.get(reco, 0) > _RECO_RANK["HOLD"]:
+        _add_flag(f, (f"ROIC {cap.roic_used*100:.1f}% below WACC {cap.wacc*100:.1f}%: the "
+                      f"business does not earn its cost of capital, rating at most HOLD ({reco} by MoS)"))
+        reco = "HOLD"
     why_not = not_rated_reasons(unc, anc, f)
-    if why_not and reco is not None:
+    if why_not:
         for w in why_not:
-            _add_flag(f, f"NOT RATED: {w} (composite {comp:.2f} withheld, no rating)")
-        # E125: a NOT RATED row shows no composite. Its P rests on a fair value the row
-        # cannot be rated on, so the number moved with the price in the wrong direction
-        # (APPS x0.525 -> x0.55: 2.44 -> 2.75 as the FV flipped between None and $0.31)
-        reco, comp = NOT_RATED, None
+            _add_flag(f, f"NOT RATED: {w}")
+        reco = NOT_RATED
     return comp, reco
 
 

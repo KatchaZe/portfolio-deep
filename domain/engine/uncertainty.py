@@ -93,3 +93,17 @@ def assess(scenarios, young_dcf=None, floor=None):
 def bands(block):
     """MoS bands (decimals) for an uncertainty block, the original bands without one."""
     return BANDS.get((block or {}).get("rating") or "Unrated", BANDS["Unrated"])
+
+
+def bump(block, why):
+    """The block one rating wider (D24: no analyst revenue path behind the value), with
+    its bands recomputed. Unrated stays Unrated; Extreme stays Extreme."""
+    b = dict(block or {})
+    r = b.get("rating")
+    if r not in ORDER or r == ORDER[-1]:
+        return b
+    nr = ORDER[ORDER.index(r) + 1]
+    bands_ = BANDS[nr]
+    b.update(rating=nr, bands_pct=[round(x * 100, 1) for x in bands_], add_min_mos=bands_[1],
+             bumped_from=r, bumped_by=why)
+    return b

@@ -167,6 +167,10 @@ class FinancialFacts:
     # DCF's target margin and the FCFF DCF's reinvestment band for any new name.
     industry_margin: Optional[float] = None
     industry_sales_to_capital: Optional[float] = None
+    # D23: the Damodaran industry's market debt ratio D/(D+E) and its pre-tax cost of debt
+    # over the riskfree rate (wacc.html): the stable phase's financing
+    industry_debt_ratio: Optional[float] = None
+    industry_kd_spread: Optional[float] = None
     # Country risk premium over the US, weighted by where revenue is earned, and how
     # the weights were set (revenue-mix override, or the domicile alone).
     crp: Optional[float] = None
