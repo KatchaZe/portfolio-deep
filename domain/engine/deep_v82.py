@@ -1274,6 +1274,29 @@ def _ttm_gaps(f):
     return out
 
 
+REIT_SIC = 6798
+HOLDING_SIC = (6719, 6799)
+
+
+def unfit_for_dcf(f):
+    """D33 (audit 2026-12-13): a business Damodaran does not value on FCFF, and the app
+    has no model for yet: a REIT (FCFE / dividends against its property NAV) and a holding
+    company (sum of the parts). The row is NOT RATED with the reason, not given a value
+    from the wrong model. None when the firm fits."""
+    sic = getattr(f, "sic", None)
+    code = sic[0] if isinstance(sic, (list, tuple)) and sic else sic
+    try:
+        code = int(str(code)[:4])
+    except (TypeError, ValueError):
+        code = None
+    ind = (getattr(f, "damodaran_industry", None) or "").lower()
+    if code == REIT_SIC or ind.startswith("r.e.i.t"):
+        return "REIT - valued on FCFE / dividends against property NAV, no model in the app yet"
+    if code in HOLDING_SIC or ind == "diversified":
+        return "holding company - valued as the sum of its parts, no model in the app yet"
+    return None
+
+
 def not_rated_reasons(unc, anc, f):
     """Why this row cannot carry a rating (empty = it can). Any one is enough: the
     value range is Extreme; the fair value is the liquidation floor, not a going
@@ -1293,6 +1316,9 @@ def not_rated_reasons(unc, anc, f):
                    else None))
     if share is not None and share > TERMINAL_SHARE_UNRATABLE:
         out.append(f"terminal value is {share:g}% of the value (> {TERMINAL_SHARE_UNRATABLE:g}%)")
+    unfit = unfit_for_dcf(f)
+    if unfit:
+        out.append(unfit)
     gaps = _ttm_gaps(f)
     if gaps:
         out.append("TTM incomplete - " + "; ".join(gaps))
