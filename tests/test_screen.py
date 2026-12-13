@@ -22,6 +22,8 @@ def test_candidate_needs_moat_and_required_mos():
     b = screen.item("B", _v("none", 100.0, 0.10), 50.0)        # cheap, no moat
     c = screen.item("C", _v("wide", 100.0, 0.20), 90.0)        # moat, MoS 10% < 20%
     assert a["candidate"] is True and a["gap_pp"] == 5.0, a
+    gated = screen.item("G", dict(_v("narrow", 100.0, 0.10), recommendation="HOLD"), 85.0)
+    assert gated["candidate"] is False, gated              # the rating's ROIC gate holds here too
     assert b["candidate"] is False, b
     assert c["candidate"] is False and c["gap_pp"] == -10.0, c
 

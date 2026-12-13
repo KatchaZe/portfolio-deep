@@ -10,11 +10,11 @@ const GARP_CLIP=50;
 function garpQuadrant(items){
   const pts=(items||[]).filter(i=>!i.unscreenable);
   if(!pts.length)return '';
-  const W=420,H=320,L=44,R=12,T=12,B=284, cols={none:0,narrow:1,wide:2}, colW=(W-L-R)/3;
+  const W=420,H=336,L=44,R=12,T=24,B=284, cols={none:0,narrow:1,wide:2}, colW=(W-L-R)/3;
   const X=(m,k,n)=>L+colW*cols[m]+colW*(n>1?0.2+0.6*k/(n-1):0.5), Y=v=>B-(Math.max(-GARP_CLIP,Math.min(GARP_CLIP,v))+GARP_CLIP)/(2*GARP_CLIP)*(B-T);
   let s=`<rect x="${L+colW}" y="${T}" width="${2*colW}" height="${Y(0)-T}" fill="var(--bull)" opacity=".12"/>`;
   [-50,-25,0,25,50].forEach(v=>{s+=`<line x1="${L}" x2="${W-R}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"${v===0?' stroke-dasharray="4 3" style="stroke:var(--muted)"':''}/><text x="${L-6}" y="${Y(v)+3}" text-anchor="end">${v>0?'+':''}${v}</text>`;});
-  ['ไม่มี moat','Moat แคบ','Moat กว้าง'].forEach((t,k)=>{s+=`<line x1="${L+colW*k}" x2="${L+colW*k}" y1="${T}" y2="${B}" stroke="var(--line)"/><text x="${L+colW*(k+0.5)}" y="${B+14}" text-anchor="middle">${t}</text>`;});
+  ['ไม่มี moat','Moat แคบ','Moat กว้าง'].forEach((t,k)=>{s+=`<line x1="${L+colW*k}" x2="${L+colW*k}" y1="${T}" y2="${B}" stroke="var(--line)"/><text x="${L+colW*(k+0.5)}" y="${B+40}" text-anchor="middle">${t}</text>`;});
   s+=`<text x="${W-R-4}" y="${T+12}" text-anchor="end" class="bull strong">มี moat × ต่ำกว่ามูลค่าพอ</text>`;
   s+=`<text x="12" y="${(T+B)/2}" text-anchor="middle" transform="rotate(-90 12 ${(T+B)/2})">MoS − MoS ที่ต้องการ (จุด %) →</text>`;
   const by={none:[],narrow:[],wide:[]}; pts.forEach(p=>by[p.moat].push(p));

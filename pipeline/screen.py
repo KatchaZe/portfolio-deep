@@ -1,6 +1,7 @@
 """
 Damodaran S13 (Passive Screeners) + S19 (GARP): names the market prices below value
-that are also good businesses.
+that are also good businesses. The rating's ROIC gate also holds: a name rated HOLD or
+below by it is not a candidate.
 
 D12 (audit 2026-12-12): a GARP candidate is a name with a moat (the engine's one moat
 class, D5: wide or narrow) whose margin of safety is at least the MoS its uncertainty
@@ -25,7 +26,10 @@ def item(ticker, v, price, **extra):
     return {"ticker": ticker, **extra, "moat": moat,
             "mos_pct": None if mos is None else round(mos * 100, 1),
             "req_mos_pct": None if req is None else round(req * 100, 1), "gap_pp": gap,
-            "candidate": bool(moat in ("wide", "narrow") and gap is not None and gap >= 0),
+            # the rating's own quality gate (ROIC* below WACC -> at most HOLD) applies here
+            # too: a name the card holds back is not a GARP candidate (ORCL, ELV)
+            "candidate": bool(moat in ("wide", "narrow") and gap is not None and gap >= 0
+                              and v.get("recommendation") in ("BUY", "HOLD / Accumulate")),
             "unscreenable": " + ".join(miss) if miss else None,
             "recommendation": v.get("recommendation")}
 

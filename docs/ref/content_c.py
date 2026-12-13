@@ -22,7 +22,7 @@ ALLOC = S("allocation", "Allocation", "สัดส่วนพอร์ต GARP
     covers=("ไม่มี moat", "Moat แคบ", "Moat กว้าง", "มี moat × ต่ำกว่ามูลค่าพอ")),
   E("garp-screen", "GARP screen", "คะแนน", "ตารางในส่วน G",
     "ทุกตัวที่วิเคราะห์แล้ว: Ticker · Sector · Moat · MoS · ต้องการ · ส่วนต่าง · Candidate · Rating",
-    calc="ส่วนต่าง = MoS − MoS ที่ความไม่แน่นอนต้องการสำหรับ BUY", rule="candidate = moat กว้างหรือแคบ และส่วนต่าง ≥ 0 (D12) · เรียง candidate ก่อน แล้วตามส่วนต่าง · วัดไม่ได้อยู่ท้ายพร้อมเหตุผล",
+    calc="ส่วนต่าง = MoS − MoS ที่ความไม่แน่นอนต้องการสำหรับ BUY", rule="candidate = moat กว้างหรือแคบ และส่วนต่าง ≥ 0 (D12) และ rating ไม่ถูกด่าน ROIC < WACC กด (BUY หรือ HOLD / Accumulate) · เรียง candidate ก่อน แล้วตามส่วนต่าง · วัดไม่ได้อยู่ท้ายพร้อมเหตุผล",
     covers=("re:^G','GARP screen", "GARP screen ทุกตัว", "ตาราง GARP", "Moat", "MoS", "ต้องการ", "ส่วนต่าง (จุด %)", "Candidate", "candidate",
             "Rating", "re:^MoS ที่ความไม่แน่นอนต้องการ"),
     basis=("damodaran", "app")),
