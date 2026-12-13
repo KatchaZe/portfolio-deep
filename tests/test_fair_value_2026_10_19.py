@@ -332,7 +332,7 @@ def test_ref_tab_matches_round6_rules():
           f"Ref quotes the ERP band the overlay uses ({lo*100:.2f}% / {hi*100:.2f}%, {y0}-{y1})")
     check("4.0–5.5%" not in html, "the old fixed 4.0-5.5% band is gone")
     check("ตำแหน่ง P/E ตัวเองใน 5 ปี" not in html, "P is not described with the removed own-P/E adjustment")
-    check("ถ้าน้อยกว่าให้ไม่เกินปีก่อนหน้า" in html, "the thin out-year rule is described")
+    check("ไม่เกินปีก่อน" in html and "เป็นเพดานของ fade" in html, "the thin out-year rule (now the fade ceiling, D4) is described")
     check("multpl" not in html, "no instruction to type the S&P P/E by hand each month")
     js = (root / "static/js/assumptions.js").read_text(encoding="utf-8")
     check("market_pe_live" in js, "the Assumptions line shows the P/E the overlay used")

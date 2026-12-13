@@ -218,10 +218,7 @@ def test_review_2026_08_04_fixes():
     # and the same firm at a modest price still solves
     assert E.reverse_dcf(price=12.0, **dict(kw, roic_term=0.10))["implied_cagr_pct"] is not None
 
-    # REV-8: no price opinion => no BUY
-    assert E.cap_reco_without_price("BUY", None)[0] == "HOLD / Accumulate"
-    assert E.cap_reco_without_price("BUY", 4.0)[0] == "BUY"
-    assert E.cap_reco_without_price("SELL / AVOID", None)[0] == "SELL / AVOID"
+    # REV-8 (now D25): no fair value => no price opinion => NOT RATED (in _overall)
 
     # REV-9: acquisitions are reinvestment
     g_no = E.fundamental_growth(1e9, 0.6e9, 5e9, 0.20)
@@ -275,13 +272,11 @@ def test_review_2026_08_04_fixes():
     # without the prior it must stay silent rather than guess
     assert E.earnings_quality(5e9, 6e9, 50e9, None, 10e9, receivables=3.4e9)[1] == []
 
-    # REV-20: the terminal-margin band is the last silent universal constant
-    _, cap_lbl, anch = E.terminal_margin("AAA", 5.5e9, 10e9)      # 55% -> 40%
-    assert "CAPPED" in cap_lbl and anch is True, cap_lbl
-    _, flr_lbl, _ = E.terminal_margin("AAA", 0.2e9, 10e9)         # 2% -> 5%
-    assert "FLOORED" in flr_lbl, flr_lbl
-    _, ok_lbl, _ = E.terminal_margin("AAA", 2.5e9, 10e9)          # inside the band
-    assert "CAPPED" not in ok_lbl and "FLOORED" not in ok_lbl, ok_lbl
+    # D3: no universal 40% / 5% band on a positive margin; the label says whose margin
+    tm, lbl, anch = E.terminal_margin("AAA", 5.5e9, 10e9)         # 55% kept
+    assert abs(tm - 0.55) < 1e-9 and anch is True and "current op margin" in lbl, lbl
+    tm, lbl, _ = E.terminal_margin("AAA", 0.2e9, 10e9, industry_margin=0.08)   # 2% -> industry 8%
+    assert abs(tm - 0.08) < 1e-9 and "industry margin" in lbl, lbl
 
     # REV-5: a price the solver cannot reach is reported, not silently "Unknown"
     out = E.reverse_dcf(price=5000.0, shares=1e9, revenue=1e9, rev_1y=0.9e9,
