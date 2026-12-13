@@ -317,7 +317,6 @@ def _value_inputs(s, tickers, book):
                   "price": price, "avg_cost": hold.get(t, {}).get("avg_cost"),
                   "tax_rate": config.CAPGAINS_TAX_RATE,
                   "add_min_mos": (v.get("uncertainty") or {}).get("add_min_mos"),
-                  "excess_pct": (v.get("expected_return") or {}).get("excess_pct"),
                   "uncertainty": (v.get("uncertainty") or {}).get("rating")}
     return out
 

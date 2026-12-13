@@ -89,8 +89,10 @@ def _pillars(n_holdings, enb, enb_crisis, bets, sec_txt, top_risk_driver, frag_t
         {"name": "Beta honesty", "s": "S35–36",
          "value": (f"R² vs Nasdaq {r2}" if r2 is not None else "—"),
          "note": ("แทบเป็น index" if _index_like(r2) else "ยังมี active จริง")},
-        {"name": "Action", "s": "S6",
-         "value": "trim คู่ corr สูง · เติม low-corr", "note": "สุทธิหลังต้นทุน/ภาษี"},
+        # D15 (audit 2026-12-12): diagnosis only; the one action set is the Allocation
+        # tab's targets, which weigh value (MoS) and risk together
+        {"name": "ทำอะไรต่อ", "s": "S6",
+         "value": "ดูแท็บ Allocation → Targets", "note": "เป้าน้ำหนักชุดเดียวที่คิดทั้งมูลค่าและความเสี่ยง"},
     ]
 
 
@@ -114,7 +116,8 @@ def _story_normal(n_holdings, bets, sec_txt, enb, enb_crisis, frag_pct, frag_txt
     return (f"พอร์ตถือ {n_holdings} ตัวแต่มีเดิมพันอิสระจริง ~{bets} ก้อน — "
             f"เพราะ{driver or 'การกระจุกตัว'} คือตัวขับความเสี่ยงหลัก (S2/S4 marginal). "
             + crisis + beta
-            + f"Action: trim คู่ corr สูง + {add} เพื่อดัน ENB ขึ้น — สุทธิหลังหักภาษี/ค่าธรรมเนียม (S6).")
+            + f"ทางเพิ่ม ENB ที่วัดได้: {add}. การซื้อขายจริงดูที่ Allocation → Targets "
+              "(ชุดเดียวที่ชั่งมูลค่ากับความเสี่ยงและหักต้นทุน/ภาษีแล้ว, S6).")
 
 
 def _story_crisis(enb_crisis, top_sector, avg_pairwise, avg_pairwise_crisis,

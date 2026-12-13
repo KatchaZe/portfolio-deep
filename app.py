@@ -245,21 +245,24 @@ def api_persist():
 
 @app.get("/api/watchlist")
 def api_watchlist():
-    return JSONResponse({"names": st.load().get("watchlist", [])})
+    """The names and the last run's rows (D9: shown on load; run only on demand)."""
+    s = st.load()
+    rows = portfolio.watch_rows(s)
+    portfolio.rank_watch(s, list(rows.values()))
+    return JSONResponse({"names": s.get("watchlist", []),
+                         "rows": [rows[t] for t in s.get("watchlist", []) if t in rows]})
 
 
 @app.get("/api/screen")
 def api_screen():
-    """GARP screen: rank every analysed name on CHEAP x QUALITY from the stored
-    DEEP subscores. Read-only."""
+    """GARP screen (D12): moat class x MoS against the MoS its uncertainty asks for,
+    for every analysed name. Read-only."""
     s = st.load()
     facts = s.get("facts", {})
     items = []
     for t, v in (s.get("results", {}) or {}).items():
         ff = facts.get(t, {}) or {}
-        items.append({"ticker": t, "company": ff.get("company"), "sector": ff.get("sector"),
-                      "economics": v.get("E_econ"), "price": v.get("P"), "demand": v.get("D"),
-                      "composite": v.get("composite"), "recommendation": v.get("recommendation")})
+        items.append(screen_mod.item(t, v, ff.get("price"), company=ff.get("company"), sector=ff.get("sector")))
     return JSONResponse({"items": screen_mod.rank(items)})
 
 
@@ -290,7 +293,8 @@ def api_scout_view(industry: str):
     s = st.load()
     book = {t: ((m.get("v2") or {}).get("beta_calc"), (m.get("v2") or {}).get("price_date"))
             for t, m in (s.get("momentum") or {}).items() if (m.get("v2") or {}).get("beta_calc") is not None}
-    return JSONResponse(scout.slim(scout.build(d, list(s.get("holdings") or {}), book=book)))
+    return JSONResponse(scout.slim(scout.build(d, list(s.get("holdings") or {}), book=book,
+                                               defaults=scout_job.industry_defaults(d.get("industry")))))
 
 
 @app.post("/api/scout/run")
@@ -568,6 +572,7 @@ def api_watch_run(ticker: str = None):
     with st.transaction() as s:
         st.sync_fmp_usage(s)
         st.commit_watch_cache(s, res.pop("cache", {}))
+    portfolio.rank_watch(s, res.get("rows") or [])
     from sources import fmp
     if fmp.LEDGER.exhausted():
         res["errors"] = list(res.get("errors") or []) + [

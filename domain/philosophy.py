@@ -24,19 +24,25 @@ def load(path):
         return dict(DEFAULT_PROFILE)
 
 
+VALUE_LEAN_PCT = 50   # [JUDG]
+
+
 def assess(rows, profile):
     """What philosophy is the portfolio running, and does it fit `profile`?
-    Pure. Returns {running, avg_composite, strong_momentum_pct, garp_candidates,
-    fit_ok, profile, notes}."""
+    Pure. Returns {running, value_pct, strong_momentum_pct, garp_candidates,
+    fit_ok, profile, notes}.
+
+    Value lean (D26, audit 2026-12-12; was the average DEEP composite >= 3.5): at least
+    VALUE_LEAN_PCT of the names are priced below value by the rating's own test (BUY or
+    HOLD / Accumulate: MoS at or above the middle band its uncertainty sets)."""
     n = len(rows) or 1
-    comps = [r.get("composite") for r in rows if isinstance(r.get("composite"), (int, float))]
-    avg_comp = round(sum(comps) / len(comps), 2) if comps else None
     strong_mom = sum(1 for r in rows
                      if (r.get("momentum_v2") or {}).get("mom_label") in ("Strong", "Positive"))
-    garp = sum(1 for r in rows if r.get("garp_candidate"))
+    garp = sum(1 for r in rows if (r.get("garp") or {}).get("candidate"))
     mom_pct = round(strong_mom / n * 100)
+    value_pct = round(sum(1 for r in rows if r.get("recommendation") in ("BUY", "HOLD / Accumulate")) / n * 100)
 
-    value_lean = avg_comp is not None and avg_comp >= 3.5
+    value_lean = value_pct >= VALUE_LEAN_PCT
     momentum_lean = mom_pct >= 60
     running = _RUNNING[(value_lean, momentum_lean)]
 
@@ -48,5 +54,5 @@ def assess(rows, profile):
         notes.append("momentum-led + taxable → ระวัง turnover/ภาษี (S6)")
     if mismatch:
         notes.append(f"พอร์ตจริงเอียงไป '{running}' แต่ profile ตั้ง '{role}' — ทบทวนความสอดคล้อง (S42)")
-    return {"running": running, "avg_composite": avg_comp, "strong_momentum_pct": mom_pct,
+    return {"running": running, "value_pct": value_pct, "strong_momentum_pct": mom_pct,
             "garp_candidates": garp, "fit_ok": not mismatch, "profile": profile, "notes": notes}

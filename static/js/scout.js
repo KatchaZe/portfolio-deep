@@ -39,6 +39,9 @@ function viewRows(I) {
   return I.rows.filter(r => !r.excl && (v === 'all' || 'sic:' + r.sic === v));
 }
 function mlabel(r) { return r.moat.label || 'none'; }
+// D19: the moat is the engine's class (5 fiscal years of ROIC vs WACC); the vote is its trend
+const MCLS = { wide: 'กว้าง', narrow: 'แคบ', none: 'ไม่มี' };
+function mcls(r) { return (r.moat_cls || [])[0] || null; }
 
 function sigText(s) {
   const val = s.name === 'spread_slope' ? (s.value < 0 ? MINUS : '+') + Math.abs(s.value).toFixed(2) + '%/ปี'
@@ -63,7 +66,7 @@ function detail(I, r, cols) {
     <dt>EBIT/EV − WACC</dt><dd><span class="num">${pct(r.ey - W)}</span> <span class="muted">(${pctU(r.ey)} − ${pctU(W, 2)})</span></dd>
     <dt>EV/EBIT</dt><dd><span class="num">${r.evebit.toFixed(1)}x</span> <span class="muted">median ${esc(r.rel_basis.group)} ${r.rel_basis.n} ราย ${r.rel_basis.med_m.toFixed(1)}x</span></dd>
     <dt>เทียบ median ปรับโต</dt><dd><span class="num">${r.rel.toFixed(2)}</span> <span class="muted">${r.rel_basis.growth_adj ? `= (EV/EBIT ÷ median) × (1 + g median ${pct(r.rel_basis.med_g)}) ÷ (1 + g ${pct(r.g3)}); ต่ำกว่า 1 = ถูกกว่ากลุ่ม` : 'ไม่ได้ปรับโต: ไม่มี g 3 ปี'}</span></dd>
-    <dt>g ที่ราคาสะท้อน</dt><dd><span class="num">${pct(r.gimp)}</span>${r.gimp_clip ? ` <span class="muted">(ชนขอบ ${r.gimp_clip === 'below' ? '−50%' : '+100%'})</span>` : ''} <span class="muted">reverse DCF แบบง่าย: EV = NOPAT (EBIT×0.75) โต g 10 ปี + terminal g 3% คิดลดด้วย WACC ไม่หักเงินลงทุนซ้ำ จึงเป็นค่าขั้นต่ำ</span></dd>
+    <dt>g ที่ราคาสะท้อน</dt><dd><span class="num">${pct(r.gimp)}</span>${r.gimp_clip ? ` <span class="muted">(ชนขอบ ${r.gimp_clip === 'below' ? '−50%' : '+100%'})</span>` : ''} <span class="muted">reverse DCF ตัวเดียวกับการ์ด (FCFF: ลงทุนซ้ำตาม sales-to-capital ของอุตสาหกรรม, margin เป้าตาม moat, terminal ROIC ตาม moat, g ระยะยาว = Rf): รายได้ต้องโตเท่านี้ 5 ปีแรกจึงคุ้ม EV</span></dd>
     <dt>g จริง 3 ปี</dt><dd>${r.g3 == null ? `— <span class="muted">${esc(m.g3.why)}</span>` : `<span class="num">${pct(r.g3)}</span> <span class="muted">CAGR รายได้ ${esc(m.g3.p)}</span>`}</dd>
     <dt>FCF yield</dt><dd>${r.fcfy == null ? `— <span class="muted">${r.qp.fcf.pending ? PEND : esc(r.qp.fcf.why)}</span>` : `<span class="num">${pct(r.fcfy)}</span> <span class="muted">FCF FY${esc(String(r.qp.fcf.end).slice(0, 4))} (CFO − capex − SBC) ${money(r.qp.fcf.v)} ÷ EV${I.scored.fcfy ? '' : ' · ยังไม่นับคะแนน: มีข้อมูล ' + I.cover.fcfy + '% ของชั้น (ต้อง ≥80%)'}</span>`}</dd>
     <dt>คะแนน Value</dt><dd><span class="num">${r.s_value.toFixed(0)}</span> <span class="muted">เฉลี่ย percentile ${r.s_value_n} ตัวชี้วัด</span></dd>
@@ -82,7 +85,7 @@ function detail(I, r, cols) {
     ${r.s_quality != null ? `<dt>คะแนน Quality</dt><dd><span class="num">${r.s_quality.toFixed(0)}</span> <span class="muted">= ${r.q_base.toFixed(1)} (เฉลี่ยถ่วง percentile: ${esc(parts)})${r.pen ? ' − ' + r.pen + ' (' + r.pen_why.map(esc).join(', ') + ')' : ''}${r.pen_shown ? ' · หักได้ ' + r.pen_shown + ' แต่ยังไม่นับ (ข้อมูลหนี้ครบ ' + I.cover.pen + '% ของชั้น)' : ''}</span></dd>` : ''}</dl>`;
   const mo = r.moat;
   const ml = MOAT[mlabel(r)];
-  const moat = `<p class="note" style="margin:0 0 4px">ป้าย: <b>${ml[0]} ${ml[1]}</b> · สัญญาณที่ลงคะแนน ${mo.cast} จาก ${mo.possible}${mo.net != null ? ` · รวม ${mo.net > 0 ? '+' : mo.net < 0 ? MINUS : ''}${Math.abs(mo.net)} (ต้อง ±2 จึงมีทิศ)` : ''}</p>
+  const moat = `<p class="note" style="margin:0 0 4px">Moat: <b>${mcls(r) ? MCLS[mcls(r)] : 'วัดไม่ได้'}</b>${(r.moat_cls || [])[1] ? ' · ' + esc(r.moat_cls[1]) : ''}</p><p class="note" style="margin:0 0 4px">แนวโน้ม: <b>${ml[0]} ${ml[1]}</b> · สัญญาณที่ลงคะแนน ${mo.cast} จาก ${mo.possible}${mo.net != null ? ` · รวม ${mo.net > 0 ? '+' : mo.net < 0 ? MINUS : ''}${Math.abs(mo.net)} (ต้อง ±2 จึงมีทิศ)` : ''}</p>
     <ul class="sig">${mo.signals.map(s => `<li>${sigText(s)}</li>`).join('')}${mo.absent.map(a => `<li class="muted">ไม่นับ: ${esc(a)}</li>`).join('')}</ul>`;
   const extra = [];
   if (r.oo.v1.length && !r.oo.v2.length) extra.push(`<li><b>one-off v1 → ไม่ติดธงใน v2</b>: v1 จับเพราะ ${esc(r.oo.v1.join(', '))} แต่ไม่มีหลักฐานรายการครั้งเดียว${r.oo.recovered ? ' และ margin ดิบ (ก่อน add-back) ฟื้นจริง' : ''}</li>`);
@@ -162,7 +165,7 @@ function cell(k, I, r, R) {
     case 'fcfy': return `<td class="num c-fy">${!r.v_ok ? '—' : r.fcfy != null ? pct(r.fcfy) + (I.scored.fcfy ? '' : '<span class="why">ยังไม่นับคะแนน</span>') : pend(r, 'fcf') ? `<span class="muted">—</span><span class="why">${PEND}</span>` : '—<span class="why">ไม่มี FCF</span>'}</td>`;
     case 'quality': return `<td>${rk('quality', r.q_short || '')}${r.s_quality != null && st.cols === 'quality' ? `<span class="why">${r.s_quality.toFixed(0)} คะแนน</span>` : ''}</td>`;
     case 'q': return `<td class="num c-q" title="${tip(r.m.ebit)}">${r.roic != null ? pct(r.roic - W) : '—<span class="why">' + esc(r.q_short) + '</span>'}</td>`;
-    case 'moat': return `<td class="mo"><span aria-hidden="true">${ml[0]}</span> ${ml[1]}${R.moat[r.t] != null ? ` <span class="num muted">#${R.moat[r.t]}</span>` : ''}<span class="why">${r.moat_why ? 'รายได้ < $200M ไม่จัดอันดับ' : `ลงคะแนน ${mo.cast} จาก ${mo.possible}`}</span></td>`;
+    case 'moat': return `<td class="mo">${mcls(r) ? MCLS[mcls(r)] : '—'}${R.moat[r.t] != null ? ` <span class="num muted">#${R.moat[r.t]}</span>` : ''}<span class="why">${r.moat_why ? 'รายได้ < $200M ไม่จัดอันดับ' : `แนวโน้ม <span aria-hidden="true">${ml[0]}</span> ${ml[1]}`}</span></td>`;
     case 'cap': return `<td class="num">${qcell(r, 'cap', q => `${q.v}/${q.of}`)}</td>`;
     case 'inc': return `<td class="num">${qcell(r, 'inc', q => pct(q.v) + `<span class="why">ROIC ส่วนเพิ่ม ${pctU(q.raw / 100)}</span>`)}</td>`;
     case 'fcfconv': return `<td class="num">${qcell(r, 'fcfconv', q => (q.v * 100).toFixed(0) + '%')}</td>`;
@@ -211,9 +214,9 @@ function sorted(I, rows, R) {
 function funnel(I, rows, R) {
   const s0 = I.rows.filter(r => viewKey(I) === 'all' || 'sic:' + r.sic === viewKey(I));
   const s1 = rows, s2 = s1.filter(r => R.value[r.t] != null), s3 = s2.filter(r => r.roic != null && r.roic > I.wacc);
-  const s4 = s3.filter(r => r.moat.label === 'improving' || r.moat.label === 'stable');
+  const s4 = s3.filter(r => mcls(r) === 'wide' || mcls(r) === 'narrow');
   const s5 = s4.filter(r => R.value[r.t] <= 10);
-  return [['สมาชิกในมุมมองนี้', s0], ['ผ่านกฎข้อมูล 1–3', s1], ['จัดอันดับ Value ได้', s2], ['ROIC > WACC', s3], ['Moat กว้างขึ้นหรือคงที่', s4], ['อยู่ใน Value 10 อันดับแรก', s5]];
+  return [['สมาชิกในมุมมองนี้', s0], ['ผ่านกฎข้อมูล 1–3', s1], ['จัดอันดับ Value ได้', s2], ['ROIC > WACC', s3], ['มี moat (กว้างหรือแคบ)', s4], ['อยู่ใน Value 10 อันดับแรก', s5]];
 }
 
 function scatter(I, rows, R, cw) {

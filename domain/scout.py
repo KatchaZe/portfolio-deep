@@ -10,10 +10,16 @@ module ports the approved mockup v2 (tools of 2026-11-24, checks_v2.log) with it
               O2 add-back above half of raw EBIT without recovery, O3 the 25% cap), F6 EV a lower
               bound, F7 financial / crypto SIC, F8 margin jump to check (watch only).
   tiers       Value (revenue >= $200M, EBIT > 0, EV), Quality (ROIC with a meaningful IC),
-              Moat (the moat_trend vote, revenue >= $200M); a component scores only when
-              COVER_MIN of the tier has it. Group 2 (price history) and filing dates are info only.
+              Moat (D19: the engine's moat class from 5 fiscal years of ROIC vs WACC, revenue
+              >= $200M; the moat_trend vote is shown beside it as the trend); a component
+              scores only when COVER_MIN of the tier has it. Group 2 (price history) and
+              filing dates are info only.
+  implied     D18 (audit 2026-12-12): the growth the price implies is solved on the card's own
+              FCFF model (deep_v82.reverse_dcf_ginzu: reinvestment at sales-to-capital, margin
+              target by moat, terminal ROIC by moat, g_stable = rf) with the industry's
+              Damodaran margin and sales-to-capital, so "cheap" means the same in both places.
 
-Pure: build(D, holdings, today, book) takes the job's JSON dict and returns the payload.
+Pure: build(D, holdings, today, book, defaults) takes the job's JSON dict and returns the payload.
 """
 import datetime as dt
 import re
@@ -33,9 +39,9 @@ ONE_OFF_GAINS = {
 COVER_MIN = 0.8
 RECOVERY_PP = 2.0
 TAX = 0.25
-G_STABLE = 0.03
-DCF_YEARS = 10
 REV_MIN = 200e6
+RF_FALLBACK = 0.04   # only when the caller passes no rf (offline tools)
+MOAT_SCORE = {"wide": 100.0, "narrow": 60.0, "none": 20.0}   # [JUDG] class -> tier score
 W = {"value": 0.5, "quality": 0.3, "moat": 0.2}
 IFRS_TH = "รายได้ IFRS ยังไม่ถูกอ่านในชุดข้อมูลนี้ (กดรันใหม่เพื่ออ่าน)"
 
@@ -181,24 +187,39 @@ def moat(m, pts, sics, groups, years, wacc_pp, as_of):
             "cast": len(out), "possible": possible, "signals": out, "absent": flags}
 
 
-def implied_growth(ev, nopat, wacc):
-    """g such that EV = sum_{t=1..10} NOPAT0 (1+g)^t / (1+WACC)^t + TV / (1+WACC)^10,
-    TV = NOPAT10 (1+g_s) / (WACC - g_s). No reinvestment charge, so g is a floor."""
-    def val(g):
-        pv, n = 0.0, nopat
-        for t in range(1, DCF_YEARS + 1):
-            n *= 1 + g
-            pv += n / (1 + wacc) ** t
-        return pv + n * (1 + G_STABLE) / (wacc - G_STABLE) / (1 + wacc) ** DCF_YEARS
-    lo, hi = -0.5, 1.0
-    if val(lo) > ev:
-        return lo, "below"
-    if val(hi) < ev:
-        return hi, "above"
-    for _ in range(80):
-        mid = (lo + hi) / 2
-        lo, hi = (mid, hi) if val(mid) < ev else (lo, mid)
-    return (lo + hi) / 2, None
+def implied_growth(ev, rev, ebit, ic, wacc, moat_cls, defaults):
+    """(implied 5-year revenue growth, clip) on the card's forward model (D18). The firm
+    is valued on its operating assets only (cash 0, debt 0, one share) against EV.
+    `defaults` {margin, s2c, rf} are the industry's Damodaran margin and sales-to-capital
+    and the risk-free rate; a missing margin falls back to the firm's own, a missing
+    sales-to-capital to revenue / invested capital."""
+    from domain.engine import deep_v82 as E
+    m_now = ebit / rev
+    ind = (defaults or {}).get("margin")
+    target = (m_now if ind is None or moat_cls == "wide" else ind if moat_cls == "none"
+              else (m_now + ind) / 2)                     # D3: by moat
+    s2c = (defaults or {}).get("s2c") or (rev / ic if ic and ic > 0 else None)
+    rf = (defaults or {}).get("rf") or RF_FALLBACK
+    g_stable = min(rf, wacc - E.WACC_G_MIN_SPREAD)
+    roic = ebit * (1 - DEFAULT_TAX_RATE) / ic if ic and ic > 0 else None
+    roic_t = E.terminal_roic(roic, wacc, None, moat_cls or "none")
+    if not s2c or target <= 0:
+        return None, "no-input"
+    kw = dict(revenue=rev, margin_now=m_now, margin_target=target, g_high=0.0, g_stable=g_stable,
+              sales_to_capital=s2c, tax_now=DEFAULT_TAX_RATE, tax_marginal=E._MARGINAL_TAX,
+              wacc=wacc, wacc_stable=wacc, roic_stable=roic_t, cash=0.0, debt=0.0, shares=1.0)
+    out = E.reverse_dcf_ginzu(kw, ev)
+    x = out.get("implied_cagr_pct")
+    return (None, "above") if x is None else (x / 100, None)
+
+
+def moat_class_of(m, wacc):
+    """D19: the engine's moat class (deep_v82.moat_class) on the member's fiscal years."""
+    from domain.engine import deep_v82 as E
+    rows = m["fy"]["rows"]
+    oi = [[r["end"], r["ebit"]] for r in rows if r.get("ebit") is not None]
+    ic = {r["end"]: {"equity": r.get("equity"), "cash": r.get("cash"), "debt": r.get("debt")} for r in rows}
+    return E.moat_class(_fy_roic_map(rows), wacc, asset_light=TR.asset_light_years(oi, ic))
 
 
 def oneoff_status(t, rev, ebit, raw, add, f0, rows):
@@ -393,7 +414,7 @@ def metric(val, src, per=None, why=None):
     return {"v": val, "src": src, "per": per, "why": None if val is not None else (why or "ไม่มีข้อมูล")}
 
 
-def build(D, holdings, today=None, book=None):
+def build(D, holdings, today=None, book=None, defaults=None):
     """The payload for one industry. `holdings` the store's tickers; `book` {ticker: (beta,
     date)} the holdings' own regression beta from Run Daily (E82), shown on their rows."""
     key = slug(D["industry"])
@@ -519,6 +540,7 @@ def build(D, holdings, today=None, book=None):
             hold=t in holdings, excl=excl, hits=hits, flags=flags, roic=roic, q_why=q_why,
             v_ok=not v_why, v_why=v_why, ebit=ebit, ev=ev, rev=rev, g3=g3, ic=ic,
             moat=moat(m, pts, sics, groups, years, wacc * 100, as_of),
+            moat_cls=moat_class_of(m, wacc),
             m={
                 "price": metric(price, mk["price"].get("source"), pdate, mk["price"].get("reason")),
                 "mcap": metric(mcap, mk["market_cap"].get("source"), pdate, mk["market_cap"].get("reason")),
@@ -558,9 +580,9 @@ def build(D, holdings, today=None, book=None):
         else:
             r["rel"] = r["evebit"] / med_m
         r["rel_basis"] = dict(group=label, n=len(peers), med_m=med_m, med_g=med_g, growth_adj=r["g3"] is not None and med_g is not None)
-        g, clip = implied_growth(r["ev"], r["ebit"] * (1 - TAX), wacc)
+        g, clip = implied_growth(r["ev"], r["rev"], r["ebit"], r["ic"], wacc, r["moat_cls"][0], defaults)
         r["gimp"], r["gimp_clip"] = g, clip
-        r["ggap"] = None if r["g3"] is None else r["g3"] - g
+        r["ggap"] = None if (r["g3"] is None or g is None) else r["g3"] - g
     # ---------- tier scores (industry-wide, fixed per name) ----------
     for r in rows:
         f = r["qp"]["fcf"].get("v")
@@ -587,11 +609,12 @@ def build(D, holdings, today=None, book=None):
             r["pen_shown"], r["pen"] = r["pen"], 0
         r["s_quality"] = max(0.0, base - r["pen"])
     pq = {r["t"]: r["s_quality"] for r in qrows}
-    mset = {r["t"]: r["moat"]["net"] for r in rows if not r["excl"] and r["moat"]["net"] is not None
-            and (r["rev"] or 0) >= REV_MIN}
-    pm = pctile(mset)
+    # D19: the Moat tier is the moat class (one definition with the card); the vote
+    # (r["moat"]) stays as the trend beside it
+    pm = {r["t"]: MOAT_SCORE[r["moat_cls"][0]] for r in rows
+          if not r["excl"] and r["moat_cls"][0] and (r["rev"] or 0) >= REV_MIN}
     for r in rows:
-        if not r["excl"] and r["moat"]["net"] is not None and (r["rev"] or 0) < REV_MIN:
+        if not r["excl"] and r["moat_cls"][0] and (r["rev"] or 0) < REV_MIN:
             rv = "—" if r["rev"] is None else f"${r['rev'] / 1e6:,.0f}M"
             r["moat_why"] = f"รายได้ TTM {rv} < $200M (ชั้น Moat ต้องรายได้ ≥ $200M เหมือน Value)"
         parts = [pv1.get(r["t"]), pv2.get(r["t"]), pv3.get(r["t"]), pv4.get(r["t"])]
@@ -681,7 +704,7 @@ def short_v(why):
 
 
 # what one row carries to the page (the rest stays server-side)
-KEEP = ("oo", "qp", "pen", "pen_why", "pen_shown", "q_parts", "q_base", "info", "sim", "challenger", "fcfy", "moat_why",
+KEEP = ("moat_cls", "oo", "qp", "pen", "pen_why", "pen_shown", "q_parts", "q_base", "info", "sim", "challenger", "fcfy", "moat_why",
         "t", "name", "sic", "sec_sic", "dom", "hold", "excl", "hits", "flags", "roic", "q_why", "q_short", "v_ok", "v_why",
         "v_short", "ev", "rev", "g3", "ic", "moat", "ey", "evebit", "rel", "rel_basis", "gimp", "gimp_clip", "ggap",
         "s_value", "s_value_n", "s_quality", "s_moat", "s_comb", "comb_n")

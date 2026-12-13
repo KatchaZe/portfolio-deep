@@ -1,6 +1,6 @@
 """
-Watchlist: analyse tickers on demand into display rows. Nothing is stored; the
-caller commits only the FMP quota counter afterwards.
+Watchlist: analyse tickers on demand into display rows. The caller stores each row
+with its run day in watch_cache (D9) beside the last-good facts, and the FMP quota.
 """
 import logging
 
@@ -98,7 +98,10 @@ def fetch_watchlist(tickers, fmp_key="", quota_used=0, quota_cap=250, prev=None)
             cache[t] = entry
         except Exception as e:
             errors.append(f"{t}: {str(e)[:50]}")
-    # rank needs the whole batch, so it stays a post-pass (advice does not read it)
-    momentum.cross_sectional_rank([r["momentum_v2"] for r in out_rows if r.get("momentum_v2")])
+    # D8: the rank is set by the caller against the holdings too (portfolio.rank_watch);
+    # D9: each row is kept with its day so the cards show on load without a new run
+    for r in out_rows:
+        if r.get("ticker") in cache:
+            cache[r["ticker"]] = dict(cache[r["ticker"]], row=r, run_at=str(today))
     return {"rows": out_rows, "errors": errors, "fmp_calls": calls, "cache": cache,
             "rf_pct": round(rf * 100, 2), "rf_live": rf_live}

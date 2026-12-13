@@ -2,9 +2,10 @@
 Target weights from a risk budget, and the band rebalance around them.
 
 1. Budget. Every holding starts with an equal share of the book's risk (equal risk
-   contribution, the risk-parity starting point). The share is tilted by what the
-   price offers over the cost of equity (the implied return, P1-4) and scaled down by
-   the value's uncertainty (P1-3). A SELL gets no budget; a holding with no fair value
+   contribution, the risk-parity starting point). The share is tilted by the rating's
+   own signal: how far the margin of safety sits above or below the MoS its uncertainty
+   asks for to BUY (D11, audit 2026-12-12; was the implied return over Ke, a second value
+   signal beside the rating's), and scaled down by the value's uncertainty (P1-3). A SELL gets no budget; a holding with no fair value
    (a bond or gold fund, a name not yet valued) keeps its current weight, since the
    valuation has no opinion on it. A NOT RATED holding keeps its current weight too
    (no valuation-driven BUY or SELL, B1); like an ADD-blocked name its target is
@@ -27,7 +28,8 @@ recommendation set: the Rebalance table is these rows in dollars and shares
 import math
 
 BAND_TRIGGER, BAND_DEST = 0.02, 0.0175
-TILT_PER_PP, TILT_MIN, TILT_MAX = 0.10, 0.5, 1.5
+# [JUDG] +-25pp of MoS gap spans the whole 0.5-1.5 tilt
+TILT_PER_PP, TILT_MIN, TILT_MAX = 0.02, 0.5, 1.5
 UNCERTAINTY_SCALE = {"Low": 1.0, "Medium": 0.9, "High": 0.75, "Very High": 0.6,
                      "Extreme": 0.5, "Unrated": 0.75, None: 0.75}
 _NO_BUDGET = ("SELL",)
@@ -42,12 +44,14 @@ def budget(v):
         return None, "ไม่จัดอันดับ → คงน้ำหนักเดิม"
     if any(k in str(v.get("rating") or "").upper() for k in _NO_BUDGET):
         return 0.0, f"rating {v.get('rating')} → ไม่มี budget"
-    if v.get("net_mos") is None and v.get("excess_pct") is None:
+    if v.get("mos") is None:
         return None, "ไม่มี fair value → คงน้ำหนักเดิม"
-    ex = v.get("excess_pct")
-    tilt = 1.0 if ex is None else max(TILT_MIN, min(TILT_MAX, 1 + TILT_PER_PP * ex))
+    req = v.get("add_min_mos")
+    gap = None if req is None else (v["mos"] - req) * 100
+    tilt = 1.0 if gap is None else max(TILT_MIN, min(TILT_MAX, 1 + TILT_PER_PP * gap))
     unc = UNCERTAINTY_SCALE.get(v.get("uncertainty"), UNCERTAINTY_SCALE[None])
-    why = (f"excess {ex:+.1f}pp → ×{tilt:.2f}" if ex is not None else "ไม่มี implied return → ×1.00")
+    why = (f"MoS {v['mos']*100:+.0f}% vs ที่ต้องการ {req*100:.0f}% ({gap:+.0f}pp) → ×{tilt:.2f}"
+           if gap is not None else "ไม่ทราบ MoS ที่ต้องการ → ×1.00")
     return tilt * unc, why + f" · uncertainty {v.get('uncertainty') or 'Unrated'} ×{unc:.2f}"
 
 
@@ -158,5 +162,5 @@ def targets(tickers, cov, weights, value, sizing_rows, cash_frac=0.0, total_valu
     return {"rows": rows,
             "target_cash_pct": round((1 - sum(tgt.values())) * 100, 1),
             "band_pp": [round(BAND_TRIGGER * 100, 2), round(BAND_DEST * 100, 2)],
-            "tag": "[JUDG] risk budget = equal risk × tilt(implied excess return) × uncertainty; "
+            "tag": "[JUDG] risk budget = equal risk × tilt(MoS − MoS ที่ต้องการ) × uncertainty; "
                    "band 2 / 1.75pp (Vanguard 200/175)"}

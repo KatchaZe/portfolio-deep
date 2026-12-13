@@ -1,51 +1,40 @@
 """
-Damodaran S13 (Passive Screeners) + S19 (GARP): find CHEAP x QUALITY mismatches —
-names the market underprices despite good fundamentals. Reuses the DEEP subscores
-already computed per name (no new data): Economics (E_econ = ROIC-WACC spread =
-QUALITY) and Price (P = margin-of-safety = CHEAP). Pure helpers.
+Damodaran S13 (Passive Screeners) + S19 (GARP): names the market prices below value
+that are also good businesses.
+
+D12 (audit 2026-12-12): a GARP candidate is a name with a moat (the engine's one moat
+class, D5: wide or narrow) whose margin of safety is at least the MoS its uncertainty
+asks for to BUY. It reads the same two things the card shows (moat label, MoS against
+its bands), not the old Economics + Price subscores, which double-counted quality (a
+moat already lifts fair value, and so the Price score). Pure helpers.
 """
+MOAT_ORDER = {"wide": 2, "narrow": 1, "none": 0}
 
 
-def garp_score(economics, price):
-    """Combined cheap x quality score (0-10). None if either subscore missing."""
-    if economics is None or price is None:
-        return None
-    return round(economics + price, 2)
-
-
-def is_candidate(economics, price, quality_min=3.0, cheap_min=3.0):
-    """A GARP candidate is BOTH good quality AND cheap — the mismatch value seeks."""
-    return bool(economics is not None and price is not None
-                and economics >= quality_min and price >= cheap_min)
-
-
-def unscreenable_reason(economics, price):
-    """Why a name cannot be placed on the cheap x quality map. None when it can."""
-    miss = []
-    if economics is None:
-        miss.append("quality (ROIC-WACC unmeasurable)")
-    if price is None:
-        miss.append("cheap (no point fair value)")
-    return " + ".join(miss) if miss else None
+def item(ticker, v, price, **extra):
+    """One screen row from a stored result: moat class, MoS and the MoS its uncertainty
+    asks for, the gap between them (pp), and the D12 candidate flag."""
+    v = v or {}
+    km = v.get("key_metrics") or {}
+    moat = ((km.get("labels") or {}).get("moat") or {}).get("value")
+    fv = v.get("anchor_value")
+    mos = (fv - price) / fv if (fv and fv > 0 and price) else None
+    req = (v.get("uncertainty") or {}).get("add_min_mos")
+    gap = round((mos - req) * 100, 1) if (mos is not None and req is not None) else None
+    miss = [w for w, x in (("moat วัดไม่ได้", moat), ("ไม่มี fair value", mos), ("ไม่มีช่วงความไม่แน่นอน", req)) if x is None]
+    return {"ticker": ticker, **extra, "moat": moat,
+            "mos_pct": None if mos is None else round(mos * 100, 1),
+            "req_mos_pct": None if req is None else round(req * 100, 1), "gap_pp": gap,
+            "candidate": bool(moat in ("wide", "narrow") and gap is not None and gap >= 0),
+            "unscreenable": " + ".join(miss) if miss else None,
+            "recommendation": v.get("recommendation")}
 
 
 def rank(items):
-    """Sort items by garp_score desc, adding garp_score + candidate. Each item is a
-    dict with 'economics' and 'price'. Pure.
-
-    Names missing either axis are KEPT, with garp_score=None, candidate=False and an
-    `unscreenable` reason, sorted last: a screen that silently drops names cannot be
-    told apart from one that found them unattractive (it once hid the book's
-    highest-quality name). Plotting callers already filter on both axes."""
-    scored, unscored = [], []
-    for it in items:
-        econ, price = it.get("economics"), it.get("price")
-        g = garp_score(econ, price)
-        row = {**it, "garp_score": g, "candidate": is_candidate(econ, price),
-               "unscreenable": unscreenable_reason(econ, price)}
-        (scored if g is not None else unscored).append(row)
-    # ties are common (both inputs are half-point subscores), so break them by
-    # ticker or the table reshuffles between refreshes
-    scored.sort(key=lambda x: (-x["garp_score"], x.get("ticker") or ""))
-    unscored.sort(key=lambda x: x.get("ticker") or "")
-    return scored + unscored
+    """Candidates first, then the rest, each by MoS gap (largest first); names that
+    cannot be placed are KEPT, last, with the reason (a screen that drops names cannot
+    be told apart from one that found them unattractive)."""
+    def key(x):
+        return (x["unscreenable"] is not None, not x["candidate"],
+                -(x["gap_pp"] if x["gap_pp"] is not None else -1e9), x.get("ticker") or "")
+    return sorted(items, key=key)

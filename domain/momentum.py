@@ -337,3 +337,13 @@ def cross_sectional_rank(results):
             r["mom_rank_pct"] = None
             r["mom_bucket"] = None
     return results
+
+
+def rank_together(targets, others):
+    """D8 (audit 2026-12-12): rank `targets` against targets + `others` as one set, so a
+    holding's and a watchlist name's "Top / Mid / Bottom" mean the same thing. Only the
+    targets are written; `others` are ranked on copies and left as they are."""
+    import copy
+    pool = list(targets) + [copy.copy(o) for o in others if isinstance(o, dict)]
+    cross_sectional_rank(pool)
+    return targets

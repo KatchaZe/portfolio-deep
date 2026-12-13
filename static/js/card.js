@@ -136,7 +136,7 @@ const DPANES={
         <li><span>Confidence</span><b>${x.confidence??'–'} · ${esc(x.confidence_tier||'–')}</b></li>
         <li><span>ประเภทบริษัท · โมเดล</span><b>${esc(x.company_type||'–')} · ${esc(methodShort(x.anchor_method)||'–')}</b></li>
         <li><span>Earnings quality</span><b>${esc(x.eq_verdict||'–')}</b></li>
-        ${x.garp_score!=null?`<li><span>GARP</span><b>${x.garp_score}/10${x.garp_candidate?' · candidate':''}</b></li>`:''}
+        ${x.garp&&x.garp.gap_pp!=null?`<li><span>GARP</span><b>MoS ${x.garp.mos_pct}% vs ${x.garp.req_mos_pct}%${x.garp.candidate?' · candidate':''}</b></li>`:''}
         <li><span>ราคาปิด</span><b>${esc(x.price_date||'–')}</b></li>
         ${x.forward_eps!=null?`<li><span>Forward EPS</span><b>$${x.forward_eps} · ${x.forward_eps_n||0} แหล่ง${x.forward_eps_spread_pct!=null?' · spread '+x.forward_eps_spread_pct+'%':''}</b></li>`:''}
         ${Object.entries(es).map(([k,s])=>`<li><span>แหล่ง ${esc(k.toUpperCase())}</span><b style="font-family:var(--f-body);white-space:normal;text-align:right;overflow-wrap:anywhere">${esc(String((s||{}).src||(s||{}).reason||'–').slice(0,80))}</b></li>`).join('')}</ul>

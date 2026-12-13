@@ -216,3 +216,24 @@ def run_one(industry, today=None, offline=False, facts_dir=None):
     calls["fmp"] = fmp.LEDGER.used() - fmp0
     return {"finished": _now(), "as_of": out.get("as_of"), "members": len(out.get("members") or []),
             "secs": round(time.time() - t0, 1), "requests": calls}
+
+
+def industry_defaults(industry):
+    """D18: the industry inputs the scout's implied growth runs on, the card's own:
+    Damodaran's operating margin and sales-to-capital for the industry, and today's
+    10-year Treasury as the stable growth. Missing pieces are None (the scout falls back
+    per name). Never raises."""
+    from sources import damodaran, yahoo
+    out = {"margin": None, "s2c": None, "rf": None}
+    try:
+        out["margin"] = damodaran.industry_value(damodaran.fetch_margin_table(
+            cache_dir=config.CACHE_DIR, user_agent=config.SEC_USER_AGENT), industry)
+        out["s2c"] = damodaran.industry_value(damodaran.fetch_s2c_table(
+            cache_dir=config.CACHE_DIR, user_agent=config.SEC_USER_AGENT), industry, skip_financial=True)
+    except Exception as e:
+        log.warning("scout industry defaults %s: %s", industry, e)
+    try:
+        out["rf"] = yahoo.fetch_treasury_10y()[0]
+    except Exception as e:
+        log.warning("scout rf: %s", e)
+    return out

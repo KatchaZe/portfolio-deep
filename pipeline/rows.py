@@ -190,10 +190,9 @@ def valuation_row(t, f, v, mom, v2, *, rev_surprises, has_new_schema, fmp_on, to
         "eva": v.get("eva"),
         "key_metrics": v.get("key_metrics"),
         "subscores": v.get("subscores"),
-        # the four DEEP pillar scores (0-5) behind `composite`, for the card's score bars
+        # the four DEEP pillar scores (0-5), shown in the drawer's breakdown only
         "pillars": {k: v.get(k) for k in ("D", "E_exec", "E_econ", "P")},
-        "garp_score": screen_mod.garp_score(v.get("E_econ"), v.get("P")),
-        "garp_candidate": screen_mod.is_candidate(v.get("E_econ"), v.get("P")),
+        "garp": screen_mod.item(t, v, f.get("price")),
     }
     if today is None:
         import store

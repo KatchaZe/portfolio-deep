@@ -1,5 +1,7 @@
-// The Watchlist tab: names are stored, their analysis is fetched on demand and not kept.
-async function loadWatchlist(){try{const r=await fetch('/api/watchlist');const d=await r.json();renderWatchNames(d.names||[]);}catch(e){document.getElementById('watchNames').innerHTML='<span class="banner tone t-bear">&#9888; watchlist load failed: '+esc(String(e))+'</span>';}}
+// The Watchlist tab: names are stored; the last run's cards are kept with their day and
+// shown on load (D9); a new run happens only on demand. Momentum rank is against the
+// holdings and the watchlist together (D8).
+async function loadWatchlist(){try{const r=await fetch('/api/watchlist');const d=await r.json();renderWatchNames(d.names||[]);renderWatchTable(d.rows||[],true);}catch(e){document.getElementById('watchNames').innerHTML='<span class="banner tone t-bear">&#9888; watchlist load failed: '+esc(String(e))+'</span>';}}
 function renderWatchNames(names){
   document.getElementById('watchNames').innerHTML = names.length
     ? `<span class="cap">Watchlist ${names.length} ตัว</span> `+names.map(n=>`<span class="chip num">${esc(n)}<button type="button" class="rm" aria-label="ลบ ${esc(n)} ออกจาก watchlist" onclick="removeWatch('${n}')">&times;</button></span>`).join(' ')
@@ -16,9 +18,11 @@ async function runWatch(){
     msg.textContent=`Ran ${(d.rows||[]).length}, errors ${(d.errors||[]).length}${rfW}. ${(d.errors||[]).join('; ')}`;
   }catch(e){msg.textContent='Error: '+e}finally{sp.style.display='none'}
 }
-function renderWatchTable(rows){
-  if(!rows.length){document.getElementById('watchTable').innerHTML='<span class="muted">No results — add tickers and run.</span>';return;}
-  document.getElementById('watchTable').innerHTML=`<div class="cards">${rows.map(x=>pcard(x,true)).join('')}</div>`;
+function renderWatchTable(rows,stored){
+  if(!rows.length){document.getElementById('watchTable').innerHTML='<span class="muted">ยังไม่มีผล — เพิ่ม ticker แล้วกด Run</span>';return;}
+  const days=[...new Set(rows.map(x=>x.run_at).filter(Boolean))].sort();
+  const note=stored&&days.length?`<p class="note" style="margin:0 0 8px">ผลจากการ run ${days.length>1?'วันที่ '+esc(days[0])+' ถึง '+esc(days[days.length-1]):'วันที่ '+esc(days[0])} — กด Run เพื่ออัปเดต · Momentum rank เทียบรวมกับหุ้นในพอร์ต</p>`:'';
+  document.getElementById('watchTable').innerHTML=`${note}<div class="cards">${rows.map(x=>pcard(x,true)).join('')}</div>`;
 }
 async function promote(t){
   const sh=prompt('Add '+t+' to My Portfolio.\n\nNumber of shares:');

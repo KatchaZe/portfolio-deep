@@ -1266,7 +1266,9 @@ class DeepV82Engine(DeepEngine):
 # D35 (audit 2026-12-13): how old each input family may be before the card says so
 # (app rules): a close older than a week, a TTM period older than a 10-Q / 20-F cycle,
 # a consensus older than the 30-day last-good reuse
-DATA_MAX_AGE = {"price": 7, "financials": 200, "consensus": 30}
+# ERP: Damodaran posts it on the 1st of each month and the app reads it weekly (D13), so
+# past 45 days the read has failed for a month: the card says so and keeps the last value
+DATA_MAX_AGE = {"price": 7, "financials": 200, "consensus": 30, "erp": 45}
 
 
 def data_dates(f, today=None):
@@ -1290,7 +1292,7 @@ def data_dates(f, today=None):
     if consensus_growth_path(f):
         add("consensus", "consensus", getattr(f, "consensus_as_of", None), DATA_MAX_AGE["consensus"])
     add("erp", "ERP (Damodaran)", f"{config.ERP_AS_OF}-01" if config.ERP_AS_OF else None,
-        config.ERP_STALE_MONTHS * 31)
+        DATA_MAX_AGE["erp"])
     return out
 
 

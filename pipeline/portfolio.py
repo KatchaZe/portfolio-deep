@@ -118,11 +118,29 @@ def _holding_row(s, t, h, regime):
     return row
 
 
+def watch_rows(s):
+    """D9: the last watchlist run's display rows still on the watchlist, {ticker: row};
+    each row carries `run_at`, the day it was computed."""
+    names = set(s.get("watchlist") or [])
+    return {t: dict(e["row"], run_at=e.get("run_at")) for t, e in (s.get("watch_cache") or {}).items()
+            if t in names and isinstance(e, dict) and e.get("row")}
+
+
+def rank_watch(s, rows):
+    """D8: rank watchlist rows' momentum against the holdings' as one set."""
+    held = s.get("holdings") or {}
+    momentum.rank_together([r["momentum_v2"] for r in rows if r.get("momentum_v2")],
+                           [((s.get("momentum") or {}).get(t) or {}).get("v2") for t in held])
+    return rows
+
+
 def view(s):
     market = s.get("market") or {}
     view_rows = [_holding_row(s, t, h, market.get("regime"))
                  for t, h in s.get("holdings", {}).items()]
-    momentum.cross_sectional_rank([r["momentum_v2"] for r in view_rows if r.get("momentum_v2")])
+    held = set(s.get("holdings") or {})
+    momentum.rank_together([r["momentum_v2"] for r in view_rows if r.get("momentum_v2")],
+                           [r.get("momentum_v2") for t, r in watch_rows(s).items() if t not in held])
     mom_meta = _momentum_meta(view_rows)
     tot_cost = sum(r["cost_basis"] or 0 for r in view_rows)
     tot_mv = sum(r["market_value"] or 0 for r in view_rows)

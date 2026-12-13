@@ -58,7 +58,7 @@ function renderPhilosophy(p){
   const el=stripSlot('philosophy'); if(!el)return;
   if(!p||!p.running){el.innerHTML=stripTile('Philosophy (S1/S42)','&mdash;','ยังไม่มีข้อมูลพอร์ต');return;}
   const pr=p.profile||{};
-  const sub=`avg DEEP ${p.avg_composite??'—'} · momentum ${p.strong_momentum_pct}% · GARP ${p.garp_candidates} — profile <b>${esc(pr.role||'?')}</b>/${esc(pr.horizon||'?')}/${esc(pr.tax_status||'?')}`
+  const sub=`ต่ำกว่ามูลค่า ${p.value_pct??'—'}% ของตัว · momentum ${p.strong_momentum_pct}% · GARP ${p.garp_candidates} — profile <b>${esc(pr.role||'?')}</b>/${esc(pr.horizon||'?')}/${esc(pr.tax_status||'?')}`
     +((p.notes&&p.notes.length)?` · <span class="down">${esc(p.notes.join(' · '))}</span>`:'')
     +` (แก้ profile: data/philosophy_profile.json)`;
   el.innerHTML=stripTile('Philosophy (S1/S42)',(p.fit_ok?'&#10003; ':'&#9888; ')+esc(p.running),sub,p.fit_ok?'--violet':'--bear');
