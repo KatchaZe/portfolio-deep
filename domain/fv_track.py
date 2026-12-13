@@ -89,7 +89,8 @@ def entry(result, price, day, build=None, shares=None, revenue=None):
         return None
     return {"date": str(day)[:10], "fv": _r(fv, 2), "fv_scored": _r(km.get("fv_scored"), 2),
             "price": _r(price, 2), "method": v.get("anchor_method"),
-            "rating": v.get("recommendation"), "build": build, "inputs": inputs}
+            "rating": v.get("recommendation"), "company_type": v.get("company_type"),
+            "build": build, "inputs": inputs}
 
 
 def record(history, e, max_entries=MAX_ENTRIES):
@@ -101,6 +102,26 @@ def record(history, e, max_entries=MAX_ENTRIES):
     out.append(e)
     out.sort(key=lambda h: h.get("date") or "")
     return out[-max_entries:]
+
+
+CLASS_CHANGE_DAYS = 90     # D39: how long the card keeps saying the class changed
+
+
+def class_change(history, today, days=CLASS_CHANGE_DAYS):
+    """{from, to, since} when the newest entry's company_type differs from the one before
+    it, and that change was no more than `days` ago; else None. Entries without a
+    company_type (recorded before D39) are skipped, never read as a change."""
+    typed = [h for h in (history or []) if h.get("company_type")]
+    for i in range(len(typed) - 1, 0, -1):
+        a, b = typed[i - 1], typed[i]
+        if a["company_type"] != b["company_type"]:
+            if typed[-1]["company_type"] != b["company_type"]:
+                return None
+            age = (dt.date.fromisoformat(str(today)[:10])
+                   - dt.date.fromisoformat(b["date"][:10])).days
+            return ({"from": a["company_type"], "to": b["company_type"], "since": b["date"]}
+                    if age <= days else None)
+    return None
 
 
 def _moved(name, a, b):
@@ -133,6 +154,9 @@ def explain(prev, cur):
         if moved:
             drivers.append(text)
     method_changed = prev.get("method") != cur.get("method")
+    ta, tb = prev.get("company_type"), cur.get("company_type")
+    if ta and tb and ta != tb:              # D39: a class change is a driver, never silent
+        drivers.insert(0, f"กลุ่มโมเดลเปลี่ยน {ta} → {tb}")
     if method_changed:
         drivers.insert(0, f"วิธีประเมินเปลี่ยน {prev.get('method')} → {cur.get('method')}")
     if (a is None) != (b is None):

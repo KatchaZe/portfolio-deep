@@ -55,7 +55,10 @@ function cardDataLine(x){
   const km=x.key_metrics||{}, dd=km.data_dates||[], tc=km.tam_check;
   const dates=dd.map(d=>`<span class="${d.stale?'t-warn tone':''}" title="${esc(d.label)} อายุ ${d.age_days??'–'} วัน (เกณฑ์ ${d.max_days} วัน)">${esc(d.label)} ${esc(d.date||'–')}${d.stale?' ⚠':''}</span>`).join(' · ');
   const tam=tc&&tc.warn?`<div class="note warn" role="note" title="${esc(tc.src||'')}">${esc(tc.text)}</div>`:'';
-  return (dates?`<div class="note ddates">ข้อมูล: ${dates}</div>`:'')+tam;
+  // D39: a cyclical's short or acquisition-broken window, and a model-class change
+  const cy=km.cycle_check?`<div class="note warn" role="note">${esc(km.cycle_check.text)}</div>`:'';
+  const cc=km.class_change?`<div class="note warn" role="note">กลุ่มโมเดลเปลี่ยน ${esc(km.class_change.from)} → ${esc(km.class_change.to)} ตั้งแต่ ${esc(km.class_change.since)} · FV ไม่ต่อเนื่องกับก่อนหน้า</div>`:'';
+  return (dates?`<div class="note ddates">ข้อมูล: ${dates}</div>`:'')+tam+cy+cc;
 }
 function cardPosition(x){
   if(x.shares==null&&x.market_value==null)return '';

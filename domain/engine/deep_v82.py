@@ -1218,6 +1218,7 @@ class DeepV82Engine(DeepEngine):
         v.priced_in, v.scenarios, v.uncertainty = priced_in, scen, unc
         v.key_metrics["labels"] = _labels(f, cap, gr, ex, unc, ctype)
         v.key_metrics["data_dates"] = data_dates(f)
+        v.key_metrics["cycle_check"] = cycle_cross_check(f)
         for d in v.key_metrics["data_dates"]:
             if d["stale"]:
                 v.flags.append(f"ข้อมูลเก่า: {d['label']} ณ {d['date']} ({d['age_days']} วัน, เกิน {d['max_days']} วัน)")
@@ -1392,6 +1393,33 @@ def _company_type(f):
         _add_flag(f, (f"cyclical normal margin from {cyc.margin_years} fiscal years only "
                       f"(fewer than {NORMAL_MIN_YEARS}): one cycle may not be covered"))
     return ctype
+
+
+def cycle_cross_check(f):
+    """D39: a cyclical whose normal margin may not cover one cycle, shown beside the fair
+    value and never in it. Damodaran uses the sector's margin when a firm's own history
+    is short or broken by changes; the app has only the industry's LATEST margin, not a
+    through-cycle one, so it is shown for comparison. None unless the firm is valued as a
+    cyclical with a short window (< NORMAL_MIN_YEARS) or acquisition years in it."""
+    cyc = cycle_of(f)
+    if cyc is None:
+        return None
+    bought = [str(d)[:4] for d, _, b, _ in _organic_years(f)[:NORMAL_YEARS - 1] if b]
+    if not (cyc.short_window or bought):
+        return None
+    ind = getattr(f, "industry_margin", None)
+    why = []
+    if cyc.short_window:
+        why.append(f"margin ปกติจาก {cyc.margin_years} ปีงบ (น้อยกว่า {NORMAL_MIN_YEARS} ปี อาจไม่ครบรอบ)")
+    if bought:
+        why.append("ปีที่ซื้อกิจการเกิน 10% ของรายได้: " + ", ".join(bought))
+    cmp_ = (f" · อุตสาหกรรมปีล่าสุด {ind*100:.1f}% (เทียบเท่านั้น ไม่ใช่ค่าเฉลี่ยตลอดรอบ)"
+            if ind else "")
+    text = (f"วัฏจักร: {' · '.join(why)} · ใช้ของบริษัทเอง {cyc.normal_margin*100:.1f}%{cmp_}"
+            f" — FV ไม่เปลี่ยน")
+    return {"years": cyc.margin_years, "short": cyc.short_window, "acq_years": bought,
+            "own_normal_pct": round(cyc.normal_margin * 100, 2),
+            "industry_margin_pct": round(ind * 100, 2) if ind else None, "text": text}
 
 
 def cycle_of(f):
@@ -2548,9 +2576,12 @@ def _margin_plan(f, ctype, m_adj=0.0, oi=None, moat=None):
     if cyc is not None:
         norm = cyc.normal_margin
         target, t_label = norm + m_adj, f"normalized median {norm*100:.1f}% ({cyc.margin_years}y)"
-        # D3 is NOT applied to a cyclical (pending decision D39): its target stays its own
-        # through-cycle median. With the moat rule here MU's target rose to 31% and the
-        # E124 normal floor then took the full consensus (MU with an import $785 -> $1,059)
+        # D39 (2026-12-14): D3 is NOT applied to a cyclical. Its target stays its own
+        # through-cycle median (Damodaran's normalized margin: own average margin x current
+        # revenue); moat already enters through the terminal ROIC and the growth length
+        # (D2/D30, as Morningstar's Stage II), so a moat-driven margin counts it twice
+        # (MU with an import $785 -> $1,059). A short or acquisition-broken window is
+        # shown beside the value (cycle_cross_check), never in it.
         # E105: ONE fair value. Above the peak line the DCF starts at the line, so a
         # bigger peak never raises the value (MU OI x0.6..x2.0: $440.32 throughout),
         # and at the line the start is today's margin, so the value is continuous.

@@ -7,7 +7,7 @@ da39a3ee5e6b  domain/__init__.py
 66e72a05edb3  domain/contracts.py
 20a18e546d7c  domain/engine/__init__.py
 19623a44ff3e  domain/engine/contract.py
-db85d3383a2e  domain/engine/deep_v82.py
+7c2ef36f644c  domain/engine/deep_v82.py
 9478f3a59870  domain/engine/fcff_dcf.py
 8a275e6d13ca  domain/engine/financial.py
 a91866c82047  domain/engine/scenarios.py

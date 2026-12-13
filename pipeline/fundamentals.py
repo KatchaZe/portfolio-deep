@@ -868,6 +868,12 @@ def _track_fv(s, t, ff, result, today):
                            shares=ff.shares_diluted, revenue=ff.revenue)
         hist = s.setdefault("fv_history", {})
         hist[t] = fv_track.record(hist.get(t), e)
+        cc = fv_track.class_change(hist[t], today)
+        if cc:                                   # D39: say it on the card, don't smooth it
+            result["key_metrics"] = dict(result.get("key_metrics") or {}, class_change=cc)
+            result["flags"] = list(result.get("flags") or []) + [
+                f"กลุ่มโมเดลเปลี่ยน {cc['from']} → {cc['to']} ตั้งแต่ {cc['since']}: "
+                f"FV คำนวณด้วยโมเดลใหม่ ตัวเลขจึงไม่ต่อเนื่องกับก่อนหน้า"]
     except Exception as e:                       # never fail a refresh on the record
         log.warning("%s fv history failed: %s", t, e)
 
