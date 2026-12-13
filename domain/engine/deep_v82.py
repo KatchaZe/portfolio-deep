@@ -1249,6 +1249,7 @@ class DeepV82Engine(DeepEngine):
             key_metrics=_key_metrics(f, cap, gr, dil, pv, pi, ex, fv_disagreement, ctype, anc),
             flags=list(f.flags))
         v.priced_in, v.scenarios, v.uncertainty = priced_in, scen, unc
+        v.key_metrics["labels"] = _labels(f, cap, gr, ex, unc, ctype)
         fv_outlier_mod.mark(v)
         v.expected_return = _expected_return(f, cap, gr, ctype, rf, anc)
         try:
@@ -1256,6 +1257,27 @@ class DeepV82Engine(DeepEngine):
         except Exception as e:                       # guard: never let a verdict typo/bad field crash a ticker
             v.verdict = (f"{v.recommendation or 'N/A'} {v.stars or ''} - verdict unavailable ({type(e).__name__})").strip()
         return v
+
+
+def _labels(f, cap, gr, ex, unc, ctype):
+    """D26 / D27: the six quality labels (domain/labels.py). Display only."""
+    from domain import labels as L
+    try:
+        rows = (trend_mod.build(f) or {}).get("rows")
+    except Exception:
+        rows = None
+    ebitda = ((f.operating_income or 0) + (getattr(f, "dep_amort", None) or 0)
+              if f.operating_income is not None else None)
+    nd = ((cap.debt_eff or 0) - (f.cash or 0)) / ebitda if (ebitda and ebitda > 0) else None
+    sbc_pct = (f.sbc / f.revenue * 100) if (getattr(f, "sbc", None) and f.revenue) else None
+    fin = ctype is CompanyType.FINANCIAL
+    return {"moat": L.moat(None if fin else cap.moat, cap.moat_note),
+            "uncertainty": L.uncertainty(unc),
+            "capital": L.capital(None if fin else ex.inc_roic, cap.wacc, ex.eq_verdict, sbc_pct),
+            "health": (L.health(cap.coverage, cap.debt_eff, nd) if not fin
+                       else {"value": None, "text": "ธนาคาร/ประกัน: วัดด้วยเงินกองทุน ไม่ใช่ EBIT/ดอกเบี้ย", "src": "Damodaran"}),
+            "growth": L.growth(gr.rev_growth_yoy, gr.actual_3y, cap.roic_used, cap.wacc),
+            "trend": L.trend(rows)}
 
 
 def _cross_checks(f, cap, gr, ctype, rf, anc):
@@ -1639,7 +1661,9 @@ def _capital(f, rf, notes, ctype=CompanyType.STANDARD):
         # premiums (float) fund its assets, not because rivals cannot compete: the
         # ROIC test cannot show a wide moat here, so it is capped at narrow.
         moat = "narrow"
-        moat_note = (moat_note or "") + " · บริษัทประกัน: ROIC สูงจากเงินลูกค้า (float) จำกัด moat ไว้ที่ narrow"
+        hi, tot = MOAT_PERIODS[moat]
+        moat_note = ((moat_note or "").split(" → ")[0] + f" → บริษัทประกัน: ROIC สูงจากเงินลูกค้า "
+                     f"(float) จำกัด moat ไว้ที่ narrow: โต {hi} ปี + fade ถึงปี {tot}")
         _add_flag(f, "moat capped at narrow: insurance carrier (SIC 63xx), ROIC is lifted by float")
     return _Capital(beta=beta, tax=tax, nopat=nopat, lease=lease, debt_eff=debt_eff, ic=ic,
                     roic=roic, rd=rd, roic_used=roic_used, roic_scored=roic_scored,
