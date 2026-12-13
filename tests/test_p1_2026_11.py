@@ -25,7 +25,8 @@ def _rows(weights):
 
 
 def _val(net_mos, rating="BUY"):
-    return {"rating": rating, "net_mos": net_mos, "price": 10.0, "avg_cost": 10.0, "tax_rate": 0.15}
+    return {"rating": rating, "net_mos": net_mos, "mos": net_mos, "add_min_mos": 0.10,
+            "price": 10.0, "avg_cost": 10.0, "tax_rate": 0.15}
 
 
 def test_sector_over_cap_is_trimmed_to_the_cap_pro_rata():

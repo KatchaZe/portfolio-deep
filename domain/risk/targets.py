@@ -50,7 +50,7 @@ def budget(v):
     gap = None if req is None else (v["mos"] - req) * 100
     tilt = 1.0 if gap is None else max(TILT_MIN, min(TILT_MAX, 1 + TILT_PER_PP * gap))
     unc = UNCERTAINTY_SCALE.get(v.get("uncertainty"), UNCERTAINTY_SCALE[None])
-    why = (f"MoS {v['mos']*100:+.0f}% vs ที่ต้องการ {req*100:.0f}% ({gap:+.0f}pp) → ×{tilt:.2f}"
+    why = (f"MoS {v['mos']*100:+.0f}% vs ที่ต้องการ {req*100:.0f}% ({gap:+.0f} จุด) → ×{tilt:.2f}"
            if gap is not None else "ไม่ทราบ MoS ที่ต้องการ → ×1.00")
     return tilt * unc, why + f" · uncertainty {v.get('uncertainty') or 'Unrated'} ×{unc:.2f}"
 

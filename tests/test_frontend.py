@@ -45,7 +45,7 @@ def test_new_ui_present():
 
 def test_backend_keys_referenced():
     keys = ["d.market", "d.benchmark", "d.philosophy", "d.rate_risk", "d.downside",
-            "garp_score", "garp_candidate", "net_upside_pct", "x.pead",
+            "x.garp", "gap_pp", "net_upside_pct", "x.pead",
             "erp_as_of", "market_pe_as_of", "crash_guard", "reversal",
             # REV-16/21: young-DCF payload + the sensitivity band that makes the
             # implied CAGR honest for a pre-profit filer

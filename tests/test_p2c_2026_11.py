@@ -40,14 +40,16 @@ def test_equal_budget_gives_equal_risk():
 def test_budget_from_value():
     assert T.budget({"rating": "SELL / AVOID", "net_mos": 0.3})[0] == 0.0
     assert T.budget({"rating": "BUY"})[0] is None                      # no fair value: keep
-    assert T.budget({"rating": "BUY", "net_mos": 0.2, "excess_pct": 5, "uncertainty": "Low"})[0] == 1.5
-    assert T.budget({"rating": "BUY", "net_mos": 0.2, "excess_pct": -20, "uncertainty": "Low"})[0] == 0.5
-    assert abs(T.budget({"rating": "HOLD", "net_mos": 0.0, "uncertainty": "Extreme"})[0] - 0.5) < 1e-12
+    # D11: the tilt reads MoS minus the MoS its uncertainty asks for (0.02 per pp, 0.5-1.5)
+    assert T.budget({"rating": "BUY", "mos": 0.40, "add_min_mos": 0.05, "uncertainty": "Low"})[0] == 1.5
+    assert T.budget({"rating": "BUY", "mos": -0.30, "add_min_mos": 0.05, "uncertainty": "Low"})[0] == 0.5
+    assert abs(T.budget({"rating": "BUY", "mos": 0.10, "add_min_mos": 0.05, "uncertainty": "Low"})[0] - 1.1) < 1e-9
+    assert abs(T.budget({"rating": "HOLD", "mos": 0.40, "add_min_mos": 0.40, "uncertainty": "Extreme"})[0] - 0.5) < 1e-12
     print("P2-6 budget tilt + uncertainty OK")
 
 
 def _val(**k):
-    return dict({"rating": "BUY", "net_mos": 0.2, "excess_pct": 0.0, "uncertainty": "Low"}, **k)
+    return dict({"rating": "BUY", "net_mos": 0.2, "mos": 0.05, "add_min_mos": 0.05, "uncertainty": "Low"}, **k)
 
 
 def test_caps_and_blocks_hold_and_the_cut_goes_to_cash():

@@ -8,7 +8,7 @@ function chip(text,tok,title){
 // D12: a GARP candidate has a moat (wide/narrow) AND a MoS at least what its uncertainty asks
 function garpBadge(x){
   const g=x.garp; if(!g||!g.candidate)return '';
-  return chip('GARP','--bull',`GARP candidate (Damodaran S13/S19): moat ${g.moat} และ MoS ${g.mos_pct}% ≥ ที่ต้องการ ${g.req_mos_pct}% (เกิน ${g.gap_pp}pp)`);
+  return chip('GARP','--bull',`GARP candidate (Damodaran S13/S19): moat ${g.moat} และ MoS ${g.mos_pct}% ≥ ที่ต้องการ ${g.req_mos_pct}% (เกิน ${g.gap_pp} จุด)`);
 }
 
 // The composite (momentum_v2) is the signal; RSI / MACD / DBBMV only appear in the tooltip.

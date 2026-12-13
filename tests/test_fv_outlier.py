@@ -25,7 +25,7 @@ def _value(t, **over):
 
 
 def _numbers(v):
-    return (v.anchor_value, v.P, v.composite, v.recommendation, v.range_low, v.range_high,
+    return (v.anchor_value, v.P, v.recommendation, v.range_low, v.range_high,
             json.dumps(v.scenarios, sort_keys=True, default=str))
 
 
@@ -84,7 +84,11 @@ def test_E108_weak_relative_and_young_peg_are_not_methods():
 
 
 def test_E104_engine_flags_without_moving_a_number():
+    # the fixture's FV moved with the rebuild (D3/D4/D30); the rule is tested on its
+    # comparators with the primary FV set where the original case had it ($19.78)
     tmdx = _value("TMDX")
+    tmdx.anchor_value = 19.78
+    O.mark(tmdx)
     out = tmdx.key_metrics["fv_outlier"]
     check(out["gap_pct"] < -40 and out["beyond"] == ["PEG"] and not out["flag"],
           "TMDX FV $19.78 vs median $37.97: only PEG beyond 1.5x, so no flag (E108)", str(out))
@@ -95,8 +99,9 @@ def test_E104_engine_flags_without_moving_a_number():
           "with a sound relative $40 too, two methods agree: flagged on the row", str(t2.key_metrics["fv_outlier"]))
     tsla = _value("TSLA")
     check(tsla.key_metrics["fv_outlier"]["flag"] is False, "TSLA -15.9% vs its median: no flag")
-    before = _numbers(tmdx)
-    v2 = copy.deepcopy(tmdx)
+    fresh = _value("TMDX")
+    before = _numbers(fresh)
+    v2 = copy.deepcopy(fresh)
     v2.relative = {"value_regression": 1000.0}
     O.mark(v2)
     check(_numbers(v2) == before, "re-marking with a relative value changes no number")

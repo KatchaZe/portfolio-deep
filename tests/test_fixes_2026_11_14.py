@@ -437,7 +437,8 @@ _HCA_RF = 0.041
 
 
 def _hca_cap(**kw):
-    base = dict(roic_used=0.20, wacc_term=0.062, ke_term=0.085, ic=40e9, nopat=8e9)
+    base = dict(roic_used=0.20, wacc_term=0.062, ke_term=0.085, ic=40e9, nopat=8e9,
+                moat="narrow", roic_map={}, basis_ratio=1.0)
     base.update(kw)
     return SimpleNamespace(**base)
 
@@ -534,7 +535,7 @@ def test_nci_absent_no_change():
     a = E.DeepV82Engine().evaluate(_op_facts(), rf=0.045)
     b = E.DeepV82Engine().evaluate(_op_facts(minority_interest=None), rf=0.045)
     assert a.dcf == b.dcf and a.anchor_value == b.anchor_value
-    assert a.reverse_dcf == b.reverse_dcf and a.composite == b.composite
+    assert a.reverse_dcf == b.reverse_dcf and a.P == b.P
     print("NCI absent -> value unchanged OK")
 
 
@@ -696,8 +697,8 @@ def test_not_rated_each_reason():
         why = E.not_rated_reasons(kw["unc"], kw["anc"], f)
         assert why, (name, why)
         f.flags = list(flags)
-        comp, reco = E._overall(f, dict(_GOOD), [], kw["unc"], kw["anc"])
-        assert reco == "NOT RATED" and comp is None, (name, comp, reco)     # E125: withheld
+        reco = E._overall(f, dict(_GOOD), [], kw["unc"], kw["anc"])
+        assert reco == "NOT RATED", (name, reco)
         assert any(x.startswith("NOT RATED") for x in f.flags), (name, f.flags)
     # the share the primary model does NOT use cannot rate a row out
     f = FinancialFacts("NRX")
@@ -706,12 +707,7 @@ def test_not_rated_each_reason():
     # floored but not the anchor (FCFF DCF primary) -> rated
     assert E.not_rated_reasons(ok_unc, _anc(dcf={"terminal_share_pct": 50},
                                             ydcf={"floored": True}), f) == []
-    # E162 (K9): a BUY also needs an analyst revenue path; without one the row is capped
-    comp, reco = E._overall(f, dict(_GOOD), [], ok_unc, _anc(dcf={"terminal_share_pct": 50}))
-    assert reco == "HOLD / Accumulate", reco
-    f = FinancialFacts("NRX", rev_growth_path=[[0.10, 12], [0.08, 12]])
-    comp, reco = E._overall(f, dict(_GOOD), [], ok_unc, _anc(dcf={"terminal_share_pct": 50}))
-    assert reco == "BUY", reco
+    # D24: no consensus widens the uncertainty (bands), it no longer caps the rating here
     print("NOT RATED for each of the four reasons, rated otherwise OK")
 
 
@@ -724,7 +720,6 @@ def test_floored_young_engine_row_is_not_rated():
     v = E.DeepV82Engine().evaluate(FinancialFacts("YNGCO", **kw), rf=RF)
     assert v.young_dcf["floored"] is True
     assert v.recommendation == "NOT RATED" and v.signal is None, (v.recommendation, v.signal)
-    assert v.composite is None and not v.stars, v.composite        # E125: withheld
     assert None not in (v.D, v.E_exec, v.E_econ), (v.D, v.E_exec, v.E_econ)   # pillars still shown
     assert any("liquidation" in x for x in v.flags if x.startswith("NOT RATED")), v.flags
     assert v.verdict.startswith("NOT RATED"), v.verdict
@@ -748,7 +743,7 @@ def test_advice_not_rated_allows_hold_only():
 
 
 def _tg_val(rating="BUY", **kw):
-    return dict({"rating": rating, "net_mos": 0.30, "excess_pct": 2.0, "uncertainty": "Medium"}, **kw)
+    return dict({"rating": rating, "net_mos": 0.30, "mos": 0.30, "add_min_mos": 0.10, "uncertainty": "Medium"}, **kw)
 
 
 def test_targets_keep_weight_for_not_rated():

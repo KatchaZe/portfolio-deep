@@ -16,12 +16,12 @@ function garpQuadrant(items){
   [-50,-25,0,25,50].forEach(v=>{s+=`<line x1="${L}" x2="${W-R}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"${v===0?' stroke-dasharray="4 3" style="stroke:var(--muted)"':''}/><text x="${L-6}" y="${Y(v)+3}" text-anchor="end">${v>0?'+':''}${v}</text>`;});
   ['ไม่มี moat','Moat แคบ','Moat กว้าง'].forEach((t,k)=>{s+=`<line x1="${L+colW*k}" x2="${L+colW*k}" y1="${T}" y2="${B}" stroke="var(--line)"/><text x="${L+colW*(k+0.5)}" y="${B+14}" text-anchor="middle">${t}</text>`;});
   s+=`<text x="${W-R-4}" y="${T+12}" text-anchor="end" class="bull strong">มี moat × ต่ำกว่ามูลค่าพอ</text>`;
-  s+=`<text x="12" y="${(T+B)/2}" text-anchor="middle" transform="rotate(-90 12 ${(T+B)/2})">MoS − MoS ที่ต้องการ (pp) →</text>`;
+  s+=`<text x="12" y="${(T+B)/2}" text-anchor="middle" transform="rotate(-90 12 ${(T+B)/2})">MoS − MoS ที่ต้องการ (จุด %) →</text>`;
   const by={none:[],narrow:[],wide:[]}; pts.forEach(p=>by[p.moat].push(p));
   const labs=[], obs=[[W-R-150,T,W-R,T+16]];
   Object.keys(by).forEach(m=>{const g=by[m].sort((a,b)=>a.gap_pp-b.gap_pp); g.forEach((p,k)=>{
     const cx=X(m,k,g.length), cy=Y(p.gap_pp), c=p.candidate;
-    s+=`<circle cx="${cx}" cy="${cy}" r="${c?6.5:5}" fill="${c?'var(--bull)':'var(--surface)'}" stroke="${c?'var(--bull)':'var(--muted)'}" stroke-width="1.8"><title>${esc(p.ticker)} — moat ${esc(p.moat)} · MoS ${p.mos_pct}% vs ที่ต้องการ ${p.req_mos_pct}% (${p.gap_pp>0?'+':''}${p.gap_pp}pp)${Math.abs(p.gap_pp)>GARP_CLIP?' · ตัดที่ ±'+GARP_CLIP:''}${c?' · GARP candidate':''}</title></circle>`;
+    s+=`<circle cx="${cx}" cy="${cy}" r="${c?6.5:5}" fill="${c?'var(--bull)':'var(--surface)'}" stroke="${c?'var(--bull)':'var(--muted)'}" stroke-width="1.8"><title>${esc(p.ticker)} — moat ${esc(p.moat)} · MoS ${p.mos_pct}% vs ที่ต้องการ ${p.req_mos_pct}% (${p.gap_pp>0?'+':''}${p.gap_pp} จุด)${Math.abs(p.gap_pp)>GARP_CLIP?' · ตัดที่ ±'+GARP_CLIP:''}${c?' · GARP candidate':''}</title></circle>`;
     obs.push([cx-7,cy-7,cx+7,cy+7]); labs.push({x:cx+9,y:cy+4,px:cx,py:cy,a:'start',t:p.ticker,c:c?'strong':''});});});
   s+=placeLabels(labs.sort((a,b)=>(b.c?1:0)-(a.c?1:0)),obs);
   const cand=pts.filter(i=>i.candidate).map(i=>i.ticker);
@@ -51,9 +51,9 @@ function renderScreen(items){
   el.innerHTML=secHTML('G','GARP screen — moat &times; ต่ำกว่ามูลค่า',`Damodaran S13/S19 · ${cands} candidate(s)`,
     `<p class="note" style="margin:0 0 6px">candidate = มี moat (แคบหรือกว้าง) <b>และ</b> MoS ≥ MoS ที่ความไม่แน่นอนของตัวนั้นต้องการสำหรับ BUY`
     +(nUn?` &middot; <b class="warnc">${nUn} ตัววัดไม่ได้</b> (แสดงสีจางท้ายตาราง — ขาดข้อมูล ไม่ได้แปลว่าแย่)`:'')+`</p>`
-    +`<div class="dgrid"><div style="max-width:560px">${garpQuadrant(items)}<p class="note" style="margin:4px 0 0">จุดทึบ = candidate · แกนตั้งตัดที่ ±${GARP_CLIP}pp (ค่าจริงใน tooltip และตาราง)</p></div><div class="tw" tabindex="0" role="region" aria-label="ตาราง GARP"><table><caption class="sr">GARP screen ทุกตัว</caption><thead><tr>`
+    +`<div class="dgrid"><div style="max-width:560px">${garpQuadrant(items)}<p class="note" style="margin:4px 0 0">จุดทึบ = candidate · แกนตั้งตัดที่ ±${GARP_CLIP} จุด (ค่าจริงใน tooltip และตาราง)</p></div><div class="tw" tabindex="0" role="region" aria-label="ตาราง GARP"><table><caption class="sr">GARP screen ทุกตัว</caption><thead><tr>`
     +`<th scope="col" class="l">Ticker</th><th scope="col" class="l">Sector</th>`
     +`<th scope="col" class="l">Moat</th><th scope="col" class="n">MoS</th><th scope="col" class="n" title="MoS ที่ความไม่แน่นอนต้องการสำหรับ BUY">ต้องการ</th>`
-    +`<th scope="col" class="n">ส่วนต่าง (pp)</th><th scope="col" class="l">Candidate</th>`
+    +`<th scope="col" class="n">ส่วนต่าง (จุด %)</th><th scope="col" class="l">Candidate</th>`
     +`<th scope="col" class="l">Rating</th></tr></thead><tbody>${rows}</tbody></table></div></div>`);
 }
