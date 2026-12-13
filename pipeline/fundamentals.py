@@ -818,6 +818,25 @@ def attach_panel(ff, val, block, universe, today):
     except Exception as e:
         log.warning("%s peer panel failed: %s", ff.ticker, e)
         panel_failed(val, e)
+        return
+    _tam_check(ff, val)
+
+
+def _tam_check(ff, val):
+    """D37: the DCF's last-year revenue against the industry's market (display only)."""
+    from domain import tam_check
+    try:
+        res = tam_check.check(val.dcf, (val.peer_panel or {}).get("industry_share"),
+                              ff.revenue_annuals_dated,
+                              ((val.dcf or {}).get("inputs") or {}).get("g_stable"),
+                              getattr(ff, "damodaran_industry", None))
+    except Exception as e:
+        log.warning("%s TAM check failed: %s", ff.ticker, e)
+        return
+    if res:
+        val.key_metrics = dict(val.key_metrics or {}, tam_check=res)
+        if res["warn"]:
+            val.flags = list(val.flags or []) + [res["text"]]
 
 
 def _track_fv(s, t, ff, result, today):
