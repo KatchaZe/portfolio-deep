@@ -89,7 +89,7 @@ function deepDrawer(x){
       ['SBC % rev',km.sbc_pct_of_rev!=null?km.sbc_pct_of_rev+'%':'&mdash;'],['Justified P/E',km.justified_pe!=null?km.justified_pe+'×':'&mdash;']])
     .map(c=>metricCard(c[0],c[1])).join('')+(km.kd_coverage_warn?`<div class="note warn" role="note">⚠ ${esc(km.kd_coverage_warn)}</div>`:'')+`<div class="kchip" title="Earnings quality (cash conversion / accruals / SBC)"><span class="cap">Earnings quality</span><b>${esc(x.eq_verdict||'—')}</b></div>`;
   const sp=km.spread_pct, roic=km.roic_adj_pct!=null?km.roic_adj_pct:km.roic_pct;
-  const moat=sp==null?null:sp>=10?['--bull','Moat กว้าง','ROIC สูงกว่าต้นทุนเงินทุนมาก — มีความได้เปรียบชัด']:sp>=0?['--base','Moat แคบ','สร้างมูลค่าเหนือทุนได้ แต่ส่วนต่างไม่มาก']:['--bear','ไม่มี moat','ROIC ต่ำกว่า WACC — ยิ่งโตยิ่งทำลายมูลค่า'];
+  const mc=MOAT_SHOW[moatClass(x)], moat=mc?[mc[1],mc[0],((km.labels||{}).moat||{}).text||'']:null;
   const tW=km.terminal_wacc_pct??km.wacc_pct, tR=km.terminal_roic_pct, inc=km.incremental_roic_pct;
   const dd=moatDumbbell(fin?[{label:'ROE vs Ke',roic:km.roic_pct,wacc:km.ke_pct}]
     :[{label:'ตอนนี้',roic,wacc:km.wacc_pct},{label:'เงินลงทุนใหม่',roic:inc,wacc:km.wacc_pct},{label:'Terminal',roic:tR,wacc:tW}]);
@@ -100,7 +100,7 @@ function deepDrawer(x){
   const breakdown=subscoreBreakdown(sc.breakdown||[]);
   return `${breakdown.replace(/<span class="num" data-score="(\w+)"><\/span>/g,(m,p)=>scores[p]!=null?`<span class="num">${nf(scores[p],2)}</span><span class="note">/5</span>`:'')}
     <div class="moatwrap">
-      <div class="box"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><h3>${fin?'ROE เทียบ Ke':'ROIC เทียบ WACC'}</h3>${moat?`<span class="pill" style="${tone(moat[0])}">${moat[1]} · ${sgn(sp,1)}</span>`:''}</div>
+      <div class="box"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><h3>${fin?'ROE เทียบ Ke':'ROIC เทียบ WACC'}</h3>${moat?`<span class="pill" style="${tone(moat[0])}">${moat[1]}${sp!=null?" · ROIC−WACC "+sgn(sp,1):""}</span>`:''}</div>
         ${dd||'<p class="note" style="margin:0">ไม่มี ROIC / WACC</p>'}
         <p class="explain">${moat?esc(moat[2])+'. ':''}${esc(incTxt)}${esc(termTxt)}</p>
         <p class="note" style="margin:0">จุดทึบ = ROIC · วงกลม = WACC · ตัวเลขขวา = ROIC − WACC · ROIC ${esc(km.roic_basis||'')}</p></div>

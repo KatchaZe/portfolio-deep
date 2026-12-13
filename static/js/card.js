@@ -25,10 +25,26 @@ function cardHead(x,watch){
       <div class="badges">${ac?pricingBadge(ac):''}${flagIcon(x)}${skippedBadge(x)}${moatChip(x)}${eqBadge(x)}${garpBadge(x)}</div></div>
     <div class="px"><div class="pxrow"><b title="${x.price_date?'ราคาปิด '+esc(x.price_date)+' (T-1)':'ราคาล่าสุด'}">${usd(x.price)}</b><button type="button" class="rm" title="ลบ ${esc(x.ticker)}" aria-label="ลบ ${esc(x.ticker)}" onclick="${rmFn}">&times;</button></div><div class="note">${chg}</div></div></div>`;
 }
-function cardDeep(x){
-  const p=x.pillars||{};
-  return `<div class="deep"><div class="compbox"><div class="cap">DEEP</div><div><span class="comp">${x.composite==null?'–':nf(x.composite,2)}</span><span class="note">/5</span></div></div>
-    ${pillarBar('D','Demand',p.D)}${pillarBar('Ex','Execution',p.E_exec)}${pillarBar('Ec','Economics',p.E_econ)}${pillarBar('P','Price',p.P)}</div>`;
+// D26/D27: six separate quality labels (key_metrics.labels) in place of one DEEP score.
+// Each label's value picks the tone; its text and whose rule it is go in the tooltip.
+const LABEL_ROWS=[["moat","Moat",{wide:["กว้าง","--bull"],narrow:["แคบ","--base"],none:["ไม่มี","--bear"]}],
+  ["uncertainty","ความไม่แน่นอน",{Low:["ต่ำ","--bull"],Medium:["กลาง","--base"],High:["สูง","--warn"],"Very High":["สูงมาก","--bear"],Extreme:["สุดขีด","--bear"]}],
+  ["capital","จัดสรรทุน",{good:["ดี","--bull"],standard:["ปกติ","--base"],poor:["แย่","--bear"]}],
+  ["health","สุขภาพการเงิน",{strong:["ดี","--bull"],standard:["ปกติ","--base"],weak:["อ่อน","--bear"]}],
+  ["growth","การเติบโต",{value_creating:["สร้างมูลค่า","--bull"],flat:["ทรงตัว","--base"],value_destroying:["ทำลายมูลค่า","--bear"]}],
+  ["trend","แนวโน้ม",{improving:["ดีขึ้น","--bull"],stable:["ทรงตัว","--base"],declining:["แย่ลง","--bear"]}]];
+function cardLabels(x){
+  const L=(x.key_metrics||{}).labels; if(!L)return '';
+  const cells=LABEL_ROWS.map(([k,cap,map])=>{const l=L[k]||{}, m=map[l.value];
+    return `<div class="qlab" title="${esc(l.text||'ไม่มีข้อมูล')}${l.src?' · เกณฑ์: '+esc(l.src):''}"><span class="cap">${cap}</span><b style="${m?tone(m[1]):''}">${m?m[0]:'—'}</b></div>`;}).join('');
+  return `<div class="qlabs" role="list" aria-label="ป้ายคุณภาพ">${cells}</div>${cardDataLine(x)}`;
+}
+// D35 data dates (a stale one in warning tone) and the D37 market-size check
+function cardDataLine(x){
+  const km=x.key_metrics||{}, dd=km.data_dates||[], tc=km.tam_check;
+  const dates=dd.map(d=>`<span class="${d.stale?'t-warn tone':''}" title="${esc(d.label)} อายุ ${d.age_days??'–'} วัน (เกณฑ์ ${d.max_days} วัน)">${esc(d.label)} ${esc(d.date||'–')}${d.stale?' ⚠':''}</span>`).join(' · ');
+  const tam=tc&&tc.warn?`<div class="note warn" role="note" title="${esc(tc.src||'')}">${esc(tc.text)}</div>`:'';
+  return (dates?`<div class="note ddates">ข้อมูล: ${dates}</div>`:'')+tam;
 }
 function cardPosition(x){
   if(x.shares==null&&x.market_value==null)return '';
@@ -59,7 +75,7 @@ function pcard(x,watch){
   const own=watch?`<div><button type="button" class="btn sm" onclick="promote('${x.ticker}')">+ เพิ่มเข้าพอร์ต</button></div>`:cardPosition(x);
   const body=ac
     ? `<div class="note">${ASSET_CLASS_NOTE[ac==='bond'?'bond':'other']}</div>${own}${cardSignals(x)}${guardBadges(x)}${adviceLine(x)}`
-    : `<div class="box" style="gap:6px">${valueGauge(x)||`<div class="note">ยังไม่มี Fair Value — ${upsideCell(x)}</div>`}</div>${cardDeep(x)}${own}${cardSignals(x)}${earnCircles(x)}${guardBadges(x)}${adviceAction(x)}`;
+    : `<div class="box" style="gap:6px">${valueGauge(x)||`<div class="note">ยังไม่มี Fair Value — ${upsideCell(x)}</div>`}</div>${cardLabels(x)}${own}${cardSignals(x)}${earnCircles(x)}${guardBadges(x)}${adviceAction(x)}`;
   return `<article class="card" id="${id}" data-t="${esc(x.ticker)}" aria-labelledby="h-${id}">
     <div class="csum">${cardHead(x,watch)}${body}</div>
     <details class="cdetail" data-card="${id}"><summary><span class="closed-txt">รายละเอียด</span><span class="open-txt">ซ่อนรายละเอียด</span><span class="sr"> ${esc(x.ticker)}</span></summary><div class="dbody"></div></details>
@@ -146,7 +162,7 @@ const VIEW={q:'',g:'all',sort:'mos',erode:false};
 try{Object.assign(VIEW,JSON.parse(localStorage.getItem('deep-view')||'{}'));}catch(e){}
 function saveView(){try{localStorage.setItem('deep-view',JSON.stringify(VIEW));}catch(e){}}
 const RGROUP={"BUY":"buy","HOLD / Accumulate":"hold","HOLD":"hold","SELL / AVOID":"sell","NOT RATED":"nr"};
-const SORTS={mos:["MoS สูง → ต่ำ",(a,b)=>(mosOf(b)??-1e9)-(mosOf(a)??-1e9)],w:["น้ำหนักพอร์ต",(a,b)=>(b._w||0)-(a._w||0)],comp:["คะแนน DEEP",(a,b)=>(b.composite||0)-(a.composite||0)],pl:["กำไร/ขาดทุน %",(a,b)=>(b.pl_pct??-1e9)-(a.pl_pct??-1e9)],t:["Ticker A → Z",(a,b)=>String(a.ticker).localeCompare(String(b.ticker))]};
+const SORTS={mos:["MoS สูง → ต่ำ",(a,b)=>(mosOf(b)??-1e9)-(mosOf(a)??-1e9)],w:["น้ำหนักพอร์ต",(a,b)=>(b._w||0)-(a._w||0)],moat:["Moat กว้าง → ไม่มี",(a,b)=>moatRank(b)-moatRank(a)],pl:["กำไร/ขาดทุน %",(a,b)=>(b.pl_pct??-1e9)-(a.pl_pct??-1e9)],t:["Ticker A → Z",(a,b)=>String(a.ticker).localeCompare(String(b.ticker))]};
 function summaryBand(rows,t,bench,phil){
   const mv=t.market_value||0, CL=100, X=v=>Math.max(-CL,Math.min(CL,v));
   const valued=rows.filter(r=>mosOf(r)!=null);
@@ -174,7 +190,7 @@ function summaryBand(rows,t,bench,phil){
      <div class="kv" style="margin:0;border-top:1px solid var(--line);padding-top:10px">
        <div title="margin of safety ระดับพอร์ต = (Σ fair value − Σ มูลค่าตลาด) / Σ fair value (S4)"><span class="cap">Portfolio MoS</span><b class="${pm?upcls(pm.gross):''}">${pm?sgn(pm.gross,1):'–'}</b>${pm?`<span class="note">${pm.n}/${pm.of} ตัวมี FV${pm.net!=null?' · net '+sgn(pm.net,1):''}</span>`:''}</div>
        <div><span class="cap">มูลค่าที่ราคาเกิน FV</span><b>${above==null?'–':nf(above,1)+'%'}</b></div>
-       <div><span class="cap">DEEP เฉลี่ย</span><b>${p.avg_composite??'–'}</b></div>
+       <div title="นับจากป้าย Moat ของแต่ละตัว (D5)"><span class="cap">Moat กว้าง / แคบ</span><b>${rows.filter(r=>moatClass(r)==='wide').length} / ${rows.filter(r=>moatClass(r)==='narrow').length} ตัว</b></div>
        <div><span class="cap">GARP</span><b>${p.garp_candidates??'–'} ตัว</b></div></div>
    </section></div>`;
 }

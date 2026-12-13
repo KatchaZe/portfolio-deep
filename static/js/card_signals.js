@@ -139,13 +139,14 @@ function adviceAction(x){
   const i=a.lastIndexOf('Action:');
   return `<div class="advice" title="${esc(a)}">${esc(i>=0?a.slice(i+7).trim():a.split('|').pop().trim())}</div>`;
 }
-function moatTok(s){return s>=10?'--bull':s>=0?'--base':'--bear';}
+// D5: one moat, the engine's class (5-year ROIC vs WACC history), shown everywhere
+function moatClass(x){return (((x.key_metrics||{}).labels||{}).moat||{}).value||null;}
+function moatRank(x){return {wide:3,narrow:2,none:1}[moatClass(x)]||0;}
+const MOAT_SHOW={wide:['Moat กว้าง','--bull'],narrow:['Moat แคบ','--base'],none:['ไม่มี moat','--bear']};
 function moatChip(x){
-  const s=(x.key_metrics||{}).spread_pct;
-  if(s==null)return '';
-  const note=s>=10?'moat แข็งแรง':s>=0?'สร้างมูลค่าเหนือทุนเล็กน้อย':'ทำลายมูลค่า (ROIC ต่ำกว่า WACC — โตแค่ไหนก็ไม่ช่วย)';
-  const l=PP_LABEL[moatLabel(x)];
-  return ' '+chip(`Moat ${signed(s)}%${moatArrow(x)}`,moatTok(s),`ROIC−WACC spread ${signed(s)}% — ${note}. คุณภาพวัดที่ spread ไม่ใช่ที่การเติบโต (ดูแท็บ DEEP & ทุน)${l?' · ลูกศร = แนวโน้ม moat '+l[0]+' (แท็บ คู่แข่ง & Moat)':''}`);
+  const c=moatClass(x), m=MOAT_SHOW[c]; if(!m)return '';
+  const km=x.key_metrics||{}, s=km.spread_pct, l=PP_LABEL[moatLabel(x)];
+  return ' '+chip(`${m[0]}${moatArrow(x)}`,m[1],`${esc((km.labels.moat||{}).text||'')}${s!=null?' · ROIC−WACC วันนี้ '+signed(s)+'%':''}${l?' · ลูกศร = แนวโน้ม moat '+l[0]+' (แท็บ คู่แข่ง & Moat)':''}`);
 }
 // The server decides the Action once (domain/advice.py), including the S9 crash
 // guard's WAIT, so the cell and the advice line always agree.
