@@ -1047,9 +1047,6 @@ def _r_price(fv_anchor, price, notes, fcf_adj=0.0, fcf_note=None, uncertainty=No
     return _clamp(_apply_budget(base, score, notes, "P"))
 
 
-WEIGHTS = {"D": 0.20, "E_exec": 0.20, "E_econ": 0.30, "P": 0.30}
-
-
 NEUTRAL_SCORE = 2.5     # midpoint of the 0-5 band: "we did not find out", not "it is bad"
 NO_CONSENSUS_BADGE = "ไม่มี consensus รองรับ"
 
@@ -1062,38 +1059,6 @@ def _q2(d):
     the binary representation, which is why 1.325 and 2.575 rounded differently on two
     machines running identical code."""
     return float(d.quantize(_D("0.01"), rounding=_decimal.ROUND_HALF_UP))
-
-
-def composite(scores):
-    """Weighted DEEP composite.
-
-    A missing pillar must not inherit the weighted average of the others (failing to
-    measure would then beat measuring and finding it poor), so the renormalized score
-    is bounded by the score with the missing pillar at NEUTRAL. The min makes it
-    one-sided: a data gap can only lower a row; a fully measured row is untouched."""
-    if not any(scores.get(k) is not None for k in WEIGHTS):
-        return None
-    # Decimal on the pillars AS REPORTED (rounded to 2dp), rounded half-up: the
-    # weighted sum lands on a ...5 tie systematically, where float rounding depends on
-    # the last bits and the machine. The composite must reproduce by hand from the
-    # card (invariant I13).
-    dw = {k: _D(str(WEIGHTS[k])) for k in WEIGHTS}
-    avail = {k: _D(str(round(scores[k], 2))) for k in WEIGHTS if scores.get(k) is not None}
-    wsum = sum(dw[k] for k in avail)
-    renorm = sum(avail[k] * dw[k] for k in avail) / wsum
-    if wsum >= 1:                                # nothing missing -> nothing to bound
-        return _q2(renorm)
-    neutral = sum(avail.get(k, _D(str(NEUTRAL_SCORE))) * dw[k] for k in WEIGHTS)
-    return _q2(min(renorm, neutral))
-
-
-def stars(c):
-    # Half-up via Decimal, not round(): composites move in quarter points, and
-    # banker's rounding would tip 2.25 down to two stars.
-    half = float((_D(str(c)) * 2).quantize(_D("1"), rounding=_decimal.ROUND_HALF_UP)) / 2
-    full = int(half)
-    h = (half - full) == 0.5
-    return "★" * full + ("½" if h else "") + "☆" * (5 - full - (1 if h else 0))
 
 
 NOT_RATED = "NOT RATED"
@@ -1222,7 +1187,7 @@ class DeepV82Engine(DeepEngine):
         scores = _pillars(f, cap, gr, pv, fv_scored, ex, notes, ctype,
                           young_uncertain=young_w,
                           uncertainty=unc)
-        comp, reco = _overall(f, scores, notes, unc, anc, fv_scored=fv_scored, cap=cap)
+        reco = _overall(f, scores, notes, unc, anc, fv_scored=fv_scored, cap=cap)
 
         # EVA on ONE basis: the measured return on the capital it was measured on
         # (R&D-capitalized ROIC x R&D-capitalized capital). The median-damped scoring
@@ -1232,8 +1197,6 @@ class DeepV82Engine(DeepEngine):
                if (cap.roic_used is not None and ic_basis and ic_basis > 0) else None)
         v = Valuation(
             version=self.version, **scores,
-            composite=round(comp, 2) if comp is not None else None,
-            stars=stars(comp) if comp is not None else "",
             recommendation=reco, signal=_signal(reco),
             anchor_method=anc.method, anchor_value=_round_nonzero(anc.value),
             range_low=_round_nonzero(range_low), range_high=_round_nonzero(range_high),
@@ -1259,7 +1222,7 @@ class DeepV82Engine(DeepEngine):
         try:
             v.verdict = _verdict(f, v)
         except Exception as e:                       # guard: never let a verdict typo/bad field crash a ticker
-            v.verdict = (f"{v.recommendation or 'N/A'} {v.stars or ''} - verdict unavailable ({type(e).__name__})").strip()
+            v.verdict = (f"{v.recommendation or 'N/A'} - verdict unavailable ({type(e).__name__})").strip()
         return v
 
 
@@ -3406,28 +3369,28 @@ def rating_from_mos(mos, bands):
 
 
 def _overall(f, scores, notes, unc=None, anc=None, fv_scored=None, cap=None):
-    """(composite, recommendation). The recommendation is the margin of safety against
-    the uncertainty bands (rating_from_mos); one quality gate: a business whose return on
-    capital is below its cost of capital is at most HOLD (D6). The composite is a display
-    of the pillars only (D26); it no longer sets the rating. NOT RATED when the value
-    cannot carry a rating (not_rated_reasons) or there is no fair value (D25)."""
-    comp = composite(scores)
+    """The recommendation: the margin of safety against the uncertainty bands
+    (rating_from_mos); one quality gate: a business whose return on capital is below its
+    cost of capital is at most HOLD (D6). NOT RATED when the value cannot carry a rating
+    (not_rated_reasons) or there is no fair value (D25). The DEEP composite is retired
+    (D26): the card shows six separate quality labels instead."""
     fv = fv_scored if fv_scored is not None else (anc.value if anc is not None else None)
     mos = (fv - f.price) / fv if (fv and fv > 0 and f.price) else None
     if mos is None:
         why = ("no fair value - the DCF could not run, the reverse DCF shows what the price "
                "implies" if (anc is None or anc.value is None) else "no price")
         _add_flag(f, f"NOT RATED: {why}")
-        return comp, NOT_RATED
+        return NOT_RATED
     bands = uncertainty_mod.bands(unc)
     reco = rating_from_mos(mos, bands)
     notes.append(f"rating(MoS {mos*100:+.1f}%, uncertainty {(unc or {}).get('rating') or 'Unrated'}: "
                  f"BUY >= {bands[1]*100:.0f}%, Accumulate >= {bands[2]*100:.0f}%, "
                  f"HOLD >= {bands[3]*100:.0f}%) -> {reco}")
-    spread = ((cap.roic_used - cap.wacc) if (cap is not None and cap.roic_used is not None)
-              else None)
+    # D38 (2026-12-13): the gate reads the ROIC the card shows (cap.spread: the
+    # normalized ROIC - WACC), so what is printed is what is applied
+    spread = cap.spread if cap is not None else None
     if spread is not None and spread < 0 and _RECO_RANK.get(reco, 0) > _RECO_RANK["HOLD"]:
-        _add_flag(f, (f"ROIC {cap.roic_used*100:.1f}% below WACC {cap.wacc*100:.1f}%: the "
+        _add_flag(f, (f"ROIC {(cap.spread + cap.wacc)*100:.1f}% below WACC {cap.wacc*100:.1f}%: the "
                       f"business does not earn its cost of capital, rating at most HOLD ({reco} by MoS)"))
         reco = "HOLD"
     why_not = not_rated_reasons(unc, anc, f)
@@ -3435,7 +3398,7 @@ def _overall(f, scores, notes, unc=None, anc=None, fv_scored=None, cap=None):
         for w in why_not:
             _add_flag(f, f"NOT RATED: {w}")
         reco = NOT_RATED
-    return comp, reco
+    return reco
 
 
 def _pct(x, nd):
@@ -3540,7 +3503,7 @@ def _verdict(f, v):
         y = v.young_dcf or {}
         rd = v.reverse_dcf or {}
         up = (f"{((v.anchor_value - f.price) / f.price * 100):+.0f}% upside" if f.price else "")
-        return (f"{v.recommendation} {v.stars} - Pre-profit forward DCF ${v.anchor_value} ({up}); "
+        return (f"{v.recommendation} - Pre-profit forward DCF ${v.anchor_value} ({up}); "
                 f"band ${v.range_low}-${v.range_high}, survival {y.get('p_survival')}, "
                 f"distress ${y.get('distress_per_share')}. Market prices "
                 f"~{rd.get('implied_cagr_pct')}% 10y CAGR. conf {f.confidence}")
@@ -3556,16 +3519,16 @@ def _verdict(f, v):
                      if _icagr is not None
                      else "ไม่มีอัตราการเติบโตใดที่ทำให้ราคานี้สมเหตุผล (มูลค่าอิ่มตัวก่อนถึงราคา)")
             _cmp = f" vs actual {_act}%" if _act is not None else ""
-            return (f"{v.recommendation} {v.stars} - {lbl}: {_lead}{_cmp} "
+            return (f"{v.recommendation} - {lbl}: {_lead}{_cmp} "
                     f"({rd.get('verdict')}). conf {f.confidence}")
-        return (f"{v.recommendation or 'N/A'} {v.stars} - insufficient data for a point fair value. conf {f.confidence}").strip()
+        return (f"{v.recommendation or 'N/A'} - insufficient data for a point fair value. conf {f.confidence}").strip()
     fv = v.anchor_value
     if fv is None:
-        return (f"{v.recommendation or 'N/A'} {v.stars} - no fair value computed. conf {f.confidence}").strip()
+        return (f"{v.recommendation or 'N/A'} - no fair value computed. conf {f.confidence}").strip()
     up = (f"{((fv - f.price) / f.price * 100):+.0f}% upside" if f.price else "")
     band = f"range ${v.range_low}-${v.range_high}" if v.range_low else ""
     eq = f", EQ {v.eq_verdict}" if v.eq_verdict else ""
-    return (f"{v.recommendation} {v.stars} - {v.anchor_method} ${fv} ({up}); {band}. "
+    return (f"{v.recommendation} - {v.anchor_method} ${fv} ({up}); {band}. "
             + (f"ROE {km.get('roic_pct')}% vs Ke {km.get('ke_pct')}% "
                if km.get("roic_basis") == "roe_book_equity" else
                f"ROIC {km.get('roic_adj_pct') or km.get('roic_pct')}% vs WACC {km.get('wacc_pct')}% ")

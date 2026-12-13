@@ -124,7 +124,6 @@ def valuation_row(t, f, v, mom, v2, *, rev_surprises, has_new_schema, fmp_on, to
         "price_date": (mom.get("price_date") or (v2 or {}).get("price_date")) if mom.get("price") else
                       (str(f.get("provenance", {}).get("price", "")).split(" ")[2]
                        if str(f.get("provenance", {}).get("price", "")).startswith("yahoo close ") else None),
-        "composite": v.get("composite"), "stars": v.get("stars"),
         "recommendation": v.get("recommendation"),
         "anchor_method": v.get("anchor_method"), "anchor_value": anchor,
         "range_low": v.get("range_low"), "range_high": v.get("range_high"),

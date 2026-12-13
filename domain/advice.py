@@ -123,18 +123,20 @@ ACTIONS = {
 }
 
 
-def _action(good_value, bad_value, good_quality, good_mom, crash, comp, has_parts):
+def _action(good_value, bad_value, good_quality, good_mom, crash, moat_ok, has_parts):
+    """`moat_ok`: the engine's moat class is wide or narrow (D5); it takes the place of
+    the DEEP composite (>= 3.5 / >= 3), retired with the composite (D26)."""
     if good_value and good_quality and good_mom:
         return "BUY"
     if good_value and good_quality:
         return "WAIT" if crash else "ACCUMULATE"
     if good_value:
         return "WATCH"
-    if bad_value and (good_quality or (comp is not None and comp >= 3.5)):
+    if bad_value and (good_quality or moat_ok):
         return "NO ADD"
     if bad_value:
         return "REDUCE"
-    if comp is not None and comp >= 3:
+    if good_quality or moat_ok:
         return "HOLD"
     if has_parts:
         return "HOLD?"
@@ -200,7 +202,8 @@ def _decide(row):
         good_quality=spread is not None and spread >= 0 and eq != "LOW",
         good_mom=mom in _BULLISH and not crash,
         crash=crash,
-        comp=_fnum(row.get("composite")),
+        moat_ok=((((row.get("key_metrics") or {}).get("labels") or {}).get("moat") or {}).get("value")
+                 in ("wide", "narrow")),
         has_parts=bool(parts))
     act, note = align(row.get("recommendation"), act)
     if note:
