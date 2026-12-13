@@ -54,42 +54,18 @@ TERMINAL_MARGIN_FLOOR = 0.05
 
 def terminal_margin(ticker, operating_income, revenue, industry_margin=None, industry=None,
                     own_margin=None):
-    """Terminal operating margin for the reverse DCF: with a positive margin, the FCFF
-    DCF's E128 blend of today's margin, the own 5-year median `own_margin` and the
-    industry margin (stage_blend, E132), clamped to [5%, max(40%, 2 x industry)].
-    Pre-profit, where there is no margin of its
-    own, it is the Damodaran industry pre-tax operating margin (a young firm converges
-    on its industry's economics), then a generic 25% when the industry is unknown.
-    Returns (margin, source_label, anchored_bool).
-
-    A clamp that changes the answer says so in the label: the ceiling makes the
-    reverse DCF demand more growth, the floor flatters a thin-margin business."""
+    """Terminal operating margin for the reverse DCF when the FCFF DCF's own target is
+    not available (the ginzu reverse DCF reads that target whenever it runs): with a
+    positive margin, the higher of today's and the own 5-year median `own_margin`;
+    pre-profit, the Damodaran industry pre-tax operating margin (a young firm converges on
+    its industry's economics), then a generic 25% when the industry is unknown.
+    Returns (margin, source_label, anchored_bool)."""
     if operating_income is not None and revenue:
         cur = operating_income / revenue
         if cur > 0:
-            # E132: the FCFF DCF's own blend (stage_blend: the 5-year median weighted in
-            # across 3%-7%, the industry margin held to 10%), clamped to [5%, ceiling].
-            # Before, a separate formula blended with today's margin floored at 5% and
-            # dropped the industry anchor once today crossed it: a health insurer (3%
-            # industry, own 5.2%) jumped 4.11% -> 5.00% as today crossed 3%. The ceiling
-            # is the FCFF DCF's (_dcf_target_margin): pricing and value must read the same
-            # steady state, or LLY's 43% is valued at 43% and priced at 40%.
-            ceil = max(TERMINAL_MARGIN_CAP, 2 * industry_margin) if industry_margin else TERMINAL_MARGIN_CAP
-            raw, w, anchor, stage, ownp = stage_blend(cur, own_margin, industry_margin)
-            tm = max(TERMINAL_MARGIN_FLOOR, min(ceil, raw))
-            if tm < raw - 1e-9:
-                return tm, (f"terminal margin CAPPED {raw*100:.0f}% -> {tm*100:.0f}% "
-                            f"(ceiling {ceil*100:.0f}%) - RevDCF asks for more "
-                            f"growth than the firm's own margin implies"), True
-            if tm > raw + 1e-9:
-                return tm, (f"terminal margin FLOORED {raw*100:.0f}% -> {tm*100:.0f}% "
-                            f"(floor {TERMINAL_MARGIN_FLOOR*100:.0f}%) - a thin-margin business "
-                            f"is credited with more than it earns"), True
-            if raw > cur + 1e-9:
-                return tm, (f"terminal margin {tm*100:.1f}% (E128 blend: {w:.0%} own 5y median, "
-                            f"{1-w:.0%} industry margin, Damodaran {industry or 'industry'}, held to "
-                            f"{STAGE_MARGIN_END*100:.0f}% - today's {cur*100:.1f}% is a stage)"), w >= 0.5
-            return tm, f"terminal margin {tm*100:.0f}% (from current op margin {cur*100:.0f}%)", True
+            tm = max(cur, own_margin) if own_margin else cur
+            return tm, (f"terminal margin {tm*100:.1f}% (" + ("own 5-year median" if tm > cur
+                        else "current op margin") + ")"), True
     if industry_margin is not None and industry_margin > 0:
         tm = max(TERMINAL_MARGIN_FLOOR, min(TERMINAL_MARGIN_CAP, industry_margin))
         return tm, (f"terminal margin {tm*100:.0f}% (industry margin, Damodaran "
@@ -1035,8 +1011,7 @@ def fcf_yield_adj(trend_rows, enterprise_value, wacc_val):
     return adj, f"FCF yield {y*100:.1f}% vs WACC {wacc_val*100:.1f}% ({ratio:.2f}x)"
 
 
-def _r_price(fv_anchor, price, notes, fcf_adj=0.0, fcf_note=None, uncertainty=None,
-             mos_shift=0.0, scale=1.0, bands=None):
+def _r_price(fv_anchor, price, notes, fcf_adj=0.0, fcf_note=None, uncertainty=None):
     if fv_anchor is None or not price or fv_anchor <= 0:
         # No point fair value: an FCF yield is still a cheapness opinion, scored
         # around neutral because the margin-of-safety half is missing.
@@ -1050,10 +1025,7 @@ def _r_price(fv_anchor, price, notes, fcf_adj=0.0, fcf_note=None, uncertainty=No
     # Margin of safety divides by VALUE, not price (dividing by price is upside and
     # skews the bands asymmetrically).
     mos = (fv_anchor - price) / fv_anchor
-    # E155: without consensus every step needs mos_shift more margin of safety
-    # E176: `bands` overrides the rating's edges (a remembered consensus FV in force)
-    b5, b4, b3, b2 = (b + mos_shift for b in (bands if bands is not None
-                                              else uncertainty_mod.bands(uncertainty)))
+    b5, b4, b3, b2 = uncertainty_mod.bands(uncertainty)
     # E98's Low bands over the fair value for a cyclical at a peak are retired (E107):
     # since E105 the range is built on the capped start margin and every cyclical's MC
     # reaches its trough, so a bigger peak no longer widens it, and the switch at the
@@ -1061,7 +1033,6 @@ def _r_price(fv_anchor, price, notes, fcf_adj=0.0, fcf_note=None, uncertainty=No
     rated = (uncertainty or {}).get("rating") or "Unrated"
     base = _band(mos, [(b5, 5.0), (b4, 4.0), (b3, 3.0), (b2, 2.0), (-1e9, 1.0)])
     notes.append(f"P base(margin-of-safety {mos*100:+.0f}% of value, uncertainty {rated}"
-                 + (f", no consensus +{mos_shift*100:.0f} pts" if mos_shift else "")
                  + f": 5 at >= {b5*100:.0f}%, 4 at >= {b4*100:.0f}%)={base}")
     score = base
     # The firm's own 5-year P/E range no longer moves P (user decision 2026-10-19):
@@ -1073,119 +1044,14 @@ def _r_price(fv_anchor, price, notes, fcf_adj=0.0, fcf_note=None, uncertainty=No
         notes.append(f"P FCF-yield({fcf_note})={fcf_adj}")
     else:
         notes.append("P FCF-yield adj=skipped(no FCF series or no enterprise value)")
-    score = _clamp(_apply_budget(base, score, notes, "P"))
-    if scale != 1.0:
-        # E163: without consensus the whole 0-5 score (FCF-yield adjustment included)
-        # maps linearly onto 0-NO_CONSENSUS_P_CAP, so P still falls at every band edge
-        # instead of sitting on a cap from MoS +60% to -5% (MU, K8-verify finding 2)
-        scaled = _q2(_D(repr(score * scale)))
-        notes.append(f"P no-consensus scale (0-5 -> 0-{5 * scale:g}, x{scale:g})={scaled - score:+.2f}")
-        score = scaled
-    return score
+    return _clamp(_apply_budget(base, score, notes, "P"))
 
 
 WEIGHTS = {"D": 0.20, "E_exec": 0.20, "E_econ": 0.30, "P": 0.30}
 
 
 NEUTRAL_SCORE = 2.5     # midpoint of the 0-5 band: "we did not find out", not "it is bad"
-# E155 (audit F10, user option ก 2026-12-07): without an analyst revenue path P is still
-# read from the margin of safety, but every band needs NO_CONSENSUS_MOS_SHIFT more of it
-# (High: 5/4/3/2 at 50/25/-5/-45% instead of 40/15/-15/-55%) and P stops at 3.5. The flat
-# 3.0 cap gave MU the same P from MoS +52% to -12%.
-NO_CONSENSUS_P_CAP = 3.5
-NO_CONSENSUS_MOS_SHIFT = 0.10
 NO_CONSENSUS_BADGE = "ไม่มี consensus รองรับ"
-# E163 (K8-verify finding 2): the cap above flattened band 4 and band 5 into one 3.5, so
-# MU sat on 3.5 from MoS +60% to -5%. The shifted-band score is now scaled 0-5 -> 0-3.5
-# (x0.7) after the FCF-yield adjustment: every band edge moves P, and 3.5 is reached only
-# at band 5. The cap stays as a guard and never binds.
-NO_CONSENSUS_P_SCALE = NO_CONSENSUS_P_CAP / 5.0
-# E162 (K8-verify finding 1): losing the analyst path must never improve a rating. The
-# historical-growth fair value can sit far above the consensus one (LLY $1,869 vs
-# $1,063), so a no-consensus row is never BUY: at most HOLD / Accumulate, next to the
-# MoS caps.
-NO_CONSENSUS_RECO_CAP = "HOLD / Accumulate"
-NO_CONSENSUS_CAP_TEXT = "ไม่มี consensus — สูงสุด HOLD/Accumulate"
-# E167 (K9b, user option 1, 2026-12-08): the ceiling above cannot stop a non-BUY rating
-# rising when consensus goes (LLY x1.2-1.5: the history FV $1,860 vs the consensus $1,060
-# moves MoS from -53% to +13%, past the MoS caps). A row without consensus therefore
-# scores P, the MoS caps and the rating on min(its FV, the last FV that had consensus
-# behind it) while that value is at most FV_CONSENSUS_MAX_AGE_DAYS old. The displayed FV
-# and the Bear / Base / Bull scenarios stay the model's own.
-FV_CONSENSUS_MAX_AGE_DAYS = 180
-# E174 (K9c, user decision 2026-12-08: one haircut): while a remembered consensus-backed FV
-# is in force (a valid record, whether or not it is below the model FV), does P still take
-# the no-consensus haircut (+10 pts per band and x0.7)? True = yes (K9b): ELV x1.00 scored
-# P 2.1 / SELL on the same FV and MoS that give P 4.0 / HOLD with consensus. False = P on
-# the consensus bands and scale, still capped at NO_CONSENSUS_P_CAP; the HOLD / Accumulate
-# ceiling (E162) stays. "In force", not "binds": switching on binding alone made P jump when
-# the model FV crossed the remembered one (AXON x1.00 -> x1.05: P 0.35 -> 0.5 as the price rose).
-REMEMBERED_FV_KEEPS_NO_CONSENSUS_P = False
-# E176/E177 (K9c verify notes 3 and 4): with the record in force, P cuts on the consensus
-# model's uncertainty bands, stored with the record (unc_rating). The history model's own
-# rating could be wider (PFE: Medium with consensus, High without), and High is the more
-# lenient below zero, so P rose 1.0 -> 2.0 at the same FV and MoS. A record without a rating
-# uses, edge by edge, the strictest of Low..Very High. When the record does not bind, a flag
-# and a card chip say the bands come from it.
-FV_BANDS_TEXT = "คะแนน Price ใช้เกณฑ์ MoS แบบมี consensus จาก FV ที่จำไว้"
-_STRICT_RATINGS = ("Low", "Medium", "High", "Very High", "Extreme")   # E185: Extreme included
-
-
-def _memory_p_bands(rec, uncertainty):
-    """(5, 4, 3, 2) MoS edges P uses while a remembered consensus FV is in force."""
-    r = (rec or {}).get("unc_rating")
-    if r in uncertainty_mod.BANDS:
-        return tuple(uncertainty_mod.BANDS[r])
-    return tuple(max(uncertainty_mod.BANDS[x][i] for x in _STRICT_RATINGS) for i in range(4))
-FV_MEMORY_TEXT = "MoS และ rating ใช้ Fair Value ล่าสุดที่มี consensus"
-_PRICE_DATE_RE = re.compile(r"(\d{4}-\d{2}-\d{2})")
-
-
-def _iso_date(x):
-    try:
-        return datetime.date.fromisoformat(str(x)[:10])
-    except (TypeError, ValueError):
-        return None
-
-
-def remembered_consensus_fv(f):
-    """(value, date, source) of the stored consensus-backed FV this row may score on, or
-    None: only without an analyst path, with a positive value, a readable date, and - when
-    the price carries its session date - no more than FV_CONSENSUS_MAX_AGE_DAYS older than it.
-    The pipeline prunes and split-adjusts the record (pipeline/lastgood.py); this check
-    keeps a stored row from using an expired value when it is re-scored later."""
-    rec = getattr(f, "fv_consensus_last", None)
-    if not isinstance(rec, dict) or consensus_growth_path(f):
-        return None
-    try:
-        val = float(rec.get("value"))
-    except (TypeError, ValueError):
-        return None
-    day = _iso_date(rec.get("date"))
-    if not (val > 0) or day is None:
-        return None
-    m = _PRICE_DATE_RE.search(str((getattr(f, "provenance", None) or {}).get("price") or ""))
-    ref = _iso_date(m.group(1)) if m else None
-    # only the upper bound: the record is dated on the refresh day, the price on the
-    # session before it (T-1), so a fresh record is a day "newer" than its price
-    if ref is not None and (ref - day).days > FV_CONSENSUS_MAX_AGE_DAYS:
-        return None
-    return val, day.isoformat(), str(rec.get("source") or "consensus")
-
-
-def _scored_value(f, anchor_value):
-    """(the FV that P, the MoS caps and the rating read, memory block or None).
-    D24 (audit 2026-12-12): the remembered consensus FV is retired; a row without an
-    analyst path is rated on its own FV with one notch more uncertainty."""
-    return anchor_value, None
-    mem = remembered_consensus_fv(f) if anchor_value else None
-    if mem is None or mem[0] >= anchor_value:
-        return anchor_value, None
-    val, day, src = mem
-    _add_flag(f, f"{FV_MEMORY_TEXT} ${val:,.2f} ({day}, {src}) ซึ่งต่ำกว่า Fair Value "
-                 f"${anchor_value:,.2f} ที่คิดจากประวัติ")
-    return val, {"value": round(val, 2), "date": day, "source": src,
-                 "fv_model": round(anchor_value, 2)}
 
 
 _D = _decimal.Decimal
@@ -1219,35 +1085,6 @@ def composite(scores):
         return _q2(renorm)
     neutral = sum(avail.get(k, _D(str(NEUTRAL_SCORE))) * dw[k] for k in WEIGHTS)
     return _q2(min(renorm, neutral))
-
-
-def cap_reco_without_price(reco, price_score):
-    """A BUY requires a price opinion: with the Price pillar missing, the composite
-    renormalizes over the rest and a data outage would upgrade the row."""
-    if price_score is None and reco == "BUY":
-        return "HOLD / Accumulate", ("recommendation capped at HOLD: no fair value, so the "
-                                     "Price pillar (30%) was not tested")
-    return reco, None
-
-
-def cap_reco_without_consensus(reco, no_cons):
-    """A BUY requires an analyst revenue path (E162): growth read off the firm's own
-    past is the weakest forecast, and its fair value can be far above the consensus one,
-    so dropping consensus would otherwise upgrade the row."""
-    if no_cons and reco in _RECO_RANK and _RECO_RANK[reco] > _RECO_RANK[NO_CONSENSUS_RECO_CAP]:
-        return NO_CONSENSUS_RECO_CAP, (f"{NO_CONSENSUS_CAP_TEXT}: no analyst revenue path, the "
-                                       f"fair value rests on the firm's own growth history")
-    return reco, None
-
-
-def cap_reco_without_quality(reco, econ_score):
-    """A BUY requires a measured Economics pillar: an unmeasured ROIC-WACC spread
-    means the test of whether growth creates value was never run. ROIC goes missing
-    for ordinary reasons (no operating-income tag, invested capital <= 0)."""
-    if econ_score is None and reco == "BUY":
-        return "HOLD / Accumulate", ("recommendation capped at HOLD: ROIC unmeasurable, so the "
-                                     "Economics pillar (30%) was not tested")
-    return reco, None
 
 
 def stars(c):
@@ -1340,57 +1177,7 @@ def not_rated_reasons(unc, anc, f):
     return out
 
 
-# User decisions 2026-11-28: a fair value under the price caps the rating whatever the
-# other pillars say, one notch per step (E95, E99). The Price pillar bottoms at 1.0, so
-# strong D/E/E alone carried MU (MoS -150%) to HOLD / Accumulate; a single -50% step
-# then dropped BUY straight to HOLD on a 0.3% price move.
-# E111 (2026-11-29): a BUY also needs the fair value at or above the price. Wide
-# uncertainty bands read MoS down to -15% / -20% as "fair", so a consensus-carrying
-# peak cyclical (MUC, MoS -9.7%) and a standard firm (LLY, MoS -27% at 1c1054e) were
-# BUY above their own fair value.
-MOS_CAP_BUY = 0.0                   # MoS below this: at most HOLD / Accumulate
-MOS_CAP_ACCUMULATE = -0.25          # MoS below this: at most HOLD / Accumulate
-MOS_CAP_HOLD = -0.50                # MoS below this: at most HOLD
-# deepest step first; lines rise and ceilings never fall, so a lower MoS never caps
-# a rating higher (tests/test_round_k.py)
-MOS_CAPS = ((MOS_CAP_HOLD, "HOLD"), (MOS_CAP_ACCUMULATE, "HOLD / Accumulate"),
-            (MOS_CAP_BUY, "HOLD / Accumulate"))
 _RECO_RANK = {"SELL / AVOID": 0, "HOLD": 1, "HOLD / Accumulate": 2, "BUY": 3}
-
-
-def mos_cap(mos):
-    """(line, ceiling) of the deepest MoS step `mos` is below, or None."""
-    if mos is None:
-        return None
-    return next(((line, top) for line, top in MOS_CAPS if mos < line), None)
-
-
-def mos_cap_flag(line, ceiling):
-    if line == 0:
-        return f"MoS ติดลบ (มูลค่ายุติธรรมต่ำกว่าราคา) จำกัดคำแนะนำไม่เกิน {ceiling}"
-    return f"MoS ต่ำกว่า −{abs(line)*100:.0f}% จำกัดคำแนะนำไม่เกิน {ceiling}"
-
-
-def mos_text(mos, line):
-    """'MoS −50.3%': one decimal, never rounded across `line` (-50.004% prints -50.1%,
-    -24.996% prints -24.9%), so the text always agrees with the step that fired."""
-    x = float(_D(repr(mos * 100)).quantize(_D("0.1"), rounding=_decimal.ROUND_HALF_UP))
-    edge = line * 100
-    if mos < line and x >= edge:
-        x = edge - 0.1
-    elif mos > line and x <= edge:
-        x = edge + 0.1
-    return f"MoS {x:+.1f}%".replace("-", "−")
-
-
-def recommendation(c, mos=None):
-    """The composite band, capped one notch per MoS step (MOS_CAPS) when the margin of
-    safety `mos` (FV - P) / FV is below it. A cap never lifts a rating."""
-    reco = "BUY" if c >= 4 else "HOLD / Accumulate" if c >= 3 else "HOLD" if c >= 2 else "SELL / AVOID"
-    cap = mos_cap(mos)
-    if cap and _RECO_RANK[reco] > _RECO_RANK[cap[1]]:
-        return cap[1]
-    return reco
 
 
 def _signal(reco):
@@ -1430,11 +1217,9 @@ class DeepV82Engine(DeepEngine):
                 _add_flag(f, (f"{NO_CONSENSUS_BADGE}: uncertainty {unc['bumped_from']} -> "
                               f"{unc['rating']}, so the rating needs MoS >= "
                               f"{unc['add_min_mos']*100:.0f}% for BUY"))
-        # E167: without consensus P, the MoS caps and the rating read the lower of the FV and
-        # the last consensus-backed FV; the card still shows anc.value
-        fv_scored, fv_mem = _scored_value(f, anc.value)
+        fv_scored = anc.value
         young_w = _young_uncertain_w(anc, f)
-        scores = _pillars(f, cap, gr, pv, fv_scored, ex, notes, ctype, memory_in_force=False,
+        scores = _pillars(f, cap, gr, pv, fv_scored, ex, notes, ctype,
                           young_uncertain=young_w,
                           uncertainty=unc)
         comp, reco = _overall(f, scores, notes, unc, anc, fv_scored=fv_scored, cap=cap)
@@ -1463,21 +1248,6 @@ class DeepV82Engine(DeepEngine):
             subscores={"breakdown": notes},
             key_metrics=_key_metrics(f, cap, gr, dil, pv, pi, ex, fv_disagreement, ctype, anc),
             flags=list(f.flags))
-        if fv_mem:
-            # the value P / MoS / rating used, and where it came from (card chip, rows MoS)
-            v.key_metrics["fv_scored"] = fv_mem["value"]
-            v.key_metrics["fv_consensus_memory"] = fv_mem
-        mem_rec = remembered_consensus_fv(f) if anc.value else None
-        if mem_rec is not None:
-            # E177: the record is in force (P on its consensus bands) whether or not it binds
-            urec = (f.fv_consensus_last or {}).get("unc_rating") or "strictest"
-            v.key_metrics["fv_consensus_in_force"] = {"value": round(mem_rec[0], 2), "date": mem_rec[1],
-                                                      "unc_rating": urec, "binds": bool(fv_mem)}
-            if not fv_mem:
-                msg = (f"{FV_BANDS_TEXT} ({mem_rec[1]}, uncertainty {urec}): ค่าที่จำ ${mem_rec[0]:,.2f} "
-                       f"สูงกว่า Fair Value ${anc.value:,.2f} จึงไม่ใช้คิด MoS แต่ใช้เกณฑ์ของมัน")
-                f.flags.append(msg)
-                v.flags.append(msg)
         v.priced_in, v.scenarios, v.uncertainty = priced_in, scen, unc
         fv_outlier_mod.mark(v)
         v.expected_return = _expected_return(f, cap, gr, ctype, rf, anc)
@@ -2674,46 +2444,6 @@ def _coverage_display(f, cap):
 # (AMCX $41.41 <-> $78.76, MOH $272.52 <-> $566.22). See SPEC R96.
 COVERAGE_ON = "valuation"
 
-# E122: a firm with no margin of its own is at a stage: its target is at least its
-# industry's margin, held to STAGE_MARGIN_END, whatever today's margin (the old rule
-# switched on TODAY's margin: COST 5.0% -> 5.5% FV -18%; AVAV 4% -> 5% -47%). Held to 10%
-# because a monotone rule must give a firm at 9% at least what it gives one at 3%.
-# E128: "no margin of its own" is a weight, not a switch: the own 5-year median's weight
-# rises linearly from 0 at STAGE_BLEND[0] to 1 at STAGE_BLEND[1] (K2 switched at 5%:
-# COST at 3% with a 10% industry lost half its value as its own median crossed 5%).
-STAGE_MARGIN_END = 2 * TERMINAL_MARGIN_FLOOR
-STAGE_BLEND = (0.03, 0.07)
-
-
-def stage_weight(own_margin):
-    """Weight of the firm's own 5-year median in its target margin (E128):
-    clamp((own - 3%) / 4%, 0, 1); 0 with no own median."""
-    if own_margin is None:
-        return 0.0
-    lo, hi = STAGE_BLEND
-    return min(1.0, max(0.0, (own_margin - lo) / (hi - lo)))
-
-
-def stage_floor(industry_margin):
-    """The stage target's industry anchor: min(industry, 10%); None when unknown."""
-    if not industry_margin or industry_margin <= 0:
-        return None
-    return min(industry_margin, STAGE_MARGIN_END)
-
-
-def stage_blend(today, own, industry_margin):
-    """The E128 blend, one function for the FCFF DCF's target and the reverse DCF's
-    terminal margin (E132):
-        w = stage_weight(own);  own' = max(today, own) (today with no own median)
-        stage = max(today, min(industry, 10%)), own' with no industry margin
-        blend = (1 - w) x stage + w x own'
-    Returns (blend, w, anchor, stage, own'). No ceiling: each caller applies its own."""
-    w = stage_weight(own)
-    anchor = stage_floor(industry_margin)
-    ownp = max(today, own) if own is not None else today
-    stage = max(today, anchor) if anchor is not None else ownp
-    return (1 - w) * stage + w * ownp, w, anchor, stage, ownp
-
 
 def _dcf_target_margin(f, m_now, own=None, m_adj=0.0, moat=None):
     """Where the FCFF DCF's margin goes, by the measured moat (D3, audit 2026-12-12):
@@ -3278,12 +3008,9 @@ def _fallback_target(f):
     own = cyc.normal_margin if cyc is not None else _normal_margin(f)
     if own is None or own <= 0:
         return None
-    # E129: the industry margin held to STAGE_MARGIN_END like E122's (AXON with EPS <= 0
-    # at a 10% TTM was valued on Software's 33%: $107.92, then $4.84 at 11%)
-    ind = min(getattr(f, "industry_margin", None) or 0.0, STAGE_MARGIN_END)
+    ind = getattr(f, "industry_margin", None) or 0.0
     if ind > own:
-        return ind, (f"industry margin {ind*100:.1f}%, held to {STAGE_MARGIN_END*100:.0f}% "
-                     f"(above the firm's own normal {own*100:.1f}%)")
+        return ind, f"industry margin {ind*100:.1f}% (above the firm's own normal {own*100:.1f}%)"
     return own, f"own normal margin {own*100:.1f}% (the FCFF DCF had no equity value)"
 
 
@@ -3528,7 +3255,7 @@ def _no_consensus(f, anchor_value):
 
 
 def _pillars(f, cap, gr, pv, anchor_value, ex, notes, ctype=CompanyType.STANDARD,
-             young_uncertain=False, uncertainty=None, memory_in_force=False):
+             young_uncertain=False, uncertainty=None):
     """The four DEEP pillar scores, each from its rubric in _r_*."""
     acq_int, acq_label = acquisition_intensity(*_acquisitions_for_growth_year(f))
     # the fade is read on the covered years only, on the fiscal-year clock Demand
@@ -3565,41 +3292,9 @@ def _pillars(f, cap, gr, pv, anchor_value, ex, notes, ctype=CompanyType.STANDARD
     # the same EV the WACC weights and the reverse DCF were built from
     ev = _enterprise_value(f, cap) if cap.mcap else None
     fy_adj, fy_note = (0.0, None) if fin else fcf_yield_adj(trend_rows, ev, cap.wacc)
-    # Growth read off the firm's own past is the weakest forecast there is (Damodaran);
-    # without an analyst path "cheap" needs a wider margin and P stops short of 4 (E155).
-    no_cons = _no_consensus(f, anchor_value)
-    # E174: the shift and the scale are the haircut for growth read off history; with a
-    # remembered consensus FV in force, REMEMBERED_FV_KEEPS_NO_CONSENSUS_P decides
-    haircut = False                 # D24: the no-consensus haircut is the uncertainty notch
-    if no_cons and not haircut:
-        notes.append("P remembered consensus FV in force: consensus bands and scale, no "
-                     "no-consensus shift or x0.7 (one haircut: the 3.5 cap and the rating ceiling)")
-    mem_bands = (_memory_p_bands(getattr(f, "fv_consensus_last", None), uncertainty)
-                 if (no_cons and not haircut) else None)
+    # D24: no consensus is carried by one notch of uncertainty (evaluate), not by P
     P = _r_price(anchor_value, f.price, notes,
-                 fcf_adj=fy_adj, fcf_note=fy_note, uncertainty=uncertainty,
-                 mos_shift=NO_CONSENSUS_MOS_SHIFT if haircut else 0.0,
-                 scale=NO_CONSENSUS_P_SCALE if haircut else 1.0, bands=mem_bands)
-    if mem_bands is not None and isinstance(uncertainty, dict):
-        # the card's band note, advice and the ADD gate read the edges P cut on (E176)
-        rec = getattr(f, "fv_consensus_last", None) or {}
-        uncertainty["bands_pct"] = [round(x * 100, 1) for x in mem_bands]
-        uncertainty["add_min_mos"] = mem_bands[1]
-        uncertainty["p_bands_rating"] = rec.get("unc_rating") or "strictest"
-        uncertainty["p_bands_memory_date"] = str(rec.get("date"))[:10]
-    if haircut and isinstance(uncertainty, dict):
-        # the advice line, the card's band note and the Risk Desk add gate read the same
-        # (shifted) edges the P-score cut on
-        b = [x + NO_CONSENSUS_MOS_SHIFT for x in uncertainty_mod.bands(uncertainty)]
-        uncertainty["bands_pct"] = [round(x * 100, 1) for x in b]
-        uncertainty["add_min_mos"] = b[1]
-        uncertainty["no_consensus_shift_pct"] = round(NO_CONSENSUS_MOS_SHIFT * 100, 1)
-        uncertainty["no_consensus_p_max"] = NO_CONSENSUS_P_CAP
-    if False:
-        _add_flag(f, f"no analyst revenue path: growth is historical, Price needs "
-                     f"{NO_CONSENSUS_MOS_SHIFT*100:.0f} pts more margin of safety per step and "
-                     f"is scaled 0-5 -> 0-{NO_CONSENSUS_P_CAP} (rating at most "
-                     f"{NO_CONSENSUS_RECO_CAP})")
+                 fcf_adj=fy_adj, fcf_note=fy_note, uncertainty=uncertainty)
     # When the two growth stories disagree, "cheap" is a belief about consensus:
     # cap (never lift) P at NEUTRAL.
     if pv.growth_unreconciled and P is not None and P > NEUTRAL_SCORE:
@@ -3633,12 +3328,6 @@ def _young_uncertain_w(anc, f=None):
     if not anc.method.startswith("Young-Company"):
         return 0.0
     w = 1.0 if y.get("uncertain") else float(y.get("uncertain_w") or 0.0)
-    if f is not None and anc.value and remembered_consensus_fv(f) is not None:
-        rec = getattr(f, "fv_consensus_last", None) or {}
-        # a record written before K10 has no weight: the strictest, as for its bands (E176)
-        rw = rec.get("young_unc_w", 1.0) if "young_unc_w" in rec else 1.0
-        if isinstance(rw, (int, float)):
-            w = max(w, min(1.0, float(rw)))
     return w
 
 
@@ -3728,9 +3417,6 @@ def _key_metrics(f, cap, gr, dil, pv, pi, ex, fv_disagreement, ctype=CompanyType
             "dcf_terminal_share_pct": dcf.get("terminal_share_pct"),
             # the fair value rests on history, not on an analyst path: the card badge
             "no_consensus": bool(dcf) and dcf.get("growth_basis") != "consensus",
-            # E162: the rating ceiling the card prints when the row has no analyst path
-            "no_consensus_ceiling": (NO_CONSENSUS_RECO_CAP
-                                     if _no_consensus(f, anc.value if anc else None) else None),
             "cycle": (dcf.get("sources") or {}).get("cycle"),
             "ke_pct": round(cap.ke * 100, 2),
             "kd_pct": _pct(cap.kd_pre, 2),                       # pre-tax

@@ -58,23 +58,9 @@ function consensusSourceChip(x){
 }
 // the fair value's growth comes from history, not from an analyst path (Yahoo / FMP missing)
 function noConsensusBadge(x){
-  const k=x.key_metrics||{}; if((!k.no_consensus&&!k.no_consensus_ceiling)||x.anchor_value==null)return '';
-  // E162: a row without an analyst path is never BUY - the chip names the ceiling
-  const lbl=k.no_consensus_ceiling?'ไม่มี consensus — สูงสุด HOLD/Accumulate':'ไม่มี consensus รองรับ';
-  return ` ${chip(lbl,'--warn',esc('growth ของ FCFF DCF มาจากประวัติของบริษัท ไม่มีประมาณการรายได้จากนักวิเคราะห์ (Yahoo / FMP / ไฟล์นำเข้า) รองรับ — เกณฑ์ MoS ทุกขั้นเลื่อนขึ้น 10 จุด, คะแนน Price ย่อจาก 0–5 เป็น 0–3.5 และคำแนะนำสูงสุด HOLD / Accumulate · '+(((x.dcf||{}).sources||{}).growth||'')))}`;
-}
-// E167: no consensus now, and the last consensus-backed FV is lower than the model's:
-// MoS, P and the rating use that remembered value (the FV shown stays the model's)
-function fvMemoryChip(x){
-  const m=x.fv_consensus_memory||(x.key_metrics||{}).fv_consensus_memory; if(!m||m.value==null||x.anchor_value==null)return '';
-  return ` ${chip(`MoS และ rating ใช้ FV ล่าสุดที่มี consensus ${usd(m.value)} (${esc(m.date||'')})`,'--warn',esc(`ไม่มี consensus ในรอบนี้ Fair Value ที่คิดจากประวัติ ${usd(m.fv_model)} สูงกว่า Fair Value ล่าสุดที่มี consensus รองรับ ${usd(m.value)} วันที่ ${m.date||''} (${m.source||''}) จึงใช้ค่าที่ต่ำกว่าคิด MoS คะแนน Price และ rating · ใช้ได้ไม่เกิน 180 วันจากวันนั้น`))}`;
-}
-// E177: a remembered consensus-backed FV in force that does NOT bind (it is above the model FV):
-// MoS stays on the model FV, but P cuts on the remembered record's consensus bands, so the
-// "ต้องการ MoS" line differs from a row without one
-function fvBandsChip(x){
-  const k=(x.key_metrics||{}).fv_consensus_in_force; if(!k||k.binds||x.anchor_value==null)return '';
-  return ` ${chip(`Price ใช้เกณฑ์ MoS แบบมี consensus (FV ที่จำไว้ ${esc(k.date||'')})`,'--warn',esc(`ไม่มี consensus ในรอบนี้ แต่มี Fair Value ที่จำไว้ตอนยังมี consensus ${usd(k.value)} (${k.date||''}) สูงกว่า Fair Value ที่คิดจากประวัติ จึงไม่ใช้คิด MoS แต่คะแนน Price ใช้เกณฑ์ MoS แบบมี consensus (uncertainty ${k.unc_rating||''}) ไม่เลื่อน 10 จุด ไม่คูณ 0.7 ยังไม่เกิน 3.5 และคำแนะนำสูงสุด HOLD / Accumulate`))}`;
+  const k=x.key_metrics||{}; if(!k.no_consensus||x.anchor_value==null)return '';
+  // D24: a row without an analyst path carries one notch more uncertainty
+  return ` ${chip('ไม่มี consensus รองรับ','--warn',esc('growth ของ FCFF DCF มาจากประวัติของบริษัท ไม่มีประมาณการรายได้จากนักวิเคราะห์ (Yahoo / FMP / ไฟล์นำเข้า) รองรับ — ความไม่แน่นอนเลื่อนขึ้น 1 ขั้น จึงต้องการ MoS มากขึ้นก่อนเป็น BUY · '+(((x.dcf||{}).sources||{}).growth||'')))}`;
 }
 // the primary FV sits more than 40% from the median of the other methods (display only)
 function fvOutlierBadge(x){
@@ -236,22 +222,20 @@ function impliedReturnNote(x){
 function priceVsValueGauge(x){
   const c=((x.scenarios||{}).cases)||null, mos=mosOf(x), meth=methodShort(x.anchor_method);
   const bear=c?c[0].value:x.range_low, base=x.anchor_value, bull=c?c[c.length-1].value:x.range_high;
-  // E173: without consensus MoS / P / rating may be scored on the remembered consensus-backed
-  // FV (lower than the model FV shown); the gauge marks it and every "× FV" reads it too
-  const mem=x.fv_consensus_memory||(x.key_metrics||{}).fv_consensus_memory, sc=mem&&mem.value!=null?mem.value:null;
+  const sc=null;
   const hi=Math.max(x.price||0,bull||0,base||0,sc||0)*1.08||1, at=v=>Math.max(0,Math.min(100,(v||0)/hi*100));
   const lo=Math.min(bear??base,bull??base), up=Math.max(bear??base,bull??base);
   const ratio=x.price&&(sc||base)?x.price/(sc||base):null;
-  const scLine=sc!=null?`<div class="note warnc" title="${esc('Fair value ที่แสดงคิดจากประวัติ (ไม่มี consensus รอบนี้) · MoS, คะแนน Price และ rating ใช้ค่าที่ต่ำกว่า: Fair value ล่าสุดที่มี consensus รองรับ ('+(mem.source||'')+') ใช้ได้ไม่เกิน 180 วันจากวันที่นั้น')}">MoS คิดจาก ${usd(sc)} (FV ล่าสุดที่มี consensus ${esc(mem.date||'')})</div>`:'';
+  const scLine='';
   return `<div class="value">
       <div><div class="cap">Margin of safety</div><div class="mosbig ${upcls(mos)}" title="(Fair value − ราคา) / Fair value${mos!=null?' = '+sgn(mos,1):''}">${mos==null?'–':mos<-100?'&lt; −100%':sgn(mos,1)}</div>${uncertaintyNote(x)}</div>
-      <div class="fvbox"><div class="cap">Fair value · ${esc(meth)}</div><b>${usd(base)}</b>${consensusBadge(x)}${consensusSourceChip(x)}${noConsensusBadge(x)}${fvMemoryChip(x)}${fvBandsChip(x)}${fvOutlierBadge(x)}${scLine}
+      <div class="fvbox"><div class="cap">Fair value · ${esc(meth)}</div><b>${usd(base)}</b>${consensusBadge(x)}${consensusSourceChip(x)}${noConsensusBadge(x)}${fvOutlierBadge(x)}${scLine}
         <div class="note" title="upside = (FV − ราคา)/ราคา · net = หลังค่าเทรด ~0.2% + ภาษี capital gains ที่ตั้งไว้ (0%) — ตัดสินใจด้วย net เสมอ (Damodaran S6)">upside ${sgn(x.upside_pct)} · net ${sgn(x.net_upside_pct)}${mos!=null&&mos<-100&&ratio?` · ราคา ${nf(ratio,1)}× FV`:''}</div>${impliedReturnNote(x)}</div></div>
-    <div class="scale" role="img" aria-label="${esc(`ราคา ${usd(x.price)} เทียบช่วงมูลค่า Bear ${usd(bear)} ถึง Bull ${usd(bull)} และ Fair value ${usd(base)}`+(sc!=null?` · MoS คิดจาก ${usd(sc)}`:''))}">
+    <div class="scale" role="img" aria-label="${esc(`ราคา ${usd(x.price)} เทียบช่วงมูลค่า Bear ${usd(bear)} ถึง Bull ${usd(bull)} และ Fair value ${usd(base)}`)}">
       <div class="tr"></div><div class="band" style="left:${at(lo)}%;width:${Math.max(.8,at(up)-at(lo))}%"></div>
-      <div class="tick" style="left:${at(base)}%" title="Fair value ${usd(base)}"></div>${sc!=null?`<div class="tick" style="left:${at(sc)}%;background:var(--warn)" title="MoS คิดจาก ${usd(sc)} (FV ล่าสุดที่มี consensus ${esc(mem.date||'')})"></div>`:''}
+      <div class="tick" style="left:${at(base)}%" title="Fair value ${usd(base)}"></div>
       <div class="pm" style="left:${at(x.price)}%" title="ราคา ${usd(x.price)}"></div></div>
-    <div class="scalelab"><span><i class="lg band"></i>${c?'Bear':'low'} <b>${usd(bear,0)}</b> – ${c?'Bull':'high'} <b>${usd(bull,0)}</b></span><span><i class="lg fv"></i>FV <b>${usd(base,0)}</b></span>${sc!=null?`<span class="warnc">MoS คิดจาก <b>${usd(sc,0)}</b></span>`:''}<span><i class="lg px"></i>ราคา <b>${usd(x.price,0)}</b></span></div>${(x.scenarios||{}).growth_destroys_value?`<div class="note warnc">Bear สูงกว่า Base: ที่ margin นี้ยิ่งโตยิ่งเสียมูลค่า (ใช้เงินลงทุนมากกว่าที่สร้าง)</div>`:''}`;
+    <div class="scalelab"><span><i class="lg band"></i>${c?'Bear':'low'} <b>${usd(bear,0)}</b> – ${c?'Bull':'high'} <b>${usd(bull,0)}</b></span><span><i class="lg fv"></i>FV <b>${usd(base,0)}</b></span><span><i class="lg px"></i>ราคา <b>${usd(x.price,0)}</b></span></div>${(x.scenarios||{}).growth_destroys_value?`<div class="note warnc">Bear สูงกว่า Base: ที่ margin นี้ยิ่งโตยิ่งเสียมูลค่า (ใช้เงินลงทุนมากกว่าที่สร้าง)</div>`:''}`;
 }
 const VERDICT_TOK={Plausible:'--bull',Ambitious:'--warn',Aggressive:'--bear',Exceptional:'--bear'};
 function impliedVsActualBars(x){

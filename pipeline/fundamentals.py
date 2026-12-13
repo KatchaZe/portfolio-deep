@@ -97,19 +97,8 @@ def analyze(ticker, rf, fmp_key="", rf_live=True, roc_table=None, quota_left=Non
     _plan_refusal_flags(ff, t, fmp_key)
     _own_pe_percentile(ff, t)
     finish.finish(ff, t, rf, roc_table, filing_mix=lambda: _auto_revenue_mix(ff, t, cik))
-    _carry_consensus_fv(ff, prev, splits)
     val = get_engine().evaluate(ff, rf=rf)
     return ff, val, fmp_calls
-
-
-def _carry_consensus_fv(ff, prev, splits):
-    """E167: the last consensus-backed FV from the previous refresh (180 days, split-
-    adjusted); said in a flag only when the row has no analyst path to replace it."""
-    from domain.engine.deep_v82 import consensus_growth_path
-    rec, why = lastgood.carry_consensus_fv(ff, prev, store_mod.today(), splits)
-    if why and not consensus_growth_path(ff):
-        ff.flags.append(f"last consensus-backed fair value not used: {why}")
-    return rec
 
 
 def _t1_price(ff, t):
@@ -853,8 +842,6 @@ def commit_fundamentals(s, fetched, skipped=None, now=None):
     now = now or store_mod.now_iso()
     at, skip = s.setdefault("refreshed_at", {}), s.setdefault("skipped", {})
     for t, (ff, val) in fetched.items():
-        # E171: the final FV (after the peer re-score and the outlier mark) is the one remembered
-        lastgood.remember_consensus_fv(ff, val, today)
         s["facts"][t] = ff.to_dict()
         s["results"][t] = val.to_dict()
         s["updated"][t] = today
