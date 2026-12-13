@@ -2312,6 +2312,21 @@ def _faded_path(path, g_stable, total_years, fade_start_cap, years=fcff_dcf.HIGH
                          for t in range(k + 1, years + 1)]
 
 
+def consensus_fade(f, path, g_stable, total_years):
+    """D4: the analysts' years 1-2 as reported, then a fade to g_stable; the analysts'
+    own years 3-5 (OUTYEAR_CEILING_YEARS) cap the fade where they are lower, and the
+    fade restarts from where the capped path ended. (path, note)."""
+    full = _faded_path(path, g_stable, total_years, GROWTH_CAP, years=total_years - 1)
+    ceil = consensus_growth_path(f, max_years=OUTYEAR_CEILING_YEARS)
+    capped = list(path)
+    for i in range(len(path), len(ceil)):
+        capped.append(min(full[i], ceil[i]))
+    capped = _faded_path(capped, g_stable, total_years, GROWTH_CAP, years=total_years - 1)
+    note = (f"; analysts' years {len(path) + 1}-{len(ceil)} cap the fade"
+            if any(c < g - 1e-9 for c, g in zip(capped, full)) else "")
+    return capped, note
+
+
 def _dcf_revenue_growth(f, gr, cyc=None, weight=0.0, total_years=fcff_dcf.TOTAL_YEARS):
     """Revenue growth path for the explicit years and where it came from:
     (path, source, basis). basis is "consensus", or "historical" when no analyst path
@@ -2332,7 +2347,7 @@ def _dcf_revenue_growth(f, gr, cyc=None, weight=0.0, total_years=fcff_dcf.TOTAL_
         return [g_c], g_src + "; no consensus", "historical"
     if cyc is not None:
         src = f.provenance.get("rev_growth_path") or "consensus"
-        full = _faded_path(path, gr.g_stable, total_years, GROWTH_CAP)
+        full = consensus_fade(f, path, gr.g_stable, total_years)[0]
         if weight <= 0:
             return full, f"consensus revenue growth ({src}, {len(path)}y)", "consensus"
         # consensus past year 1 is the peak seen forward (E93, E124)
@@ -2351,15 +2366,7 @@ def _dcf_revenue_growth(f, gr, cyc=None, weight=0.0, total_years=fcff_dcf.TOTAL_
                 + (f" (peak weight {weight:.2f})" if weight < 1 else ""), "consensus")
     if path:
         src = f.provenance.get("rev_growth_path") or "consensus"
-        full = _faded_path(path, gr.g_stable, total_years, GROWTH_CAP, years=total_years - 1)
-        ceil = consensus_growth_path(f, max_years=OUTYEAR_CEILING_YEARS)
-        capped = list(path)
-        for i in range(len(path), len(ceil)):
-            capped.append(min(full[i], ceil[i]))
-        # past the analysts' years the fade restarts from where the capped path ended
-        capped = _faded_path(capped, gr.g_stable, total_years, GROWTH_CAP, years=total_years - 1)
-        note = (f"; analysts' years {len(path) + 1}-{len(ceil)} cap the fade"
-                if any(c < g - 1e-9 for c, g in zip(capped, full)) else "")
+        capped, note = consensus_fade(f, path, gr.g_stable, total_years)
         return capped, (f"consensus revenue growth ({src}, {len(path)}y), then a fade to "
                         f"{gr.g_stable*100:.1f}%{note}"), "consensus"
     g, note = organic_growth(f)
@@ -2537,11 +2544,9 @@ def _margin_plan(f, ctype, m_adj=0.0, oi=None, moat=None):
     if cyc is not None:
         norm = cyc.normal_margin
         target, t_label = norm + m_adj, f"normalized median {norm*100:.1f}% ({cyc.margin_years}y)"
-        if moat is not None:
-            # D3 for a cyclical too: its own through-cycle median is "own", then the moat
-            # rule, so the target is continuous where the firm changes class (VFP)
-            target, t_label = _dcf_target_margin(f, norm + m_adj, None, 0.0, moat)
-            t_label += f" · own = through-cycle median ({cyc.margin_years}y)"
+        # D3 is NOT applied to a cyclical (pending decision D39): its target stays its own
+        # through-cycle median. With the moat rule here MU's target rose to 31% and the
+        # E124 normal floor then took the full consensus (MU with an import $785 -> $1,059)
         # E105: ONE fair value. Above the peak line the DCF starts at the line, so a
         # bigger peak never raises the value (MU OI x0.6..x2.0: $440.32 throughout),
         # and at the line the start is today's margin, so the value is continuous.
@@ -2856,7 +2861,7 @@ def _dcf_inputs(f, cap, gr, ctype, rf):
         # margin with the analysts' full path (weight 0), or the year-1-only rule makes
         # a higher margin lower the value (MUC 1.0x -> 1.4x normal: $611.12 -> $598.50).
         # One kw for every reader (anchor, Bear/Base/Bull, reverse DCF).
-        full = _faded_path(consensus_growth_path(f), gr.g_stable, total_years, GROWTH_CAP)
+        full = consensus_fade(f, consensus_growth_path(f), gr.g_stable, total_years)[0]
         kw0 = dict(kw, margin_now=target, g_high=full[0], growth_path=full, margin_hold=0)
         v_blend, v_norm = fcff_dcf.value(**kw), fcff_dcf.value(**kw0)
         if (v_norm or {}).get("per_share") and (v_norm["per_share"] > ((v_blend or {}).get("per_share") or 0)):
@@ -3048,7 +3053,7 @@ def _anchor(f, cap, fcff, gr, dil_rate, pv, pi, rf, ctype=CompanyType.STANDARD):
 
 def _fallback_target(f):
     """(margin, label) for an operating firm whose FCFF DCF had no equity value (E123):
-    max(its own normal margin, its industry's held to 10%), never the generic 25% a pre-profit firm
+    max(its own normal margin, its industry's), never the generic 25% a pre-profit firm
     with no history of its own gets (VTRS: own 2.3%, valued at 25%). None without a
     positive own normal margin."""
     cyc = cycle_of(f)

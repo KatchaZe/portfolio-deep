@@ -77,7 +77,7 @@ def test_E98_peak_mc_never_above_the_bull_margin():
     mc = v.scenarios["story_mc"]
     check(mc["p50"] <= v.anchor_value * 1.05, "MC p50 no longer sits above the normalized FV",
           f"p50 {mc['p50']} FV {v.anchor_value}")
-    check(abs(v.anchor_value - 456.35) / 456.35 < 0.01, "primary FV $456.35 +/-1% (E105: start held to the line)",
+    check(abs(v.anchor_value - 405.12) / 405.12 < 0.01, "primary FV $405.12 +/-1% (E105: start held to the line)",
           str(v.anchor_value))
 
 
@@ -92,8 +92,8 @@ def test_E100_consensus_years_1_2_rule_only_at_a_peak():
     v = _value("TSLA")
     check(v.key_metrics["cycle"]["at_peak"] is False, "TSLA is not at a peak (4.1% vs normal 8.5%)")
     g = v.dcf["inputs"]["growth_path"]
-    check(len(g) == 5 and any(abs(x - 0.045) > 1e-9 for x in g[2:]),
-          "TSLA keeps its consensus past year 2", str(g))
+    check(any(abs(x - 0.045) > 1e-9 for x in g[2:5]),
+          "TSLA (below its peak) reads the analyst path like any firm: years 1-2, then the D4 fade", str(g))
     check(not any(E.CYCLE_CONSENSUS_NOTE in fl for fl in v.flags), "no peak-consensus flag below the peak")
     check(not v.key_metrics["cycle"].get("consensus_years"), "no margin held for consensus years")
     share = (v.dcf or {}).get("terminal_share_pct") or 0

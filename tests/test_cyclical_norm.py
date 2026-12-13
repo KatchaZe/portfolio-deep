@@ -99,10 +99,7 @@ def test_E83_MU_engine_cyclical_and_normalized():
     v = _value("MU")
     check(v.company_type == "cyclical", "MU valued as CYCLICAL", v.company_type)
     inp, path = v.dcf["inputs"], v.dcf["path"]
-    # D3 for cyclicals: own = the 27.5% through-cycle median, moat narrow -> halfway to
-    # the industry margin
-    ind = _facts("MU").industry_margin
-    check(abs(inp["margin_target"] - (.2753 + ind) / 2) < 0.002, "DCF margin target = halfway normal 27.5% / industry (moat narrow)",
+    check(abs(inp["margin_target"] - .2753) < 0.002, "DCF margin target = normal 27.5% (+ lease); D3 not applied to cyclicals (D39 pending)",
           str(inp["margin_target"]))
     check(v.anchor_value < 707.7, "MU FV below the $707.7 price (was $2,769)", str(v.anchor_value))
     check(all(r["reinvestment"] >= 0 for r in path), "no capital released on the way down")
@@ -124,7 +121,7 @@ def test_E92_MU_normal_margin_on_current_revenue():
     check(g == [0.045], "growth = the stable 4.5% (through-cycle 23% M&A-free CAGR is above it)", str(g))
     check(abs(path[0]["revenue"] - 133.188e9 * 1.045) < 1e6,
           "year 1 grows from TODAY's $133.2B, no convergence to a trend line", str(path[0]["revenue"]))
-    check(abs(v.anchor_value - 456.35) / 456.35 < 0.01, "FV within 1% of hand.py (i') at the 1.5x start (E105) $456.35",
+    check(abs(v.anchor_value - 405.12) / 405.12 < 0.01, "FV within 1% of hand.py (i') at the 1.5x start (E105) $405.12",
           str(v.anchor_value))
     c = v.key_metrics["cycle"]
     for k in ("trend_revenue", "peak_ratio", "trend_growth_pct", "revenue_converges"):
@@ -137,11 +134,11 @@ def test_E92_trend_and_average_ebit_are_bear_cross_checks():
     v = _value("MU")
     checks = {c["name"]: c for c in v.scenarios.get("cycle_checks") or []}
     check(set(checks) == {"trend_revenue", "average_ebit"}, "two Bear cross-checks", str(checks))
-    check(abs(checks["trend_revenue"]["value"] - 270.41) / 270.41 < 0.01,
-          "trend-revenue check on the capped start $270.41 (D3 + D30; was $262.15)",
+    check(abs(checks["trend_revenue"]["value"] - 241.72) / 241.72 < 0.01,
+          "trend-revenue check on the capped start $241.72 (D30; was $262.15)",
           str(checks["trend_revenue"]))
-    check(abs(checks["average_ebit"]["value"] - 268.31) / 268.31 < 0.01,
-          "average-EBIT check $268.31 (D3 + D30; was hand.py (iii) $262.15)", str(checks["average_ebit"]))
+    check(abs(checks["average_ebit"]["value"] - 238.99) / 238.99 < 0.01,
+          "average-EBIT check $238.99 (D30; was hand.py (iii) $262.15)", str(checks["average_ebit"]))
     check(all(c["value"] < v.anchor_value for c in checks.values()), "both sit below the primary FV")
     check(all(c.get("label") for c in checks.values()), "each carries a Thai label for the UI")
     check(v.range_low <= v.anchor_value <= v.range_high, "cross-checks never move the primary FV")

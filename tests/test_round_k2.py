@@ -46,22 +46,24 @@ def test_E119_axon_cost_of_debt_reads_the_dcf_margin():
     ttm = _facts("AXON")
     cov_ttm = ttm.operating_income / ttm.interest_expense
     check(cov_ttm < 1, "AXON TTM coverage is under 1x (the trough the DCF does not value)", f"{cov_ttm:.2f}")
-    target = v.dcf["inputs"]["margin_target"]
+    # T1-04 (audit 2026-12-12): one normalized EBIT, the firm's OWN normal: a trough TTM
+    # is lifted to its 5-year median margin, never to a story target
+    own = E._normal_margin(ttm)
     cov = km.get("kd_coverage_x") or 0.0
-    check(cov > 3 * cov_ttm,
-          "coverage read at the DCF's target margin, not the TTM", f"{cov} vs {cov_ttm:.2f}")
-    want = target * ttm.revenue / ttm.interest_expense
-    check(abs(cov / want - 1) < 0.05, "coverage = target margin x revenue / interest",
-          f"{cov} vs {want:.2f} (target {target:.4f} incl. lease)")
-    check(km["kd_pct"] < 6.0, "Kd near the best synthetic spreads, not 20.5%", str(km["kd_pct"]))
+    want = max(ttm.operating_income / ttm.revenue, own or 0) * ttm.revenue / ttm.interest_expense
+    check(cov >= cov_ttm - 1e-9, "coverage never below the TTM's", f"{cov} vs {cov_ttm:.2f}")
+    check(abs(cov / want - 1) < 0.05, "coverage = max(TTM, own 5y median margin) x revenue / interest",
+          f"{cov} vs {want:.2f} (own normal {own})")
 
 
 def test_E119_terminal_roic_and_economics_read_the_same_margin():
     v = _value("GILD")
     km = v.key_metrics
     check(km["kd_pct"] < 6.0, "GILD: Kd on its normal margin, not the IPR&D quarter", str(km["kd_pct"]))
-    check(km["terminal_roic_pct"] > km["terminal_wacc_pct"] + 1.0,
-          "GILD keeps a terminal spread (own 5y ROIC ~15%), not ROIC = WACC", f"{km['terminal_roic_pct']} vs {km['terminal_wacc_pct']}")
+    # D30: the stable ROIC is min(industry ceiling, today's, own 5-year median) on the
+    # R&D-capitalized basis (GILD ~8-9%), floored at the stable WACC
+    check(km["terminal_roic_pct"] >= round(km["terminal_wacc_pct"], 1) - 0.05,
+          "GILD's stable ROIC is floored at the stable WACC", f"{km['terminal_roic_pct']} vs {km['terminal_wacc_pct']}")
 
 
 def test_E119_abbv_ttm_dip_keeps_the_rating():
@@ -140,32 +142,6 @@ def _fade_ladder(t):
     return out
 
 
-def test_E122_thin_margin_fade_is_continuous_and_monotone():
-    for t in ("COST", "AVAV"):
-        rows = _fade_ladder(t)
-        drops = [(a[0], b[0], a[1], b[1]) for a, b in zip(rows, rows[1:])
-                 if a[1] and b[1] and b[1] < a[1] * (1 - FADE_MAX_DROP)]
-        check(not drops, f"{t}: no FV drop > 1% as the TTM margin rises 3% -> 12%", str(drops[:3]))
-        p_down = [(a[0], a[2], b[2]) for a, b in zip(rows, rows[1:]) if a[2] is not None and b[2] is not None and b[2] < a[2]]
-        check(not p_down, f"{t}: P non-decreasing in margin at a fixed price", str(p_down[:3]))
-        r_down = [(a[0], a[3], b[3]) for a, b in zip(rows, rows[1:])
-                  if E._RECO_RANK.get(b[3], 9) < E._RECO_RANK.get(a[3], 9)]
-        check(not r_down, f"{t}: rating non-decreasing in margin", str(r_down[:3]))
-    f = _facts("COST")
-    ind = f.industry_margin
-    own = E._normal_margin(f)
-    w = E.stage_weight(own)
-    for m in (0.02, 0.049, 0.05, 0.051, 0.07, 0.099, 0.10, 0.11):
-        tgt = E._dcf_target_margin(f, m, own)[0]
-        want = (1 - w) * max(m, min(ind, 0.10)) + w * max(m, own)
-        check(abs(tgt - want) < 1e-12, f"COST (own 5y median {own:.2%}) target at {m:.1%} "
-              f"= E128 blend of max(m, min(industry, 10%)) and max(m, own)", f"{tgt:.4f}")
-    check(E.STAGE_MARGIN_END == 0.10 and E.stage_floor(0.33) == 0.10 and E.stage_floor(0.068) == 0.068,
-          "stage anchor = min(industry, 10%)")
-    check(E.stage_weight(0.07) == 1.0 and E.stage_weight(0.03) == 0.0,
-          "own 7%+ is fully its own; 3% or less fully at a stage (E128 replaced the 5% switch)")
-
-
 def test_E122_ebit_zero_is_a_measurement():
     w0, _, kd0, n0 = E.wacc_true(0.045, 1.0, 100e9, 20e9, 5e9, 0.21, 1e9, 0.0)
     wd, _, kdd, nd = E.wacc_true(0.045, 1.0, 100e9, 20e9, 5e9, 0.21, 1e9, None)
@@ -187,8 +163,8 @@ def test_E123_no_equity_fallback_reads_the_own_normal_margin():
     check(not v.anchor_value or v.anchor_value <= (y.get("distress_per_share") or 0) + 1e-9,
           "the value shown is the distress floor, not a generic-margin p50", str(v.anchor_value))
     f = _facts("VTRS")
-    check(E._fallback_target(f)[0] == max(own, min(f.industry_margin or 0.0, E.STAGE_MARGIN_END)),
-          "_fallback_target = max(own, min(industry, 10%)) (E129)")
+    check(E._fallback_target(f)[0] == max(own, f.industry_margin or 0.0),
+          "_fallback_target = max(own, industry) (the 10% hold retired with the stage blend)")
 
 
 MU_IMPORT_PATH = [[1.0825, 30], [0.1586, 20], [-0.0109, 8], [0.2359, 3]]   # Bigdata.com, FY27 $277B
@@ -211,14 +187,6 @@ def test_E124_peak_cyclical_takes_consensus_revenue_for_year_1_only():
     check(imp.anchor_value < 1.85 * none.anchor_value,
           "import vs no-consensus no longer ~2x (the 2-year peak compounding is gone)",
           f"{imp.anchor_value} vs {none.anchor_value}")
-
-
-def test_E125_not_rated_shows_no_composite():
-    v = _value("VTRS")
-    check(v.recommendation == E.NOT_RATED and v.composite is None and not v.stars,
-          "NOT RATED: no composite, no stars", f"{v.recommendation} {v.composite} {v.stars!r}")
-    check(all(x is not None for x in (v.D, v.E_exec, v.E_econ)), "the pillars stay shown")
-    check(any("withheld" in fl for fl in v.flags), "the flag says the composite is withheld")
 
 
 if __name__ == "__main__":

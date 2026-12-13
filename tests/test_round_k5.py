@@ -322,7 +322,7 @@ def test_continuity_sweep_newest_margin_level():
             oq = dict(raw["operating_income_quarters"])
             oq[last] = m / 100 * raw["revenue_quarters"][last] - add
             v = _value(t, operating_income_quarters=oq)
-            rows.append((m, v.anchor_value, v.composite, v.E_econ, v.recommendation, v.key_metrics["roic_trend_w"]))
+            rows.append((m, v.anchor_value, v.P, v.E_econ, v.recommendation, v.key_metrics["roic_trend_w"]))
         K4._check_smooth(t, "newest -3..+3 pt (level)", rows)
 
 

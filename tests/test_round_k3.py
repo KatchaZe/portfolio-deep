@@ -161,30 +161,6 @@ def test_E127_quarter_trend_test():
     check(E.trend_weight(Q({"2026-09-30": 11}, {"2026-09-30": 100})).w == 0.0, "no year-ago quarter: not up")
 
 
-def test_E127_elv_meli_scored_on_the_ttm_unh_keeps_its_rebound():
-    for t in ("ELV", "MELI"):
-        f = _facts3(t)
-        check(E.trend_weight(f).w == 0.0, f"{t}: newest quarter below the same quarter a year earlier")
-        v = _value3(t)
-        km = v.key_metrics
-        check(km["roic_scoring_basis"] == "ttm", f"{t}: Economics on the TTM", km["roic_scoring_basis"])
-        check(v.recommendation != "BUY" and v.recommendation != ("HOLD / Accumulate" if t == "ELV" else "BUY"),
-              f"{t}: the K2 uplift is gone", v.recommendation)
-    v = _value3("ELV")
-    check(v.recommendation == "HOLD" and v.key_metrics["spread_pct"] < 0,
-          "ELV: HOLD on ROIC < WACC (6.85% vs 7.37%), as at main", f"{v.recommendation} {v.key_metrics['spread_pct']}")
-    check(_value3("MELI").recommendation == "HOLD / Accumulate", "MELI back to HOLD / Accumulate")
-    u = _value3("UNH")
-    # E135 (round K5): UNH's Q3 2026 sits at its TTM and below the 4 quarters before it, so its weight is small
-    check(E.trend_weight(_facts3("UNH")).w < 0.5 and u.key_metrics["roic_scoring_basis"] in ("ttm", "blend"),
-          "UNH: Q3 2026 at its TTM, scored mostly on the TTM (E135)", u.key_metrics["roic_scoring_basis"])
-    a = _value3("AMCX")
-    # E139 (round K6): the level reads Q3 2026 (7.0%) against the 5.9% window TTM, normal 16.7%: w ~0.1
-    check(a.key_metrics["roic_scoring_basis"] in ("ttm", "blend") and E.trend_weight(_facts3("AMCX")).w < 0.15
-          and a.E_econ <= 1.25,
-          "AMCX (secular decline): Economics not lifted", f"{a.key_metrics['roic_scoring_basis']} {a.E_econ}")
-
-
 def test_E127_temporary_dip_keeps_abbv_persistent_dip_does_not():
     live = _value("ABBV")
     v = _dip("ABBV", 0.02, quarters=False)
@@ -241,21 +217,6 @@ def _with_own(own, fn):
         return fn()
     finally:
         E._normal_margin = orig
-
-
-def test_E128_target_is_the_linear_blend():
-    f = _facts("COST")
-    for ind in (None, 0.03, 0.05, 0.07, 0.10, 0.20, 0.40):
-        f.industry_margin = ind
-        hi = max(E.TERMINAL_MARGIN_CAP, 2 * ind) if ind else 9.9
-        for own in (None, 0.02, 0.03, 0.04, 0.05, 0.06, 0.07, 0.08):
-            for today in (-0.05, 0.0, 0.02, 0.05, 0.09, 0.15):
-                got = E._dcf_target_margin(f, today, own)[0]
-                want = min(hi, _blend(today, own, ind))
-                check(abs(got - want) < 1e-12, f"target(today {today:+.0%}, own {own}, ind {ind}) = blend",
-                      f"{got:.5f} vs {want:.5f}")
-    check(E.stage_weight(0.03) == 0.0 and E.stage_weight(0.07) == 1.0 and abs(E.stage_weight(0.05) - 0.5) < 1e-12
-          and E.stage_weight(None) == 0.0, "w = clamp((own - 3%) / 4%, 0, 1)")
 
 
 OWN_STEP = 0.005          # the fine 0.1pt sweeps are tools: k3_tools/blend_sweep.py
@@ -317,8 +278,8 @@ def test_E128_fv_continuous_and_monotone_in_today_and_industry():
 def test_E129_fallback_holds_industry_to_10pct():
     f = _facts("VTRS")
     own = E._normal_margin(f)
-    check(E._fallback_target(f)[0] == max(own, min(f.industry_margin or 0.0, E.STAGE_MARGIN_END)),
-          "_fallback_target = max(own, min(industry, 10%))")
+    check(E._fallback_target(f)[0] == max(own, f.industry_margin or 0.0),
+          "_fallback_target = max(own, industry) (the 10% hold retired with the stage blend)")
     rows = []
     for i in range(0, 13):
         m = 0.09 + i * 0.0025

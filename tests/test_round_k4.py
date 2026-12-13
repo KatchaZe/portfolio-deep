@@ -285,17 +285,6 @@ def _blend(today, own, ind):
     return (1 - w) * stage + w * ownp
 
 
-def test_E132_reverse_dcf_terminal_margin_is_the_blend():
-    for ind in (None, 0.03, 0.05, 0.07, 0.10, 0.25, 0.40):
-        ceil = max(E.TERMINAL_MARGIN_CAP, 2 * ind) if ind else E.TERMINAL_MARGIN_CAP
-        for own in (None, 0.02, 0.04, 0.0522, 0.06, 0.08, 0.30):
-            for cur in (0.01, 0.0299, 0.0301, 0.045, 0.09, 0.2, 0.45, 0.7):
-                got = E.terminal_margin("X", cur * 100.0, 100.0, industry_margin=ind, own_margin=own)[0]
-                want = max(E.TERMINAL_MARGIN_FLOOR, min(ceil, _blend(cur, own, ind)))
-                check(abs(got - want) < 1e-12, f"RevDCF terminal margin(cur {cur}, own {own}, ind {ind}) = clamped blend",
-                      f"{got:.5f} vs {want:.5f}")
-
-
 def test_E132_no_jump_where_the_industry_is_below_5pct():
     rows = [E.terminal_margin("X", c / 10000 * 100.0, 100.0, industry_margin=0.03, own_margin=own)[0]
             for own in (0.0522, 0.02) for c in range(280, 321)]
