@@ -219,8 +219,9 @@ def test_E136_revdcf_shows_the_margin_it_runs_on():
               f"{t}: RevDCF terminal margin = the DCF's target margin", f"{km.get('terminal_margin_pct')} vs {km['dcf_margin_target_pct']}")
         check(not any("terminal margin CAPPED" in x or "terminal margin FLOORED" in x for x in v.flags),
               f"{t}: no CAPPED/FLOORED flag on the ginzu path", str([x for x in v.flags if "terminal margin" in x][:1]))
-    check(abs(_value("ELV").key_metrics["terminal_margin_pct"] - 4.2) < 0.05, "ELV shows 4.2%",
-          str(_value("ELV").key_metrics["terminal_margin_pct"]))
+    elv = _value("ELV").key_metrics
+    check(abs(elv["terminal_margin_pct"] - elv["dcf_margin_target_pct"]) < 0.051, "ELV shows its DCF target margin",
+          f"{elv['terminal_margin_pct']} vs {elv['dcf_margin_target_pct']}")
 
 
 def test_E136_young_path_keeps_terminal_margin():
@@ -232,13 +233,13 @@ def test_E136_young_path_keeps_terminal_margin():
     orig = E.young_dcf.evaluate
     E.young_dcf.evaluate = lambda ff, **k: seen.append(k["target_margin"])
     try:
-        pi = E._PricedIn(tmargin=0.027, tm_label="ginzu", tm_anchored=True, rdcf={}, young=want)
+        pi = E._PricedIn(tmargin=0.10, tm_label="ginzu", tm_anchored=True, rdcf={}, young=want)
         cap = NS(wacc=0.09, ic=1e9, debt_eff=0.0, tax=0.21, wacc_term=0.08)
         gr = NS(g_stable=0.03, roic_term=0.1)
         E._young_company_anchor(f, cap, 0.0, gr, 0.0, pi)
     finally:
         E.young_dcf.evaluate = orig
-    check(seen and abs(seen[0] - want[0]) < 1e-12 and abs(want[0] - 0.027) > 0.005,
+    check(seen and abs(seen[0] - want[0]) < 1e-12 and abs(want[0] - 0.10) > 0.005,
           "the young path values on terminal_margin(), not the ginzu reverse DCF's margin", f"{seen} vs {want[0]}")
 
 

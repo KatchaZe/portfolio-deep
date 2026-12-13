@@ -286,9 +286,11 @@ def _blend(today, own, ind):
 
 
 def test_E132_no_jump_where_the_industry_is_below_5pct():
-    rows = [E.terminal_margin("X", c / 10000 * 100.0, 100.0, industry_margin=0.03, own_margin=own)[0]
-            for own in (0.0522, 0.02) for c in range(280, 321)]
-    steps = [abs(b - a) for a, b in zip(rows, rows[1:])]
+    steps = []
+    for own in (0.0522, 0.02):                      # each sweep on its own (no seam between them)
+        rows = [E.terminal_margin("X", c / 10000 * 100.0, 100.0, industry_margin=0.03, own_margin=own)[0]
+                for c in range(280, 321)]
+        steps += [abs(b - a) for a, b in zip(rows, rows[1:])]
     check(max(steps) < 0.0005, "ind 3%: terminal margin moves <= 0.05 pt per 0.01 pt of today's margin",
           f"max step {max(steps)*100:.3f} pt")
 

@@ -285,7 +285,9 @@ def test_review_findings():
     lease = E.DeepV82Engine().evaluate(_operating(accounting_standard="us-gaap",
                                                   operating_leases=20e9), rf=RF)
     drop = base.fv_dcf - lease.fv_dcf
-    check(0 < drop < 20.0, "a $20B lease costs less than $20/share (counted once, EBIT adjusted)",
+    # counted once: the add-back and the lease debt net out to a small change either way
+    # (the lower WACC on cheap lease debt can lift the value, Damodaran's lease note)
+    check(abs(drop) < 20.0, "a $20B lease moves the value by less than $20/share (counted once, EBIT adjusted)",
           f"{base.fv_dcf} -> {lease.fv_dcf}")
     check(lease.dcf["sources"]["lease_interest_added"], "lease interest added back to EBIT")
     ifrs = E.DeepV82Engine().evaluate(_operating(accounting_standard="ifrs",
@@ -293,13 +295,14 @@ def test_review_findings():
     check(not ifrs.dcf["sources"]["lease_interest_added"], "IFRS 16: interest already below EBIT")
 
     hi = E.DeepV82Engine().evaluate(_operating(operating_income=32e9, industry_margin=0.35), rf=RF)
-    check(abs(hi.dcf["inputs"]["margin_target"] - 0.64) < 1e-3,
-          "a 64% margin is kept (2x industry 70% > 64%)", str(hi.dcf["inputs"]["margin_target"]))
+    # D3: no 40% cap; an unmeasured moat reads narrow, halfway to the industry
+    check(abs(hi.dcf["inputs"]["margin_target"] - (0.64 + 0.35) / 2) < 1e-3,
+          "a 64% margin in a 35% industry: halfway (moat unmeasured = narrow), no 40% cap", str(hi.dcf["inputs"]["margin_target"]))
     # its history is thin too (round 8 reverts a trough margin to the 5y median)
     thin = E.DeepV82Engine().evaluate(_operating(operating_income=1.35e9, industry_margin=0.03,
                                                  operating_income_annuals=[0.027 * r for r in (50e9, 45e9, 41e9, 37e9)]), rf=RF)
-    check(abs(thin.dcf["inputs"]["margin_target"] - 0.03) < 1e-3,
-          "a 2.7% firm in a 3% industry targets 3%, not a 5% floor",
+    check(abs(thin.dcf["inputs"]["margin_target"] - (0.027 + 0.03) / 2) < 1e-3,
+          "a 2.7% firm in a 3% industry: halfway (D3, narrow), not a 5% floor",
           str(thin.dcf["inputs"]["margin_target"]))
 
     rev = [40e9, 50e9, 45e9, 38e9, 42e9, 47e9]

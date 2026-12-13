@@ -56,16 +56,20 @@ def terminal_margin(ticker, operating_income, revenue, industry_margin=None, ind
                     own_margin=None):
     """Terminal operating margin for the reverse DCF when the FCFF DCF's own target is
     not available (the ginzu reverse DCF reads that target whenever it runs): with a
-    positive margin, the higher of today's and the own 5-year median `own_margin`;
-    pre-profit, the Damodaran industry pre-tax operating margin (a young firm converges on
-    its industry's economics), then a generic 25% when the industry is unknown.
-    Returns (margin, source_label, anchored_bool)."""
+    positive margin, the highest of today's, the own 5-year median `own_margin` and the
+    pre-profit target below (so the margin is continuous where the firm turns profitable:
+    a 1% firm does not converge on less than a loss-maker would); pre-profit, the Damodaran
+    industry pre-tax operating margin (a young firm converges on its industry's economics),
+    then a generic 25% when the industry is unknown. Returns (margin, source_label, anchored_bool)."""
+    ind_t = (max(TERMINAL_MARGIN_FLOOR, min(TERMINAL_MARGIN_CAP, industry_margin))
+             if (industry_margin is not None and industry_margin > 0) else None)
     if operating_income is not None and revenue:
         cur = operating_income / revenue
         if cur > 0:
-            tm = max(cur, own_margin) if own_margin else cur
-            return tm, (f"terminal margin {tm*100:.1f}% (" + ("own 5-year median" if tm > cur
-                        else "current op margin") + ")"), True
+            tm = max(cur, own_margin or 0.0, ind_t or 0.0)
+            why = ("current op margin" if tm == cur else "own 5-year median" if tm == own_margin
+                   else f"industry margin, Damodaran {industry or 'industry'}")
+            return tm, f"terminal margin {tm*100:.1f}% ({why})", True
     if industry_margin is not None and industry_margin > 0:
         tm = max(TERMINAL_MARGIN_FLOOR, min(TERMINAL_MARGIN_CAP, industry_margin))
         return tm, (f"terminal margin {tm*100:.0f}% (industry margin, Damodaran "

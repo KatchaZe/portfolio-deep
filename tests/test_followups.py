@@ -21,13 +21,14 @@ def approx(a, b, tol=1e-9):
 
 
 def test_terminal_margin_data_anchored():
-    # profitable -> derived from current op margin, clamped to [5%, 40%]
+    # profitable -> the firm's own margin, no 40% cap (D3: a durable margin is kept);
+    # never below the industry's target (continuous where a firm turns profitable)
     tm, label, anchored = E.terminal_margin("MSFT", 40e9, 100e9)      # 40% margin
-    assert approx(tm, 0.40) and anchored and "from current op margin" in label, (tm, label)
-    tm, _, anchored = E.terminal_margin("NVDA", 65e9, 100e9)          # 65% -> capped 40%
-    assert approx(tm, 0.40) and anchored, tm
-    tm, _, anchored = E.terminal_margin("X", 2e9, 100e9)              # 2% -> floored 5%
-    assert approx(tm, 0.05) and anchored, tm
+    assert approx(tm, 0.40) and anchored and "current op margin" in label, (tm, label)
+    tm, _, anchored = E.terminal_margin("NVDA", 65e9, 100e9)          # 65% kept
+    assert approx(tm, 0.65) and anchored, tm
+    tm, _, anchored = E.terminal_margin("X", 2e9, 100e9, industry_margin=0.08)   # 2% -> industry 8%
+    assert approx(tm, 0.08) and anchored, tm
     # pre-profit with a known industry -> the industry margin, NOT anchored, flagged
     tm, label, anchored = E.terminal_margin("TSLA", -1e9, 100e9, industry_margin=0.15,
                                             industry="Auto & Truck")

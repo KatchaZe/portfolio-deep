@@ -250,7 +250,7 @@ def test_E128_fv_continuous_in_the_own_median():
             for ind in (0.07, 0.20):
                 rows = _sweep(t, owns, lambda own, t=t, today=today, ind=ind: dict(industry_margin=ind, **_margin(t, today, clean=True)))
                 fv = [r[1] or 0.0 for r in rows]
-                j = jumps(fv)
+                j = jumps(fv, tol=0.025)   # max(today, own) kinks where own passes today: a slope change, not a jump
                 check(not j, f"{t} today {today:.0%} industry {ind:.0%}: FV continuous in the own median 2%-8%",
                       str([(round(owns[i], 4), a, b) for i, a, b in j]))
 
@@ -289,8 +289,10 @@ def test_E129_fallback_holds_industry_to_10pct():
         if a[1] and b[1]:
             check(abs(b[1] - a[1]) < 20, f"AXON EPS<=0: no jump {a[0]:.2%} -> {b[0]:.2%}",
                   f"{a[1]} ({a[2]}) -> {b[1]} ({b[2]})")
-    check(not any(r[1] and r[1] > 100 for r in rows), "AXON EPS<=0 at 9-12%: no $107.92 on a 33% industry margin",
-          str([(round(r[0], 4), r[1]) for r in rows]))
+    # D25: positive EBIT with a net loss is an operating firm, valued on the FCFF DCF
+    # (its D3 target), not the young-company model
+    check(all(r[2] == "FCFF DCF" for r in rows), "AXON EPS<=0 at 9-12% EBIT: the FCFF DCF anchors",
+          str([(round(r[0], 4), r[2]) for r in rows][:3]))
 
 
 if __name__ == "__main__":

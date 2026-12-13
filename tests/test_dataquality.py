@@ -217,17 +217,26 @@ def test_fallback_clears_the_series_it_invalidates():
     check(applied is True, "the fresher source is applied")
     check(ff.revenue == 120e9 and ff.fiscal_year == "2025-12-31",
           "scalars come from the fallback", f"{ff.revenue} / {ff.fiscal_year}")
-    for name in ("revenue_annuals", "revenue_annuals_dated",
-                 "operating_income_annuals", "operating_income_annuals_dated"):
-        check(not getattr(ff, name), f"{name} cleared — it describes the older years",
+    # D29/D34 (audit 2026-12-13): the POSITIONAL series (no dates: index 0 would now read
+    # as the fallback's year) are cleared; the DATED series keep their own year ends, so
+    # they are history beside the new scalars, not a clock mismatch (TSM's 20-F years)
+    for name in ("revenue_annuals", "operating_income_annuals"):
+        check(not getattr(ff, name), f"{name} cleared — undated, it would read as the new year",
               str(getattr(ff, name))[:60])
-    check(ff.ic_components_dated == {}, "invested-capital series cleared too")
+    for name in ("revenue_annuals_dated", "operating_income_annuals_dated"):
+        ends = [d for d, _ in (getattr(ff, name) or [])]
+        check(ends and max(ends) < ff.fiscal_year, f"{name} kept, every year end before the new scalars",
+              str(ends))
+    check(ff.ic_components_dated and max(ff.ic_components_dated) < ff.fiscal_year,
+          "invested-capital history kept with its own dates")
     check(note and "ซีรีส์ย้อนหลัง" in note, "and the row says what happened", str(note))
 
-    # the consumers must degrade gracefully rather than crash or invent
+    # the trend strip reads the dated years as they are (no year is relabelled)
     from domain import trend
-    check(trend.build(ff) == {}, "the trend strip goes empty rather than mixing years",
-          str(trend.build(ff)))
+    t = trend.build(ff)
+    pts = [p["end"] for r in (t.get("rows") or []) for p in r.get("points", [])]
+    check(pts and all(p < ff.fiscal_year for p in pts), "the trend strip shows only the dated filed years",
+          str(pts[:6]))
 
 
 def test_fallback_leaves_a_fresh_row_alone():
