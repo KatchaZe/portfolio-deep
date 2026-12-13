@@ -30,7 +30,7 @@ SCOUT = S("scout", "Sector scout", "หาหุ้นน่ารัน DEEP �
     covers=("re:^กฎ one-off", "ธง", "เหตุผล", "ธงและข้อควรระวัง", "มีงบใหม่หลังวันที่ดึง?", "DQ")),
   E("scout-tiers", "คะแนนรวม: Value · Quality · Moat", "แสดงผล", "ตารางจัดอันดับ",
     "คะแนน percentile 0–100 ทั้งอุตสาหกรรม ไม่ใช่คะแนน DEEP",
-    calc="รวม = 50% Value + 30% Quality + 20% Moat · Value = เฉลี่ย percentile ของ EBIT/EV − WACC, EV/EBIT เทียบ SIC ปรับโต, g จริง − g ที่ราคาสะท้อน, FCF yield · Quality = ROIC − WACC 30%, CAP 15%, ROIC ส่วนเพิ่ม 15%, FCF ÷ NOPAT 15%, SBC 10%, dilution 15% หักลูกหนี้และหนี้สูงไม่เกิน 20",
+    calc="รวม = 50% Value + 30% Quality + 20% Moat (moat class ของ engine จาก ROIC เทียบ WACC 5 ปีงบ: กว้าง 100 · แคบ 60 · ไม่มี 20 คะแนน, D19; โหวตแนวโน้ม moat แสดงเป็นแนวโน้มข้าง ๆ) · Value = เฉลี่ย percentile ของ EBIT/EV − WACC, EV/EBIT เทียบ SIC ปรับโต, g จริง − g ที่ราคาสะท้อน (reverse DCF ตัวเดียวกับการ์ด: FCFF ลงทุนซ้ำตาม sales-to-capital อุตสาหกรรม margin เป้าและ terminal ROIC ตาม moat, g ระยะยาว = Rf, D18), FCF yield · Quality = ROIC − WACC 30%, CAP 15%, ROIC ส่วนเพิ่ม 15%, FCF ÷ NOPAT 15%, SBC 10%, dilution 15% หักลูกหนี้และหนี้สูงไม่เกิน 20",
     rule="Value และ Moat ต้องรายได้ ≥ $200M · ส่วนประกอบนับคะแนนเมื่อมีข้อมูล ≥80% ของชั้น · ROIC ไม่จัดอันดับเมื่อ IC ≤ max(10% ของรายได้, $50M)",
     read="อันดับต่ำ = ดีกว่า · แถวในพอร์ตเป็นแถวอ้างอิง",
     covers=("re:^ตารางจัดอันดับ", "re:^หุ้นใน … เรียงตาม", "ชุดคอลัมน์", "re:ดูรายละเอียดและแหล่งข้อมูล", "re:ในพอร์ต$",

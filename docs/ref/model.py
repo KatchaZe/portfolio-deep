@@ -10,6 +10,10 @@ import re
 from dataclasses import dataclass, field
 
 KINDS = ("คะแนน", "แสดงผล", "ข้อมูลเข้า", "ปุ่ม")
+# R-02 (audit 2026-12-12): whose rule a number follows. Every entry that moves a fair value
+# or a rating ("คะแนน") names it; the page shows it as a badge beside the term.
+BASIS = {"damodaran": "หลัก Damodaran", "damodaran-data": "ข้อมูล Damodaran",
+         "morningstar": "หลัก Morningstar", "app": "เกณฑ์ของแอป (ตั้งเอง)"}
 FIELDS = (("what", "ความหมาย"), ("calc", "วิธีคิด / สูตร"), ("rule", "เกณฑ์"),
           ("src", "แหล่งข้อมูล"), ("read", "อ่านอย่างไร"), ("where", "อยู่ตรงไหน"))
 
@@ -26,9 +30,11 @@ class Entry:
     src: str = ""
     read: str = ""
     covers: tuple = ()
+    basis: tuple = ()
 
     def __post_init__(self):
         assert self.kind in KINDS, (self.id, self.kind)
+        assert all(b in BASIS for b in self.basis), (self.id, self.basis)
         assert re.fullmatch(r"[a-z0-9-]+", self.id), self.id
 
     def text(self):

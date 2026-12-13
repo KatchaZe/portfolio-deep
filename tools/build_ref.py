@@ -18,7 +18,7 @@ sys.path.insert(0, ROOT)
 
 from docs.ref.content import SECTIONS, entries     # noqa: E402
 from docs.ref.howto import TASKS                    # noqa: E402
-from docs.ref.model import FIELDS                   # noqa: E402
+from docs.ref.model import BASIS, FIELDS            # noqa: E402
 from tools.ui_inventory import REF_BEGIN, REF_END  # noqa: E402
 
 INDEX = os.path.join(ROOT, "index.html")
@@ -54,11 +54,12 @@ def render_value(text):
 def render_entry(e, section):
     rows = "".join('<div><dt>%s</dt><dd>%s</dd></div>' % (label, render_value(getattr(e, f)))
                    for f, label in FIELDS if getattr(e, f))
+    basis = "".join(' <span class="refbasis b-%s">%s</span>' % (b, esc(BASIS[b])) for b in e.basis)
     return ('<article class="refent" id="ref-%s" tabindex="-1" data-q="%s">'
-            '<h4 class="refterm">%s <span class="refkind %s" title="%s">%s</span></h4>'
+            '<h4 class="refterm">%s <span class="refkind %s" title="%s">%s</span>%s</h4>'
             '<dl class="refdl">%s</dl></article>'
             % (e.id, esc(search_text(e, section)), esc(e.term), KIND_CLASS[e.kind], KIND_NOTE[e.kind],
-               e.kind, rows))
+               e.kind, basis, rows))
 
 
 def render_ref():

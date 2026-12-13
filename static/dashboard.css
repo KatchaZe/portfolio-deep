@@ -597,3 +597,10 @@ ul.pp-hints{margin:0;padding-left:18px;display:grid;gap:6px;font-size:var(--t-sm
 .scout table.sc .nm{font-family:var(--f-body)}
 .scout #scoutInd{max-width:100%}
 .scout .ctl label{min-width:0;max-width:100%}
+
+/* R-02: whose rule a Ref entry follows */
+.refbasis{font-size:var(--t-xs);font-weight:500;padding:1px 6px;border-radius:4px;margin-left:4px;white-space:nowrap}
+.refbasis.b-damodaran{background:color-mix(in srgb,var(--bull) 14%,var(--surface));color:color-mix(in srgb,var(--bull) 72%,var(--ink))}
+.refbasis.b-damodaran-data{background:color-mix(in srgb,var(--accent) 14%,var(--surface));color:color-mix(in srgb,var(--accent) 72%,var(--ink))}
+.refbasis.b-morningstar{background:color-mix(in srgb,var(--violet,#6a4ce2) 14%,var(--surface));color:color-mix(in srgb,var(--violet,#6a4ce2) 72%,var(--ink))}
+.refbasis.b-app{background:color-mix(in srgb,var(--warn) 16%,var(--surface));color:color-mix(in srgb,var(--warn) 70%,var(--ink))}

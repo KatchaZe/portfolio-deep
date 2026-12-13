@@ -156,76 +156,11 @@ def test_ref_k8_matches_the_code():
     from domain import fiscal_quarter as FQ
     from domain.engine import deep_v82 as E, uncertainty as U
     from sources import consensus_source as CS
-    g = lambda x: f"{x:g}"
-    shift = E.NO_CONSENSUS_MOS_SHIFT
-    hi = " / ".join(g(round((b + shift) * 100, 1)).replace("-", "−") for b in U.BANDS["High"])
-    plain = " / ".join(g(round(b * 100, 1)).replace("-", "−") for b in U.BANDS["High"])
-    _has("no-consensus", "มากขึ้น %s จุด" % g(shift * 100), "ไม่เกิน %s" % g(E.NO_CONSENSUS_P_CAP),
-         "MoS ≥ %s%%" % hi, "แทน %s%%" % plain)
-    _has("pillar-p", "เพิ่ม %s จุด" % g(shift * 100), "ไม่เกิน %s" % g(E.NO_CONSENSUS_P_CAP))
     _has("one-time", "4 ไตรมาสเดียวกับรายได้ TTM", "PEP")
     _has("consensus-source", "ภายใน %d วัน" % CS.REPORTED_YEAR_SLACK_DAYS, "สกุลที่บริษัทรายงาน")
     # K10 E181: unfiled quarters come from the filer's projected ends, within SNAP_DAYS
     _has("earn-row", "ภายใน %d วันจากงวดที่คาด" % FQ.SNAP_DAYS, "2026-05-10 = Q2'26")
     print("Ref K8 entries match the code OK")
-
-
-def test_ref_k9_matches_the_code():
-    """Round K9: the no-consensus scale and its MU ladder (E163), the rating ceiling (E162),
-    the ADD gate's shifted edge (E165), the impairment add-back into invested capital (MOH)
-    and the young-DCF chip cliff (HIMS)."""
-    from domain.engine import deep_v82 as E
-    from tests import test_cyclical_norm as CN
-    g = lambda x: f"{x:g}"
-    _has("no-consensus", "0–%s" % g(E.NO_CONSENSUS_P_CAP), "คูณ %s" % g(E.NO_CONSENSUS_P_SCALE),
-         "สูงสุด %s" % E.NO_CONSENSUS_RECO_CAP, E.NO_CONSENSUS_CAP_TEXT, "LLY")
-    fv = CN._value("MU").anchor_value
-    _has("no-consensus", "Fair Value $%d" % round(fv))
-    for px in (214, 330, 442, 494, 705):
-        t = entry("no-consensus").text()
-        seg = t[t.index("$%d (MoS" % px):][:40]
-        assert "ได้ P %s" % g(CN._value("MU", price=px).P) in seg, (px, seg)
-    _has("pillar-p", "0–%s" % g(E.NO_CONSENSUS_P_CAP))
-    _has("rating", "สูงสุด %s" % E.NO_CONSENSUS_RECO_CAP)
-    _has("whatif", "+%s จุด" % g(E.NO_CONSENSUS_MOS_SHIFT * 100))
-    _has("one-time", "invested capital", "MOH", "58%")
-    _has("young", "HIMS", "ไม่เกิน %s" % g(E.NEUTRAL_SCORE))
-    print("Ref K9 entries match the code OK")
-
-
-def test_ref_k9b_matches_the_code():
-    """Round K9b: the remembered consensus-backed FV (E167, E168)."""
-    from domain.engine import deep_v82 as E
-    from pipeline import lastgood as LG
-    _has("no-consensus", "ไม่เกิน %d วัน" % E.FV_CONSENSUS_MAX_AGE_DAYS, "ค่าที่ต่ำกว่า", "Bear / Base / Bull",
-         "%s เท่า" % f"{LG.SPLIT_SHARE_JUMP:g}", "MU", "$1,063 MoS −52%")
-    print("Ref K9b entries match the code OK")
-
-
-def test_ref_k9c_matches_the_code():
-    """Round K9c: what the card renders (E173), the read date (E172), one split (E170), the
-    gate (E171) and one haircut (E174)."""
-    from domain.engine import deep_v82 as E
-    src = open(os.path.join(ROOT, "static", "js", "card_value.js"), encoding="utf-8").read()
-    for label in ("ไม่มี consensus — สูงสุด HOLD/Accumulate", "MoS และ rating ใช้ FV ล่าสุดที่มี consensus", "MoS คิดจาก"):
-        assert label in src, label
-        _has("no-consensus", label)
-    _has("no-consensus", "กล่องมูลค่า", "วันที่อ่าน consensus", "ครั้งเดียวต่อ split", "ไม่คูณ 0.7", "ราคา N× FV")
-    assert E.REMEMBERED_FV_KEEPS_NO_CONSENSUS_P is False
-    print("Ref K9c entries match the code OK")
-
-
-def test_ref_k9d_matches_the_code():
-    """Round K9d: split reference day (E175), consensus bands (E176), the in-force chip (E177),
-    the accepted limitation (E178) and the gate's warn codes."""
-    from pipeline import lastgood as LG
-    src = open(os.path.join(ROOT, "static", "js", "card_value.js"), encoding="utf-8").read()
-    assert "Price ใช้เกณฑ์ MoS แบบมี consensus (FV ที่จำไว้" in src
-    _has("no-consensus", "Price ใช้เกณฑ์ MoS แบบมี consensus (FV ที่จำไว้", "วันรีเฟรช ไม่ใช่วันที่อ่าน consensus",
-         "uncertainty ของโมเดลที่มี consensus", "PFE", "ข้อจำกัดที่รู้และยอมรับ", "ELV ราคา ×1.3–1.5", "≥34%")
-    for code in LG.FV_DOUBT_WARNS:
-        _has("no-consensus", code)
-    print("Ref K9d entries match the code OK")
 
 
 def test_ref_k10_matches_the_code():
@@ -249,13 +184,30 @@ def test_ref_k10_matches_the_code():
     assert "EBIT ของ DCF" in E2.COVERAGE_DCF_WARN
     _has("kd", "ความสามารถชำระดอกเบี้ยต่ำแม้ที่ margin ปกติ")
     _has("earn-row", "AAPL หลังปีงบ 2023", "2024-03-30")
-    src = open(os.path.join(ROOT, "static", "js", "card_value.js"), encoding="utf-8").read()
-    assert "เกณฑ์เข้มที่สุด" in src and "จาก FV ที่จำไว้" in src
-    _has("uncertainty", "เกณฑ์เข้มที่สุด", "จาก FV ที่จำไว้ 2026-11-19; โมเดลประวัติ High", "75% / 40% / −5% / −25%")
-    assert "Extreme" in E._STRICT_RATINGS
     assert (Y.BAND_RAMP_LO, Y.BAND_MAX_RATIO) == (3.0, 4.0)
     _has("young", "3 เท่าไม่กด ถึง 4 เท่ากดเต็ม", "HIMS ช่วง 3.94 เท่า: P 2.62")
     print("Ref K10 entries match the code OK")
+
+
+def test_ref_rebuild_matches_the_code():
+    """Engine rebuild (audit 2026-12-12/13): every entry that moves a value says whose rule
+    it is (R-02), and the rebuilt rules quote the code's constants."""
+    from docs.ref.model import BASIS
+    from domain import tam_check as TC
+    from domain.engine import deep_v82 as E
+    from domain.risk import targets as T
+    from sources import fundamentals_import as FI
+    bare = [e.id for e in entries() if e.kind == "คะแนน" and not e.basis]
+    assert not bare, "value-moving Ref entries without a basis tag: %s" % bare
+    assert all(b in BASIS for e in entries() for b in e.basis)
+    g = lambda x: f"{x:g}"
+    _has("targets", "%s ต่อ 1 จุด" % g(T.TILT_PER_PP), "%s–%s" % (g(T.TILT_MIN), g(T.TILT_MAX)))
+    _has("data-dates", *("%d วัน" % E.DATA_MAX_AGE[k] for k in ("price", "financials", "consensus", "erp")))
+    _has("dcf", "+%d จุด" % round(E.WIDE_TERMINAL_PREMIUM * 100), "เกิน 2%")
+    assert FI.DISAGREE_PCT == 2.0
+    _has("tam-check", ">%d%%" % round(TC.SHARE_MAX * 100), ">%d×" % TC.SHARE_X, "≥%d%%" % round(TC.SHARE_FLOOR * 100))
+    _has("erp", "45 วัน")
+    print("Ref rebuild entries match the code OK")
 
 
 def test_ref_thresholds_equal_the_code():
@@ -294,22 +246,15 @@ def test_ref_thresholds_equal_the_code():
     for eid in ("run-refresh", "watch-run"):
         _has(eid, f"ไม่เกิน {per} ครั้ง")
     # rating, weights, MoS and uncertainty bands
-    assert [E.recommendation(c) for c in (4, 3.99, 3, 2.99, 2, 1.99)] == [
+    # D6: the rating is the MoS against its band edges 4 / 3 / 2
+    b = U.BANDS["Medium"]
+    assert [E.rating_from_mos(m, b) for m in (b[1], b[1] - 1e-9, b[2], b[2] - 1e-9, b[3], b[3] - 1e-9)] == [
         "BUY", "HOLD / Accumulate", "HOLD / Accumulate", "HOLD", "HOLD", "SELL / AVOID"]
-    assert E.recommendation(4.5, mos=E.MOS_CAP_HOLD - 0.01) == "HOLD"
-    assert E.recommendation(4.5, mos=E.MOS_CAP_ACCUMULATE - 0.01) == "HOLD / Accumulate"
-    _has("rating", *(E.mos_cap_flag(line, top) for line, top in E.MOS_CAPS),
-         f"{E.CYCLE_PEAK_MARGIN_X}× ปกติ",
-         "composite ≥4 = BUY", "3–4 = HOLD / Accumulate", "2–3 = HOLD", "<2 = SELL / AVOID",
-         f">{g(E.TERMINAL_SHARE_UNRATABLE)}%",
-         *(f"{k}×{pc(w)}%" for k, w in E.WEIGHTS.items()))
-    # E105-E107: one FV at a peak, returns on the same line, class off today's margin
-    _has("rating", "บริษัทวัฏจักรมี FV เดียว")
+    _has("rating", "MoS ≥ ขอบ 4 = BUY", "≥ ขอบ 3 = HOLD / Accumulate", "≥ ขอบ 2 = HOLD",
+         f">{g(E.TERMINAL_SHARE_UNRATABLE)}%", "SIC 6798", "SIC 6719/6799")
     _has("cycle", "margin วันนี้ใช้เฉพาะข้อ ค", "margin กลับถึงระดับปกติ", "peak weight", "ไม่มีจุดกระโดดที่เส้นพีค",
          "วัดบน EBIT ที่ margin ไม่เกินเส้นพีคเดียวกัน")
     # E110-E115
-    assert E.recommendation(4.5, mos=E.MOS_CAP_BUY - 0.001) == "HOLD / Accumulate"
-    _has("rating", "BUY ต้องมี MoS ≥ 0")
     _has("cycle", "margin TTM วันนี้ถึงระดับปกติแล้ว", "peak weight × 2 ปี",
          "interest coverage ของ Kd ก็วัดบน EBIT ที่เส้นพีค", "young-company DCF ที่ margin ไม่เกินเส้นพีค")
     _has("anchor", "ปีงบล่าสุดขาดทุน", "GILD")
@@ -329,8 +274,7 @@ def test_ref_thresholds_equal_the_code():
     # DCF length and caps
     hi_, tot = E.MOAT_PERIODS["wide"]
     _has("dcf", f"WACC + {pc(E.WIDE_SPREAD)}%", f"โต {hi_} ปี + fade ถึงปีที่ {tot}", f"≤{pc(E.GROWTH_CAP)}%",
-         f"− {pc(E.WACC_G_MIN_SPREAD)}%", f"เกิน {g(E.DCF_TERMINAL_HEAVY)}%", f"(มัธยฐาน − {pc(E.STAGE_BLEND[0])}%) ÷ {pc(E.STAGE_BLEND[1] - E.STAGE_BLEND[0])}%",
-         f"อุตสาหกรรมไม่เกิน {pc(E.STAGE_MARGIN_END)}%",
+         f"− {pc(E.WACC_G_MIN_SPREAD)}%", f"เกิน {g(E.DCF_TERMINAL_HEAVY)}%",
          f"มี ≥{E.NORMALIZE_MIN_YEARS - 1}" if False else "ประวัติไม่ถึง 4 ปี")
     for at, name in E.ACCELERATION_VERDICTS[:3]:
         _has("revdcf", name, f"{g(at)}×")
@@ -365,7 +309,7 @@ def test_ref_thresholds_equal_the_code():
     # Risk Desk
     _has("sizing", f"Sector cap {pc(RP.SECTOR_CAP)}% (band {pc(RP.SECTOR_CAP + RP.SECTOR_BAND)}%)",
          f"เกิน {pc(RP.SECTOR_CAP + RP.SECTOR_BAND)}%", f"pricing asset {pc(config.PRICING_ASSET_CAP)}%")
-    _has("targets", f"band {pc(TG.BAND_TRIGGER)} / {pc(TG.BAND_DEST)}%", f"{g(TG.TILT_PER_PP)} ต่อ 1%",
+    _has("targets", f"band {pc(TG.BAND_TRIGGER)} / {pc(TG.BAND_DEST)}%", f"{g(TG.TILT_PER_PP)} ต่อ 1 จุด",
          f"{g(TG.TILT_MIN)}–{g(TG.TILT_MAX)}",
          *(f"{r} {g(TG.UNCERTAINTY_SCALE[r])}" for r in ("Low", "Medium", "Very High", "Extreme")))
     _has("rebalance", f"เกิน {pc(TG.BAND_TRIGGER)}%", f"ห่าง {pc(TG.BAND_DEST)}%")
