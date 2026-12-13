@@ -29,7 +29,7 @@ V3 = ("UNH", "HIMS", "TMDX", "MELI", "NVDA", "TSLA")
 RENDER_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "_render")
 BAD = ("undefined", "NaN", "[object Object]", "Infinity")
 
-SYNTH = {"ticker": "SYN", "key_metrics": {"spread_pct": 12.0}, "uncertainty": {"rating": "High"},
+SYNTH = {"ticker": "SYN", "key_metrics": {"spread_pct": 12.0, "labels": {"moat": {"value": "narrow", "text": "Moat แคบ"}}}, "uncertainty": {"rating": "High"},
          "sec_sic": ["2086", "Bottled & Canned Soft Drinks"],
          "peer_panel": {"as_of": "2026-11-20", "industry": "Beverage (Soft)", "flags": [],
                         "table": {"stats": {}, "target_vs_median": {}, "rows": [
