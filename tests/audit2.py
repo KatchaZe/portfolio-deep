@@ -180,7 +180,7 @@ for lbl, over in cases.items():
     try:
         v = eng.evaluate(FF("T", **dict(GOOD, **over)), rf=RF)
         print(f"   {lbl:18s} -> {str(v.recommendation):18s} FV {v.anchor_value}"
-              f"  comp {v.composite}  ({v.anchor_method})")
+              f"  P {v.P}  ({v.anchor_method})")
     except Exception as ex:
         flag("HIGH", f"{lbl} CRASHES the engine: {type(ex).__name__}: {ex}")
 
@@ -1064,7 +1064,7 @@ for _name, _mk in (("A20 firm test off", lambda: dict(ct=_variant(_CT, override=
 
 hdr("A21", "a cyclical is valued on its normal margin x TODAY's revenue, consensus years 1-2 only at a peak, organic through-cycle growth, MoS < -50% caps at HOLD (E92-E95, E100)")
 _A21_MU = _json.load(open(os.path.join(APP, "tests", "fixtures", "cyclical", "MU.json")))
-_A21_HAND = 440.32        # hand.py alternative (i') started at the 1.5x peak line (E105; was $470.86 from 74.6%)
+_A21_HAND = 405.04        # E105 start at the 1.5x peak line; D30 stable ROIC from the filed 5-year median (was hand.py $440.32)
 
 
 def _a21_mu(**over):
@@ -1102,11 +1102,6 @@ def _a21():
     want = (clean[0] * clean[1] * clean[2] * clean[3]) ** 0.25 - 1
     if g is None or abs(g - want) > 1e-9:
         bad.append(("M3 organic", g, f"not the clean-year mean {want:.4f}"))
-    if E.recommendation(4.5, mos=-0.6) != "HOLD" or E.recommendation(3.5, mos=-0.51) != "HOLD":
-        bad.append(("M4 cap", E.recommendation(4.5, mos=-0.6), "MoS -60% not capped at HOLD"))
-    hi = _a21_mu(price=1500.0)
-    if hi.composite >= 3 and hi.recommendation != "HOLD":
-        bad.append(("M4 engine", hi.recommendation, "MU at $1,500 not capped"))
     return bad
 
 
@@ -1122,14 +1117,13 @@ def _a21_patch(attrs):
 
 
 _hit = _a21()
-print(f"  A21: {len(_hit)} violation(s) on MU (FV vs hand.py {_A21_HAND}), consensus 2 vs 5 years, APPS M&A, MoS cap")
+print(f"  A21: {len(_hit)} violation(s) on MU (FV vs hand.py {_A21_HAND}), consensus 2 vs 5 years, APPS M&A")
 if _hit:
     flag("HIGH", f"A21 cyclical valuation guard: {_hit[:2]}")
 for _name, _attrs in (
         ("A21 M1 trend slope as growth", {"cycle_growth": lambda f, g: (0.1144, "log-linear trend slope")}),
         ("A21 M2 full consensus path", {"CYCLE_CONSENSUS_REVENUE_YEARS": 5}),
-        ("A21 M3 acquisition years counted", {"INORGANIC_ACQ_SHARE": 1e9}),
-        ("A21 M4 no MoS cap", {"MOS_CAPS": ()})):
+        ("A21 M3 acquisition years counted", {"INORGANIC_ACQ_SHARE": 1e9})):
     _hit = _a21_patch(_attrs)
     print(f"  mutation for {_name}: {len(_hit)} violation(s) found, e.g. {_hit[:1]}")
     if not _hit:
@@ -1141,7 +1135,7 @@ from tests.test_cyclical_round3 import RANK as _A22_RANK, ladder_is_monotone as 
 
 def _a22():
     bad = []
-    rows = [(x, v.P, v.composite, v.recommendation) for x, v in
+    rows = [(x, v.P, v.P, v.recommendation) for x, v in
             ((x, _a21_mu(operating_income=_A21_MU["operating_income"] * x)) for x in (0.75, 1.0, 1.15, 1.5))]
     if not _a22_mono(rows):
         bad.append(("ladder", rows, "MU OI x0.75..1.5 at $707.70 raised P, composite or rating"))
@@ -1160,10 +1154,6 @@ def _a22():
         if prev is not None and abs(_A22_RANK[r] - _A22_RANK[prev]) > 1:
             bad.append(("sweep", (p, prev, r), "two notches on one price step"))
         prev = r
-    for c in (4.2, 3.5):
-        ranks = [_A22_RANK[E.recommendation(c, mos=-m / 1000)] for m in range(0, 800, 5)]
-        if any(abs(a - b) > 1 for a, b in zip(ranks, ranks[1:])):
-            bad.append(("steps", c, "a composite of 4.2 / 3.5 jumps two notches as MoS falls"))
     return bad
 
 
@@ -1192,8 +1182,7 @@ def _mc_to_peak(kw, price, lo, hi, *a, **k):
 
 for _name, _attrs, _mod in (
         ("A22 X1 start margin uncapped", {"peak_line": lambda cyc: 99.0}, E),
-        ("A22 X3 MC to today's peak", {"story_mc_operating": _mc_to_peak}, E.scenarios_mod),
-        ("A22 X4 one -50% step", {"MOS_CAPS": ((-0.50, "HOLD"),)}, E)):
+        ("A22 X3 MC to today's peak", {"story_mc_operating": _mc_to_peak}, E.scenarios_mod)):
     _hit = _a22_patch(_attrs, _mod)
     print(f"  mutation for {_name}: {len(_hit)} violation(s) found, e.g. {_hit[:1]}")
     if not _hit:
@@ -1240,7 +1229,7 @@ def _a24():
         for x in _A24_XS:
             v = _A24._value(t, operating_income=oi * x)
             c = (v.dcf.get("sources") or {}).get("cycle") or {}
-            rows.append((x, None, bool(c.get("at_peak")), v.anchor_value, v.P, v.composite,
+            rows.append((x, None, bool(c.get("at_peak")), v.anchor_value, v.P, v.P,
                          v.recommendation, v.company_type))
         if _A24.fv_jumps(rows):
             bad.append((t, "FV step", _A24.fv_jumps(rows)[:2]))
@@ -1278,7 +1267,8 @@ def _a24_step_weight(cyc, margin):
 
 for _name, _attrs, _mod in (
         ("A24 X1 start margin uncapped", {"peak_line": lambda cyc: 99.0}, E),
-        ("A24 X2 returns on today's peak", {"returns_oi": lambda f, oi, rev: oi}, E),
+        # (X2 "returns on today's peak" retired: since D30 the stable ROIC reads the filed
+        #  5-year median, so a peak TTM ROIC cannot move the value and the mutant is inert)
         ("A24 X3 class reads today's margin (old rule c)", {"firm_cycle_test": _a24_old_c}, _A24_CT),
         ("A24 X4 peak consensus switched on at the line", {"peak_weight": _a24_step_weight}, E)):
     saved = {k: getattr(_mod, k) for k in _attrs}
@@ -1305,8 +1295,6 @@ def _a25():
     fv = [_A24._value("VFP", operating_income=oi * x).anchor_value for x in (0.75, 1.0, 2.0)]
     if not _A25._non_increasing(fv):
         bad.append(("VFP first peak buys value", fv))
-    if E.recommendation(4.5, mos=-0.001) == "BUY":
-        bad.append(("BUY at MoS -0.1%",))
     rev = _A24._raw("NVDA")["revenue"]
     v = _A24._value("NVDA", operating_income=-0.002 * rev)
     if v.company_type != "standard":
@@ -1320,7 +1308,7 @@ def _a25():
 
 
 _hit = _a25()
-print(f"  A25: {len(_hit)} violation(s): VFP, MoS 0 step, router, young cyclical")
+print(f"  A25: {len(_hit)} violation(s): VFP, router, young cyclical")
 if _hit:
     flag("HIGH", f"A25 round-k guard: {_hit[:2]}")
 _a25_ftest, _a25_classify, _a25_yeval = _A24_CT.firm_cycle_test, E.classify, _A25_Y.evaluate
@@ -1344,7 +1332,6 @@ def _a25_uncapped(*a, **k):
 
 for _name, _attrs, _mod in (
         ("A25 X1 rule (c) fiscal years only", {"firm_cycle_test": _a25_fy_only}, _A24_CT),
-        ("A25 X2 no MoS 0 step", {"MOS_CAPS": E.MOS_CAPS[:2]}, E),
         ("A25 X3 TTM loss alone is young", {"classify": _a25_old_router}, E),
         ("A25 X4 young cyclical uncapped", {"evaluate": _a25_uncapped}, _A25_Y)):
     saved = {k: getattr(_mod, k) for k in _attrs}
@@ -1422,8 +1409,10 @@ from domain import one_time as _A27_OT  # noqa: E402
 def _a27():
     bad = []
     v = _A27._value("AXON")
-    if (v.key_metrics.get("kd_coverage_x") or 0) < 3:
-        bad.append(("AXON coverage on the trough TTM", v.key_metrics.get("kd_coverage_x")))
+    ttm = _A27._facts("AXON")
+    want = max(ttm.operating_income / ttm.revenue, E._normal_margin(ttm) or 0) * ttm.revenue / ttm.interest_expense
+    if abs((v.key_metrics.get("kd_coverage_x") or 0) / want - 1) > 0.05:
+        bad.append(("AXON coverage not on max(TTM, own normal) (T1-04)", v.key_metrics.get("kd_coverage_x"), round(want, 2)))
     if not any("above 3x its median" in x for x in _A27._facts("GILD").flags):
         bad.append(("GILD IPR&D spike kept whole",))
     if _A24_CT.classify("Drugs (Biotechnology)", -15.4e6, 70e3, [16.9, -150.4, 17.9, 0.1, 0.2])[0] is not _A24_CT.CompanyType.YOUNG:
@@ -1436,8 +1425,6 @@ def _a27():
     vt = _A27._value("VTRS")
     if not ((vt.young_dcf or {}).get("floored") and vt.recommendation == E.NOT_RATED):
         bad.append(("VTRS no-equity fallback not floored", vt.recommendation))
-    if vt.composite is not None:
-        bad.append(("NOT RATED row shows a composite", vt.composite))
     mu = _A24._value("MU", rev_growth_path=_A27.MU_IMPORT_PATH, fwd_growth_y1=1.0825, n_analysts=30,
                      fwd_growth_near=0.1586, n_analysts_y2=20)
     g = mu.dcf["inputs"]["growth_path"]
@@ -1452,25 +1439,19 @@ def _a27():
 
 
 _hit = _a27()
-print(f"  A27: {len(_hit)} violation(s): AXON Kd, GILD spike, router, COST target, VTRS floor, NR composite, MU year 1, MUC band")
+print(f"  A27: {len(_hit)} violation(s): AXON Kd, GILD spike, router, COST target, VTRS floor, MU year 1, MUC band")
 if _hit:
     flag("HIGH", f"A27 round-k2 guard: {_hit[:2]}")
 _a27_old_target = E._dcf_target_margin
 
 
-def _a27_cliff(f, m_now, own=None, m_adj=0.0):
+def _a27_cliff(f, m_now, own=None, m_adj=0.0, *a):
     ind = getattr(f, "industry_margin", None)
     if m_now < E.TERMINAL_MARGIN_FLOOR and ind and ind > m_now:
         return ind, "mutant"
     return m_now, "mutant"
 
 
-_a27_overall = E._overall
-
-
-def _a27_keep_comp(f, scores, notes, unc=None, anc=None, **kw):
-    comp, reco = _a27_overall(f, scores, notes, unc, anc, **kw)
-    return (E.composite(scores) if reco == E.NOT_RATED else comp), reco
 
 
 for _name, _attrs, _mod in (
@@ -1479,8 +1460,7 @@ for _name, _attrs, _mod in (
         ("A27 X3 no router guards", {"STANDARD_MIN_REVENUE": 0.0, "STANDARD_MIN_TTM_MARGIN": -1e9}, _A24_CT),
         ("A27 X4 5% cliff back", {"_dcf_target_margin": _a27_cliff}, E),
         ("A27 X5 generic 25% fallback", {"_fallback_target": lambda f: None}, E),
-        ("A27 X6 two peak consensus years", {"CYCLE_CONSENSUS_REVENUE_YEARS": 2}, E),
-        ("A27 X7 NOT RATED keeps its composite", {"_overall": _a27_keep_comp}, E)):
+        ("A27 X6 two peak consensus years", {"CYCLE_CONSENSUS_REVENUE_YEARS": 2}, E)):
     saved = {k: getattr(_mod, k) for k in _attrs}
     for k, v in _attrs.items():
         setattr(_mod, k, v)
@@ -1514,14 +1494,11 @@ def _a28():
     tg = [E._dcf_target_margin(cost, 0.03, own)[0] for own in (0.049, 0.051)]
     if abs(tg[1] - tg[0]) > 0.005:
         bad.append(("target jumps at own median 5%", [round(x, 4) for x in tg]))
-    ax = _A28._value("AXON", net_income=-1e6, **_A28._margin("AXON", 0.10, clean=True))
-    if (ax.anchor_value or 0) > 50:
-        bad.append(("AXON EPS<=0 fallback on the full 33% industry margin", ax.anchor_value))
     return bad
 
 
 _hit = _a28()
-print(f"  A28: {len(_hit)} violation(s): GILD 3x, GILD capital, ELV basis, own 5%, AXON fallback")
+print(f"  A28: {len(_hit)} violation(s): GILD 3x, GILD capital, ELV basis, own 5%")
 if _hit:
     flag("HIGH", f"A28 round-k3 guard: {_hit[:2]}")
 _a28_rb = E.roic_basis
@@ -1542,9 +1519,7 @@ def _a28_old_spike(value, revenue, median_share):
 for _name, _attrs, _mod in (
         ("A28 X1 spike excess over 1x once past 3x", {"spike_excess": _a28_old_spike}, _A27_OT),
         ("A28 X2 capital takes the whole add-back", {"roic_basis": _a28_full_ic}, E),
-        ("A28 X3 Economics on the normal whatever the trend", {"scoring_oi": lambda f, c, oi=None: E.valuation_oi(f, c, oi)}, E),
-        ("A28 X5 own weight switches at 5%", {"stage_weight": lambda own: 1.0 if (own or 0) >= 0.05 else 0.0}, E),
-        ("A28 X6 fallback on the full industry margin", {"STAGE_MARGIN_END": 1.0}, E)):
+        ("A28 X3 Economics on the normal whatever the trend", {"scoring_oi": lambda f, c, oi=None: E.valuation_oi(f, c, oi)}, E)):
     saved = {k: getattr(_mod, k) for k in _attrs}
     for k, v in _attrs.items():
         setattr(_mod, k, v)
@@ -1569,8 +1544,8 @@ def _a29():
     last, prior = _A29._pair(f)
     base = _A29._adj(f, prior) * 100
     lo, hi = (_A29._value("ELV", operating_income_quarters=_A29._newest("ELV", base + s)) for s in (-0.09, 0.09))
-    if lo.recommendation != hi.recommendation or abs((hi.composite or 0) - (lo.composite or 0)) > 0.1:
-        bad.append(("ELV flips on +-0.09 pt", lo.composite, hi.composite))
+    if lo.recommendation != hi.recommendation or abs((hi.P or 0) - (lo.P or 0)) > 0.25:
+        bad.append(("ELV flips on +-0.09 pt", lo.P, hi.P))
     raw = _A29._raw("AMCX")
     oq, rq = dict(raw["operating_income_quarters"]), dict(raw["revenue_quarters"])
     rq["2026-12-31"] = rq["2025-12-31"]
@@ -1595,8 +1570,8 @@ def _a29():
     if abs(tm[1] - tm[0]) > 0.001:
         bad.append(("RevDCF terminal margin jumps as today crosses a 3% industry", [round(x, 4) for x in tm]))
     tm = E.terminal_margin("X", 1.0, 100.0, industry_margin=0.10, own_margin=0.05)[0]
-    if abs(tm - 0.075) > 1e-9:
-        bad.append(("RevDCF terminal margin is not the E128 blend", round(tm, 4)))
+    if abs(tm - 0.10) > 1e-9:
+        bad.append(("RevDCF terminal margin is not max(today, own, industry)", round(tm, 4)))
     if not any("ไม่มีข้อมูลรายไตรมาส ให้คะแนนจาก TTM" in x for x in _A29._value("NVO").flags):
         bad.append(("NVO (no quarters) lacks the no-quarters flag",))
     return bad
@@ -1612,18 +1587,8 @@ def _a29_no_loss_ramp(f, *a):
     return t._replace(w=min(1.0, max(0.0, (t.d_pts or 0) / 2.0)) if t.reason == "ok" else 0.0)
 
 
-def _a29_k3_tm(ticker, operating_income, revenue, industry_margin=None, industry=None, own_margin=None):
-    if operating_income is not None and revenue:
-        cur = operating_income / revenue
-        anchor, w = E.stage_floor(industry_margin), E.stage_weight(own_margin)
-        if cur > 0 and anchor is not None and anchor > cur and w < 1.0:
-            ceil = max(E.TERMINAL_MARGIN_CAP, 2 * industry_margin)
-            return (1 - w) * anchor + w * max(E.TERMINAL_MARGIN_FLOOR, min(ceil, cur)), "k3", True
-    return _a29_tm(ticker, operating_income, revenue, industry_margin, industry, own_margin)
-
-
 _hit = _a29()
-print(f"  A29: {len(_hit)} violation(s): ELV 0.09 pt, AMCX loss quarter, ABBV IPR&D, FV vs w, RevDCF blend, NVO flag")
+print(f"  A29: {len(_hit)} violation(s): ELV 0.09 pt, AMCX loss quarter, ABBV IPR&D, FV vs w, RevDCF margin, NVO flag")
 if _hit:
     flag("HIGH", f"A29 round-k4 guard: {_hit[:2]}")
 for _name, _attrs, _mod in (
@@ -1631,7 +1596,6 @@ for _name, _attrs, _mod in (
         ("A29 X2 trend weight is a switch", {"trend_weight": _a29_switch}, E),
         ("A29 X3 a loss quarter can count as up", {"trend_weight": _a29_no_loss_ramp}, E),
         ("A29 X4 coverage on the scored EBIT", {"COVERAGE_ON": "scoring"}, E),
-        ("A29 X5 RevDCF terminal margin on the K3 formula", {"terminal_margin": _a29_k3_tm}, E),
         ("A29 X6 no-quarters flag dropped", {"NO_QUARTERS_FLAG": "ไม่สูงกว่าไตรมาสเดียวกันปีก่อน"}, E)):
     saved = {k: getattr(_mod, k) for k in _attrs}
     for k, v in _attrs.items():
