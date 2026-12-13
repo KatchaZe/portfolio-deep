@@ -47,7 +47,7 @@ RF = 0.045
 # user acts on; the pillar subscores next, because they say WHY a recommendation moved;
 # the reverse-DCF pair last, because a shift there means the market-expectation read
 # changed even when the verdict did not.
-TRACKED = ("composite", "recommendation", "D", "E_exec", "E_econ", "P",
+TRACKED = ("moat", "uncertainty", "recommendation", "D", "E_exec", "E_econ", "P",
            "anchor_method", "anchor_value", "range_low", "range_high",
            "eq_verdict", "implied_cagr_pct", "actual_1y_pct", "rev_verdict",
            "roic_pct", "wacc_pct", "spread_pct", "growth_pct", "terminal_roic_pct")
@@ -102,7 +102,8 @@ def evaluate_all(store_path=STORE):
             continue
         km = v.key_metrics or {}
         rd = v.reverse_dcf or {}
-        row = {"composite": v.composite, "recommendation": v.recommendation,
+        row = {"moat": ((km.get("labels") or {}).get("moat") or {}).get("value"),
+               "uncertainty": (v.uncertainty or {}).get("rating"), "recommendation": v.recommendation,
                "D": v.D, "E_exec": v.E_exec, "E_econ": v.E_econ, "P": v.P,
                "anchor_method": v.anchor_method, "anchor_value": v.anchor_value,
                "range_low": v.range_low, "range_high": v.range_high,
