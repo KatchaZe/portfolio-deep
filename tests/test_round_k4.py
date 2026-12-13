@@ -164,8 +164,8 @@ def test_E130_elv_does_not_flip_on_a_tenth_of_a_point():
         _value("ELV", operating_income_quarters=_newest("ELV", base + 0.09))
     check(lo.recommendation == hi.recommendation, "ELV +-0.09 pt around its year-ago quarter: one rating",
           f"{lo.recommendation} / {hi.recommendation}")
-    check(abs((hi.composite or 0) - (lo.composite or 0)) <= 0.1 and abs((hi.E_econ or 0) - (lo.E_econ or 0)) <= 0.25,
-          "ELV +-0.09 pt: composite and Economics barely move", f"{lo.composite}/{hi.composite} {lo.E_econ}/{hi.E_econ}")
+    check(abs((hi.P or 0) - (lo.P or 0)) <= 0.1 and abs((hi.E_econ or 0) - (lo.E_econ or 0)) <= 0.25,
+          "ELV +-0.09 pt: composite and Economics barely move", f"{lo.P}/{hi.P} {lo.E_econ}/{hi.E_econ}")
     # E135: ELV is seasonal, so its base is the median of its Q3s (3.2%), not Q3 2025 alone: w 0 both sides (K4: 0.045)
     check(hi.key_metrics["roic_trend_w"] <= 0.05, "ELV +0.09 pt: w <= 0.05", str(hi.key_metrics["roic_trend_w"]))
 
@@ -310,7 +310,7 @@ def _sweep_rows(t, pts, of):
     rows = []
     for x in pts:
         v = _value(t, operating_income_quarters=of(x))
-        rows.append((x, v.anchor_value, v.composite, v.E_econ, v.recommendation, v.key_metrics["roic_trend_w"]))
+        rows.append((x, v.anchor_value, v.P, v.E_econ, v.recommendation, v.key_metrics["roic_trend_w"]))
     return rows
 
 

@@ -53,13 +53,13 @@ def test_consensus_path_drops_thin_out_years():
     print("  held at or below the year before with fewer (user decision 2026-10-19)")
     msft = _facts(rev_growth_path=[[0.178, 39], [0.196, 39], [0.2165, 27], [0.1747, 13], [0.3007, 13]])
     # round 8 (2026-10-21): a >10pp re-acceleration is held (tests.test_round8_2026_10_21 #2)
-    check(E.consensus_growth_path(msft) == [0.178, 0.196, 0.2165, 0.1747, 0.1747],
+    check(E.consensus_growth_path(msft, max_years=E.OUTYEAR_CEILING_YEARS) == [0.178, 0.196, 0.2165, 0.1747, 0.1747],
           "13-analyst out-years are taken as reported, except a >10pp jump (30.1% held at 17.5%)",
-          str(E.consensus_growth_path(msft)))
+          str(E.consensus_growth_path(msft, max_years=E.OUTYEAR_CEILING_YEARS)))
     thin = _facts(rev_growth_path=[[0.10, 20], [0.10, 20], [0.20, 6], [0.05, 4], [0.30, 2]])
-    check(E.consensus_growth_path(thin) == [0.10, 0.10, 0.10, 0.05, 0.05],
+    check(E.consensus_growth_path(thin, max_years=E.OUTYEAR_CEILING_YEARS) == [0.10, 0.10, 0.10, 0.05, 0.05],
           "a thin out-year may slow growth but never re-accelerate it",
-          str(E.consensus_growth_path(thin)))
+          str(E.consensus_growth_path(thin, max_years=E.OUTYEAR_CEILING_YEARS)))
     two = _facts(rev_growth_path=[[0.40, 2], [0.30, 2]])
     check(E.consensus_growth_path(two) == [], "two analysts in year 1 are an opinion, not a path")
     legacy = _facts(fwd_growth_y1=0.10, n_analysts=20, fwd_growth_near=0.08, n_analysts_y2=18)
@@ -86,8 +86,10 @@ def test_dcf_fades_after_the_path():
     check([r["growth"] for r in old["path"]][:5] == [0.2] * 5,
           "callers without a path keep the five flat years (skill parity)")
     m = E.DeepV82Engine().evaluate(_operating(rev_growth_path=[[0.178, 39], [0.196, 39], [0.301, 2]]), rf=RF)
-    check(m.dcf["inputs"]["growth_path"] == [0.178, 0.196, 0.196],
-          "the engine hands the DCF the same path", str(m.dcf["inputs"].get("growth_path")))
+    # D4 (audit 2026-12-12): consensus years 1-2 as reported, then a fade toward g_stable
+    gp = m.dcf["inputs"]["growth_path"]
+    check(gp[:2] == [0.178, 0.196] and all(b <= a + 1e-9 for a, b in zip(gp[1:], gp[2:])),
+          "the engine hands the DCF years 1-2 as reported, then a fade", str(gp))
 
 
 def test_yahoo_path_skips_a_reported_year():
@@ -124,9 +126,10 @@ def test_no_consensus_is_organic_faded_and_capped():
           "CELH's acquisition year (+85%) is left out of its organic growth", f"{g} {note}")
     cheap = _operating(price=40.0, market_cap=40e9)
     v = E.DeepV82Engine().evaluate(cheap, rf=RF)
-    # E155 (2026-12-08): the flat 3.0 cap became 10 pts more MoS per band, capped at 3.5
-    check(v.P is not None and v.P <= 3.5 and any("10 pts more margin of safety" in x for x in v.flags),
-          "a cheap row without consensus is not rated cheap (P <= 3.5)", f"P={v.P}")
+    # D24 (audit 2026-12-12): no consensus widens the uncertainty one notch (the MoS
+    # bands), it no longer caps the Price score
+    check((v.uncertainty or {}).get("bumped_from") is not None,
+          "a row without consensus has its uncertainty raised one notch", str(v.uncertainty))
     v2 = E.DeepV82Engine().evaluate(_operating(price=40.0, market_cap=40e9,
                                                rev_growth_path=[[0.10, 20], [0.09, 20]]), rf=RF)
     check(v2.P is not None and v2.P > 3.0, "with consensus the same row may rate above 3", f"P={v2.P}")
@@ -202,7 +205,7 @@ def test_same_class_followups():
     notes = []
     thin = _facts(rev_growth_path=[[0.25, 41], [0.15, 41], [0.30, 2]], fwd_growth_near=0.15,
                   fwd_growth_far=0.30)
-    path = E.consensus_growth_path(thin)
+    path = E.consensus_growth_path(thin, max_years=E.OUTYEAR_CEILING_YEARS)
     ratio, _ = E.fade_ratio(path[0], path[-1])
     check(abs(ratio - 0.15 / 0.25) < 1e-9, "fade read on the path, where the thin 30% is held to 15%",
           str(ratio))
@@ -210,8 +213,9 @@ def test_same_class_followups():
     tm, label, _ = E.terminal_margin("X", 43.0, 100.0, industry_margin=0.25)
     check(abs(tm - 0.43) < 1e-9, "a 43% margin in a 25% industry is not cut to 40% in the reverse DCF",
           label)
+    # D3 (audit 2026-12-12): the firm's own margin is not cut to a multiple of the industry
     tm2, _, _ = E.terminal_margin("X", 65.0, 100.0, industry_margin=0.25)
-    check(abs(tm2 - 0.50) < 1e-9, "above 2x industry it is held there, as in the DCF", str(tm2))
+    check(abs(tm2 - 0.65) < 1e-9, "a 65% margin in a 25% industry is kept (no 2x ceiling)", str(tm2))
 
 
 def test_yahoo_eps_in_listing_currency():

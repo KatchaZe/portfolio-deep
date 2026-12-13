@@ -36,44 +36,6 @@ from tests._harness import check, run_suite  # noqa: E402
 # --------------------------------------------------------------------------
 # D1 · a data gap must never help
 # --------------------------------------------------------------------------
-def test_missing_pillar_scored_neutral():
-    print("D1 a missing pillar is scored NEUTRAL, not the average of the others")
-    full = {"D": 4.0, "E_exec": 4.0, "E_econ": 4.0, "P": 4.0}
-    check(abs(E.composite(full) - 4.0) < 1e-9,
-          "a fully measured row is untouched", str(E.composite(full)))
-
-    strong = {"D": 5.0, "E_exec": 5.0, "E_econ": None, "P": 4.0}
-    got = E.composite(strong)
-    renorm = (5.0 * .20 + 5.0 * .20 + 4.0 * .30) / .70
-    neutral = 5.0 * .20 + 5.0 * .20 + E.NEUTRAL_SCORE * .30 + 4.0 * .30
-    check(abs(got - min(renorm, neutral)) < 1e-9, "composite = min(renormalised, neutral)",
-          f"got {got}, renorm {renorm:.2f}, neutral {neutral:.2f}")
-    check(got < renorm, "and on a strong row that BINDS", f"{got:.2f} vs renorm {renorm:.2f}")
-
-    # one-sided: a WEAK row must not be lifted by the neutral imputation
-    weak = {"D": 1.0, "E_exec": 1.0, "E_econ": None, "P": 1.0}
-    check(abs(E.composite(weak) - 1.0) < 1e-9,
-          "a weak row is never RAISED by the bound (min, not blend)", str(E.composite(weak)))
-
-    # The guarantee, stated exactly. "Unmeasured" is NOT the same claim as "measured
-    # and terrible" — treating a data gap as a 0 would be its own distortion, and the
-    # codebase already rejects that pattern (REV-2). What it must never be is BETTER
-    # than neutral. So the bound is: missing <= the same row with that pillar at 2.5.
-    for row in ({"D": 5.0, "E_exec": 5.0, "E_econ": 0.0, "P": 3.0},
-                {"D": 4.0, "E_exec": 4.0, "E_econ": 4.0, "P": 4.0},
-                {"D": 2.0, "E_exec": 3.0, "E_econ": 1.0, "P": 2.0},
-                {"D": 5.0, "E_exec": 4.5, "E_econ": 5.0, "P": 4.0}):
-        for pillar in ("E_econ", "P", "D", "E_exec"):
-            gone = E.composite(dict(row, **{pillar: None}))
-            at_neutral = E.composite(dict(row, **{pillar: E.NEUTRAL_SCORE}))
-            check(gone <= at_neutral + 1e-9,
-                  f"missing {pillar} never scores above that pillar being neutral",
-                  f"row {row}: missing {gone:.3f} vs neutral {at_neutral:.3f}")
-
-
-# --------------------------------------------------------------------------
-# D2 · margin trend spans one year, and never degenerates
-# --------------------------------------------------------------------------
 def _facts(**kw):
     base = dict(ticker="T", price=100.0, shares_diluted=1e9, beta=1.0, market_cap=100e9,
                 total_debt=10e9, cash=5e9, equity=40e9, capex=5e9, dep_amort=4e9,

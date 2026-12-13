@@ -43,11 +43,11 @@ def test_outyear_reacceleration_held():
     print("2 a consensus out-year that jumps >10pp above the year before is held (TSLA, MSFT)")
     tsla = _facts(rev_growth_path=[[0.1294, 32], [0.1307, 32], [0.1866, 32], [0.5424, 30], [0.0545, 16]])
     held = []
-    p = E.consensus_growth_path(tsla, held)
+    p = E.consensus_growth_path(tsla, held, max_years=E.OUTYEAR_CEILING_YEARS)
     check(p[3] == 0.1866, "TSLA FY2029 +54% held at the year before (18.7%)", str(p))
     check(p[4] == 0.0545 and len(held) == 1, "the slower year 5 is kept and the hold is reported")
     msft = _facts(rev_growth_path=[[0.178, 39], [0.1963, 39], [0.2165, 27], [0.1747, 13], [0.3007, 13]])
-    p = E.consensus_growth_path(msft)
+    p = E.consensus_growth_path(msft, max_years=E.OUTYEAR_CEILING_YEARS)
     check(p[4] == 0.1747 and p[2] == 0.2165, "MSFT year 5 +30% held at 17.5%; +2pp in year 3 is kept", str(p))
     near = _facts(rev_growth_path=[[0.10, 20], [0.35, 20]])
     check(E.consensus_growth_path(near)[1] == 0.35, "years 1-2 are not jump-tested")
@@ -58,7 +58,7 @@ def test_consensus_rebased_to_ttm_clock():
     lly = _facts(revenue=79.67e9, fiscal_year="2026-06-30",
                  revenue_annuals_dated=[["2025-12-31", 65.18e9], ["2024-12-31", 45.04e9]],
                  rev_growth_path=[[0.3584, 29], [0.1528, 27]])
-    p = E.consensus_growth_path(lly)
+    p = E.consensus_growth_path(lly, max_years=E.OUTYEAR_CEILING_YEARS)
     fy26, fy27 = 65.18e9 * 1.3584, 65.18e9 * 1.3584 * 1.1528
     want = (fy26 ** 0.5 * fy27 ** 0.5) / 79.67e9 - 1
     check(abs(p[0] - want) < 0.003, f"year 1 = NTM level / TTM - 1 = {want:.1%} (not 35.8%)", str(p))
@@ -136,8 +136,8 @@ def test_trough_margin_reverts_to_five_year_median():
     v = E.DeepV82Engine().evaluate(_elv(), rf=RF)
     tgt = v.dcf["inputs"]["margin_target"]
     check(tgt > 0.04, f"target {tgt:.1%} is the 5.2% median, not today's 2.8%", str(v.dcf.get("sources")))
-    check(any("reverts to the 5-year median" in x or "blend of the 5-year median" in x for x in v.flags),
-          "the reversion is flagged (own 5.2%: the E128 blend)")
+    check(any(x.startswith("margin target: today's") for x in v.flags),
+          "the move from today's margin to the target is flagged")
     hi = E.DeepV82Engine().evaluate(_elv(operating_income=12e9), rf=RF)
     check(abs(hi.dcf["inputs"]["margin_target"] - hi.dcf["inputs"]["margin_now"]) < 1e-9,
           "a margin ABOVE its median keeps its own (no forced reversion down)")

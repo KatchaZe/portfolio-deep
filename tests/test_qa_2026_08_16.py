@@ -31,7 +31,6 @@ if ROOT not in sys.path:
 
 from domain import diversification                        # noqa: E402
 from domain import risk as riskeng                 # noqa: E402
-from domain.engine.deep_v82 import stars                  # noqa: E402
 
 
 # --------------------------------------------------------------------------
@@ -112,29 +111,6 @@ def test_fragility_never_reads_as_a_negative_loss():
 
 # --------------------------------------------------------------------------
 # stars
-# --------------------------------------------------------------------------
-def test_quarter_point_composites_round_half_up():
-    """UNH 2.25 drew two stars while REGN 2.28 drew two and a half."""
-    assert stars(2.25) == stars(2.28), "2.25 and 2.28 must both round to 2.5"
-    assert stars(2.25).count("½") == 1
-    assert stars(2.75).count("★") == 3
-    assert stars(2.24).count("½") == 0
-
-
-def test_stars_are_monotonic():
-    def val(s):
-        return s.count("★") + 0.5 * s.count("½")
-    prev = -1.0
-    x = 0.0
-    while x <= 5.0001:
-        v = val(stars(round(x, 2)))
-        assert v >= prev, f"stars({x}) went backwards"
-        prev = v
-        x += 0.05
-
-
-# --------------------------------------------------------------------------
-# no Python None in reader-facing strings
 # --------------------------------------------------------------------------
 def test_no_none_leaks_into_the_philosophy_narrative():
     for kw in ({"n_holdings": 21, "enb": None, "enb_crisis": None, "eff_n": None},

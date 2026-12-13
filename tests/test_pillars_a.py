@@ -224,7 +224,7 @@ def test_old_facts_are_untouched():
           _note(v, "E_exec FCF-durability"))
     check(not any("normalized" in fl for fl in v.flags), "Economics is not normalised",
           str([fl for fl in v.flags if "normalized" in fl]))
-    check(v.composite is not None, "and the row still scores")
+    check(v.P is not None, "and the row still scores")
 
 
 def test_growth_reconciliation():

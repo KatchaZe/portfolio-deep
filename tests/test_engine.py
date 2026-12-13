@@ -34,7 +34,7 @@ def run():
         ff = normalize.build(t, sec, load(t, "fmp_profile"), load(t, "yahoo_quotesummary"), fx_rate=FX.get(t))
         validate.validate(ff)
         v = eng.evaluate(ff, rf=0.045)
-        print(f"{t:5} {v.recommendation:18} {v.stars}  anchor {v.anchor_method} ${v.anchor_value}")
+        print(f"{t:5} {v.recommendation:18} anchor {v.anchor_method} ${v.anchor_value}")
 
         # contract well-formedness (track the active engine, whatever version)
         if v.version != eng.version:
@@ -42,10 +42,9 @@ def run():
         for s in (v.D, v.E_exec, v.E_econ, v.P):
             if s is not None and not (0 <= s <= 5):
                 failures.append(f"{t}: score {s} out of 0-5")
-        # E125: a NOT RATED row carries no composite
-        if (v.composite is None) != (v.recommendation == "NOT RATED") or \
-                (v.composite is not None and not (0 <= v.composite <= 5)):
-            failures.append(f"{t}: composite {v.composite} invalid for {v.recommendation}")
+        # a rated row has a fair value (D25: no fair value -> NOT RATED)
+        if v.recommendation != "NOT RATED" and not v.anchor_value:
+            failures.append(f"{t}: rated {v.recommendation} without a fair value")
         if not v.recommendation or not v.verdict:
             failures.append(f"{t}: missing recommendation/verdict")
         if v.signal not in ("BUY", "HOLD", "SELL", None):

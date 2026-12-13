@@ -1459,6 +1459,7 @@ class _Capital(NamedTuple):
     trend_d: Optional[float] = None         # its d, pt (None with no year-ago quarter)
     moat: Optional[str] = None              # D5: the one moat class (moat_class), None = < 4 years
     moat_note: Optional[str] = None
+    basis_ratio: float = 1.0                # roic_used / the same EBIT's raw ROIC (R&D basis)
 
 
 def relevered_beta(beta_unlevered, debt, equity_mktcap, marginal_tax=None):
@@ -1668,6 +1669,7 @@ def _capital(f, rf, notes, ctype=CompanyType.STANDARD):
     return _Capital(beta=beta, tax=tax, nopat=nopat, lease=lease, debt_eff=debt_eff, ic=ic,
                     roic=roic, rd=rd, roic_used=roic_used, roic_scored=roic_scored,
                     spread=spread, roic_map=roic_map, mcap=mcap, wacc=w, ke=ke,
+                    basis_ratio=(roic_used / roic_v) if (roic_used and roic_v and roic_v > 0) else 1.0,
                     kd_pre=kd_pre, coverage=coverage, beta_t=beta_t, wacc_term=w_term, ke_term=ke_term,
                     ic_val=(rd_v[1] if rd_v else ic_r), roic_measured=roic_measured,
                     roic_ebit=oi_s, roic_ic=ic_s, roic_ic_addback=in_s,
@@ -1733,20 +1735,22 @@ class _Growth(NamedTuple):
     g_stable: float
 
 
-def _own_median_roic(roic_now, roic_map):
-    """The firm's 5-year median ROIC on today's (R&D / lease adjusted) basis: today's ROIC
-    x (raw 5-year median / raw latest year). The raw map supplies the shape only, the
-    adjusted figure the level (as normalized_roic). None with < 4 contiguous years."""
-    if roic_now is None or roic_now <= 0 or not roic_map:
+def _own_median_roic(roic_map, basis_ratio=1.0):
+    """The firm's 5-year median ROIC from its filed years, put on the valuation's basis
+    (R&D capitalized where the valuation capitalizes it: basis_ratio = the TTM's adjusted
+    / raw ROIC at the same EBIT). It reads the history only, so a peak or a trough TTM
+    cannot move it (E106: the terminal return is flat above a cyclical's line). None
+    with < 4 contiguous years."""
+    if not roic_map:
         return None
     win = trend_mod._window(roic_map, years=5)
     vals = [roic_map[d]["roic"] for d in win]
-    if len(vals) < NORMALIZE_MIN_YEARS or vals[-1] <= 0:
+    if len(vals) < NORMALIZE_MIN_YEARS:
         return None
     srt = sorted(vals)
     n = len(srt)
     med = srt[n // 2] if n % 2 else (srt[n // 2 - 1] + srt[n // 2]) / 2
-    return roic_now * med / vals[-1]
+    return med / 100 * (basis_ratio or 1.0) if med > 0 else None
 
 
 FLOAT_SIC = range(6300, 6400)     # insurance carriers (health plans 6324 included)
@@ -1778,7 +1782,7 @@ def _growth(f, cap, acq, rf, ctype=CompanyType.STANDARD):
     # returns forever (TSLA: terminal ROIC 13.9% against a 10.6% stable WACC)
     roic_term = terminal_roic(own_roic, cap.wacc_term, sector_roic,
                               moat=None if ctype is CompanyType.FINANCIAL else (cap.moat or "narrow"),
-                              own_median=_own_median_roic(own_roic, cap.roic_map))
+                              own_median=_own_median_roic(cap.roic_map, cap.basis_ratio))
     if sector_roic and abs(roic_term - sector_roic) < 1e-9 and roic_term > cap.wacc_term:
         _add_flag(f, f"terminal ROIC {roic_term*100:.1f}% set by industry ceiling (Damodaran ROC)")
 

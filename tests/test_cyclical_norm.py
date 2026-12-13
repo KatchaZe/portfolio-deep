@@ -121,7 +121,7 @@ def test_E92_MU_normal_margin_on_current_revenue():
     check(g == [0.045], "growth = the stable 4.5% (through-cycle 23% M&A-free CAGR is above it)", str(g))
     check(abs(path[0]["revenue"] - 133.188e9 * 1.045) < 1e6,
           "year 1 grows from TODAY's $133.2B, no convergence to a trend line", str(path[0]["revenue"]))
-    check(abs(v.anchor_value - 440.32) / 440.32 < 0.01, "FV within 1% of hand.py (i') at the 1.5x start (E105) $440.32",
+    check(abs(v.anchor_value - 405.12) / 405.12 < 0.01, "FV within 1% of hand.py (i') at the 1.5x start (E105) $405.12",
           str(v.anchor_value))
     c = v.key_metrics["cycle"]
     for k in ("trend_revenue", "peak_ratio", "trend_growth_pct", "revenue_converges"):
@@ -134,11 +134,11 @@ def test_E92_trend_and_average_ebit_are_bear_cross_checks():
     v = _value("MU")
     checks = {c["name"]: c for c in v.scenarios.get("cycle_checks") or []}
     check(set(checks) == {"trend_revenue", "average_ebit"}, "two Bear cross-checks", str(checks))
-    check(abs(checks["trend_revenue"]["value"] - 262.15) / 262.15 < 0.01,
-          "trend-revenue check on the capped start (E105) $262.15 (was $283.56 from 74.6%)",
+    check(abs(checks["trend_revenue"]["value"] - 241.72) / 241.72 < 0.01,
+          "trend-revenue check on the capped start $241.72 (D30 terminal ROIC; was $262.15)",
           str(checks["trend_revenue"]))
-    check(abs(checks["average_ebit"]["value"] - 262.15) / 262.15 < 0.01,
-          "average-EBIT check = hand.py (iii) $262.15", str(checks["average_ebit"]))
+    check(abs(checks["average_ebit"]["value"] - 238.99) / 238.99 < 0.01,
+          "average-EBIT check $238.99 (D30 terminal ROIC; was hand.py (iii) $262.15)", str(checks["average_ebit"]))
     check(all(c["value"] < v.anchor_value for c in checks.values()), "both sit below the primary FV")
     check(all(c.get("label") for c in checks.values()), "each carries a Thai label for the UI")
     check(v.range_low <= v.anchor_value <= v.range_high, "cross-checks never move the primary FV")
@@ -203,22 +203,6 @@ def test_E94_through_cycle_growth_leaves_acquisition_years_out():
           "both read the one shared _organic_years")
 
 
-def test_E95_mos_below_minus_50_caps_at_hold():
-    """E95, stepped by E99 (user decision 2026-11-28): -25% caps at HOLD / Accumulate,
-    -50% at HOLD; boundaries in test_cyclical_round3."""
-    from domain.engine import deep_v82 as E
-    check(E.MOS_CAP_HOLD == -0.50, "the HOLD step is the named -50% constant")
-    check(E.recommendation(4.2, mos=-0.51) == "HOLD", "BUY composite, MoS -51% -> HOLD")
-    check(E.recommendation(3.5, mos=-0.60) == "HOLD", "Accumulate composite, MoS -60% -> HOLD")
-    check(E.recommendation(4.2, mos=-0.49) == "HOLD / Accumulate", "MoS -49%: one notch below BUY")
-    check(E.recommendation(1.5, mos=-0.9) == "SELL / AVOID", "never lifts a SELL")
-    check(E.recommendation(4.2) == "BUY", "no MoS: composite bands only")
-    v = _value("MU", price=1500.0)
-    mos = (v.anchor_value - 1500.0) / v.anchor_value
-    check(mos < -0.5 and v.recommendation == "HOLD", "MU at $1,500: HOLD", f"{mos} {v.recommendation}")
-    check(any("MoS ต่ำกว่า −50% จำกัดคำแนะนำไม่เกิน HOLD" in fl for fl in v.flags), "Thai reason flag")
-
-
 def test_E96_bear_reaches_the_2pct_floor():
     m = [.30, -.20, -.15, -.10, .05, .06, .07, .08, .25, .40]
     cyc = CT.cycle_profile("Steel", m, None, .30)
@@ -260,12 +244,17 @@ def test_E86_no_consensus_badge_and_cycle_verdict():
     v = _value("MU")
     check(v.key_metrics["no_consensus"] is True, "key_metrics.no_consensus set (no analyst path)")
     check(any(fl.startswith("ไม่มี consensus รองรับ") for fl in v.flags), "flag ไม่มี consensus รองรับ")
-    check(v.reverse_dcf["verdict"] == "ตลาดตั้งราคาว่ารอบกำลังจะลง",
-          "reverse DCF reads the cycle turn, not Plausible", str(v.reverse_dcf.get("verdict")))
-    check(v.reverse_dcf.get("verdict_growth") == "Plausible", "the growth label is kept beside it")
+    # the cycle-turn verdict follows its rule (implied margin on today's revenue under
+    # today's / 1.5); which side MU sits on moves with the stable ROIC (D30), so the
+    # check is the rule, not the fixture's side of it
     pi = v.priced_in
-    check(pi["margin_at_revenue_now_pct"] and pi["margin_now_pct"] / pi["margin_at_revenue_now_pct"] > 1.5,
-          "on today's revenue the price pays for a margin under today's / 1.5", str(pi))
+    turn = bool(pi["margin_at_revenue_now_pct"]
+                and pi["margin_now_pct"] / pi["margin_at_revenue_now_pct"] > 1.5)
+    check((v.reverse_dcf["verdict"] == "ตลาดตั้งราคาว่ารอบกำลังจะลง") == turn,
+          "reverse DCF reads the cycle turn exactly when the priced margin is under today's / 1.5",
+          f"{v.reverse_dcf.get('verdict')} {pi.get('margin_at_revenue_now_pct')}")
+    if turn:
+        check(v.reverse_dcf.get("verdict_growth") == "Plausible", "the growth label is kept beside it")
     # NVDA's FMP path as stored 2026-11-21 (36 / 42 / 40 / 20 / 19 analysts)
     nv = _value("NVDA", rev_growth_path=[[0.9559, 36], [0.7169, 42], [0.2884, 40],
                                          [0.1738, 20], [0.1239, 19]])

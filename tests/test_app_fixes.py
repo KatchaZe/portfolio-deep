@@ -73,10 +73,10 @@ def test_commit_split_merges_store():
     s = _fresh_store()
     ff = FinancialFacts("NVDA", company="NVIDIA")
     ff.revenue_quarters = {}
-    val = Valuation(version="7.3", composite=4.2)
+    val = Valuation(version="7.3", D=4.2)
     fundamentals.commit_fundamentals(s, {"NVDA": (ff, val)})
     assert s["facts"]["NVDA"]["company"] == "NVIDIA"
-    assert s["results"]["NVDA"]["composite"] == 4.2
+    assert s["results"]["NVDA"]["D"] == 4.2
     assert "NVDA" in s["updated"]
     assert store.fmp_used_today(s) == s["fmp_usage"][store.today()]   # synced from the ledger
     n = daily.commit_daily(s, {"NVDA": {"price": 100.0, "momentum_signal": "Bullish"}})

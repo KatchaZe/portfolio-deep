@@ -84,7 +84,7 @@ def test_E126_charge_sweep_across_3x_is_continuous():
     for x in xs:
         f, v = _gild_charge(x)
         km = v.key_metrics
-        rows.append((x, f.operating_income, v.anchor_value, km["roic_pct"], v.composite, v.recommendation))
+        rows.append((x, f.operating_income, v.anchor_value, km["roic_pct"], v.P, v.recommendation))
     for a, b in zip(rows, rows[1:]):
         dx = b[0] - a[0]
         check(abs(b[1] - a[1]) <= dx + 1.0, f"EBIT moves no more than the charge at {a[0]/run:.2f}x -> {b[0]/run:.2f}x",

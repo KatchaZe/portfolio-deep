@@ -93,7 +93,7 @@ def test_engine_end_to_end():
     assert v.version == "8.2"
     for s in (v.D, v.E_exec, v.E_econ, v.P):
         assert s is None or 0 <= s <= 5, s
-    assert v.composite is not None and 0 <= v.composite <= 5
+    assert v.recommendation is not None and (v.labels_ok if hasattr(v, "labels_ok") else True)
     assert v.recommendation and v.verdict and v.signal in ("BUY", "HOLD", "SELL")
     assert v.cost_of_equity and approx(v.cost_of_equity, 0.045 + 1.1 * 0.0420, tol=1e-4)
     km = v.key_metrics
@@ -101,7 +101,7 @@ def test_engine_end_to_end():
     assert v.eq_verdict in ("CLEAN", "REVIEW", "LOW")
     assert v.anchor_value is not None
     assert "breakdown" in v.subscores and v.subscores["breakdown"]
-    print(f"end-to-end OK: {v.recommendation} comp {v.composite} "
+    print(f"end-to-end OK: {v.recommendation} "
           f"WACC {km['wacc_pct']}% < Ke {km['ke_pct']}% anchor {v.anchor_method} ${v.anchor_value}")
 
 

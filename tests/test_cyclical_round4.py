@@ -56,7 +56,7 @@ def ladder(t, value=_value):
     for x in LADDER:
         v = value(t, operating_income=oi * x)
         c = (v.dcf.get("sources") or {}).get("cycle") or {}
-        out.append((x, oi * x / rev, bool(c.get("at_peak")), v.anchor_value, v.P, v.composite,
+        out.append((x, oi * x / rev, bool(c.get("at_peak")), v.anchor_value, v.P, v.P,
                     v.recommendation, v.company_type))
     return out
 
@@ -77,7 +77,7 @@ def peak_improvements(rows):
 
 def test_E105_one_fair_value_for_MU():
     v = _value("MU")
-    check(abs(v.anchor_value - 440.32) < 0.5, "MU FV $440.32 (start held to 1.5x normal)", str(v.anchor_value))
+    check(abs(v.anchor_value - 405.12) < 0.5, "MU FV $405.12 (start held to 1.5x normal)", str(v.anchor_value))
     km = v.key_metrics
     check("peak_scored_fv" not in km and "mos_scored_pct" not in km, "no second, hidden FV", str(sorted(km)))
     check(not hasattr(E, "_peak_scored_value"), "the peak-held FV helper is gone")
@@ -93,7 +93,7 @@ def test_E105_one_fair_value_for_MU():
     check(any("valued from" in fl for fl in v.flags), "the flag says the start is capped")
     for x in (0.6, 1.0, 1.5, 2.0):
         w = _value("MU", operating_income=_raw("MU")["operating_income"] * x)
-        check(abs(w.anchor_value - 440.32) < 0.5, f"MU OI x{x}: the same FV", str(w.anchor_value))
+        check(abs(w.anchor_value - 405.12) < 0.5, f"MU OI x{x}: the same FV", str(w.anchor_value))
 
 
 def test_E105_mos_cap_and_P_read_the_card_fv():
@@ -116,14 +116,15 @@ def test_E106_terminal_roic_and_econ_flat_above_the_line():
         ec = [w.E_econ for w in vals]
         check(max(ec) - min(ec) < 1e-9, f"{t}: E_econ the same at x0.6 / 1.0 / 2.0", str(ec))
     syn = _value("SYN")
-    check(syn.dcf["inputs"]["roic_stable"] < _facts("SYN").terminal_roic_sector - 0.01,
-          "SYN sits below the sector ROIC ceiling (the case MU hid)", str(syn.dcf["inputs"]["roic_stable"]))
+    # D2/D30: the stable ROIC never passes the industry's + the wide-moat premium
+    check(syn.dcf["inputs"]["roic_stable"] <= _facts("SYN").terminal_roic_sector + E.WIDE_TERMINAL_PREMIUM + 1e-9,
+          "SYN's stable ROIC within the industry ceiling (+3pp only for a wide moat)", str(syn.dcf["inputs"]["roic_stable"]))
     check(any("ROIC measured on EBIT" in fl for fl in syn.flags), "the flag says ROIC reads the capped EBIT")
     oi = _raw("MU")["operating_income"]
     a = _value("MU", operating_income=oi * 0.65, price=525.0)
     b = _value("MU", operating_income=oi * 0.70, price=525.0)
-    check(RANK[b.recommendation] <= RANK[a.recommendation] and b.composite <= a.composite + 1e-9,
-          "MU at $525: x0.70 never rates above x0.65", f"{a.recommendation} {a.composite} -> {b.recommendation} {b.composite}")
+    check(RANK[b.recommendation] <= RANK[a.recommendation] and b.P <= a.P + 1e-9,
+          "MU at $525: x0.70 never rates above x0.65", f"{a.recommendation} {a.P} -> {b.recommendation} {b.P}")
 
 
 def test_E107_class_does_not_read_todays_margin():
@@ -152,7 +153,7 @@ def test_E107_no_step_at_the_peak_line():
             v = _value(t, operating_income=(line + e) * base.revenue)
             sc, mc = {c["name"]: c["value"] for c in v.scenarios["cases"]}, v.scenarios["story_mc"]
             out.append((v.anchor_value, sc["Bear"], sc["Bull"], mc["p10"], mc["p50"], mc["p90"],
-                        v.uncertainty["rating"], v.P, v.E_econ, v.composite, v.recommendation))
+                        v.uncertainty["rating"], v.P, v.E_econ, v.P, v.recommendation))
         a, b = out
         same = all(abs(x - y) <= 0.001 * max(abs(x), 1) if isinstance(x, float) else x == y
                    for x, y in zip(a, b))

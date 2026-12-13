@@ -136,44 +136,6 @@ def _reco(sc):
 RANK = {"SELL / AVOID": 0, "HOLD": 1, "HOLD / Accumulate": 2, "BUY": 3}
 
 
-def test_missing_pillar_never_reads_as_buy():
-    """What the caps guarantee: an UNTESTED 30%-weight pillar can never produce the
-    strongest verdict. Both 30% pillars are covered — REV-8 did Price, P3-2 does
-    Economics."""
-    print("P3-2 a missing 30%-weight pillar can never read as BUY")
-    for missing in ("E_econ", "P"):
-        for base in ({"D": 4.0, "E_exec": 4.0, "E_econ": 4.0, "P": 4.0},
-                     {"D": 5.0, "E_exec": 5.0, "E_econ": 4.5, "P": 4.5},
-                     {"D": 4.5, "E_exec": 4.0, "E_econ": 3.0, "P": 5.0}):
-            gone = dict(base, **{missing: None})
-            check(_reco(gone) != "BUY", f"missing {missing} is not a BUY ({base})",
-                  f"composite {E.composite(gone)} -> {_reco(gone)}")
-
-
-def test_renormalisation_bounded_by_neutral():
-    """CLOSED by D1 (2026-08-08) — see tests/test_review3d.py for the full guard.
-
-    This started as a standing NOTE: `composite()` renormalized over the pillars that
-    existed, so a missing pillar inherited the AVERAGE of the others and a data gap
-    could lift a row one notch (2.90 HOLD -> 4.14 capped -> HOLD / Accumulate). The
-    decision was taken and shipped: composite is now bounded by what the row would
-    score with the missing pillar at NEUTRAL, which is one-sided and can only lower.
-
-    Note what the guarantee is, because the first version of this check asserted the
-    wrong one. It is NOT "missing <= measured-poor" — scoring an unmeasured pillar as
-    if it were the worst possible is its own distortion, and REV-2 already rejected
-    that pattern. It is "missing <= that pillar being neutral"."""
-    print("P3-2c renormalisation is bounded by NEUTRAL (D1, closed)")
-    for row in ({"D": 5.0, "E_exec": 5.0, "E_econ": 0.0, "P": 3.0},
-                {"D": 4.0, "E_exec": 4.0, "E_econ": 4.0, "P": 4.0}):
-        for pillar in ("E_econ", "P"):
-            gone = E.composite(dict(row, **{pillar: None}))
-            at_neutral = E.composite(dict(row, **{pillar: E.NEUTRAL_SCORE}))
-            check(gone <= at_neutral + 1e-9,
-                  f"missing {pillar} never scores above neutral",
-                  f"{gone:.3f} vs {at_neutral:.3f}")
-
-
 def test_unmeasurable_roic_row_is_not_a_buy():
     """End to end: invested capital <= 0 (cash > debt + equity — routine for a
     cash-rich software or biotech filer) makes ROIC unmeasurable, so the quality
@@ -192,7 +154,7 @@ def test_unmeasurable_roic_row_is_not_a_buy():
     v = E.DeepV82Engine().evaluate(f, rf=0.045)
     check(v.E_econ is None, "quality pillar is genuinely unmeasurable here", str(v.E_econ))
     check(v.recommendation != "BUY", "row is not a BUY on an untested quality pillar",
-          f"composite {v.composite} -> {v.recommendation}")
+          f"P {v.P} -> {v.recommendation}")
     check(any("Economics pillar" in fl for fl in v.flags), "and the card says why",
           str([fl for fl in v.flags if "pillar" in fl]))
 
@@ -200,29 +162,6 @@ def test_unmeasurable_roic_row_is_not_a_buy():
 # --------------------------------------------------------------------------
 # P3-3 · the screen shows everything it screened
 # --------------------------------------------------------------------------
-def test_screen_keeps_unscreenable_names():
-    print("P3-3 GARP screen does not silently drop names")
-    items = [{"ticker": "REGN", "economics": 3.0, "price": 4.0},
-             {"ticker": "TSM", "economics": 5.0, "price": None},     # best quality, no FV
-             {"ticker": "LLY", "economics": None, "price": 1.5},
-             {"ticker": "MSFT", "economics": 4.5, "price": 2.5}]
-    out = screen.rank(items)
-    check(len(out) == len(items), "every input name comes back", f"{len(out)}/{len(items)}")
-    by = {r["ticker"]: r for r in out}
-    check(by["TSM"]["garp_score"] is None and by["TSM"]["candidate"] is False,
-          "unscreenable name carries no invented score")
-    check("no point fair value" in (by["TSM"]["unscreenable"] or ""),
-          "and says which axis is missing", str(by["TSM"]["unscreenable"]))
-    check("ROIC-WACC unmeasurable" in (by["LLY"]["unscreenable"] or ""),
-          "missing quality axis is named too", str(by["LLY"]["unscreenable"]))
-    check(by["REGN"]["unscreenable"] is None and by["REGN"]["candidate"] is True,
-          "a fully screened candidate is unaffected")
-    check([r["ticker"] for r in out[:2]] == ["MSFT", "REGN"],
-          "scored names still rank first, best-first", str([r["ticker"] for r in out]))
-    check(all(r["garp_score"] is None for r in out[2:]), "unscreenable names sort last",
-          str([(r["ticker"], r["garp_score"]) for r in out]))
-
-
 def test_screen_frontend_renders_the_reason():
     """The backend keeping the row is only half the fix — the table has to show it."""
     print("P3-3b dashboard renders the unscreenable rows")

@@ -1,38 +1,48 @@
-"""test_screen — Damodaran S13/S19 GARP cheap x quality ranking. Pure/offline."""
+"""test_screen — Damodaran S13/S19 GARP (D12, audit 2026-12-12). Pure/offline.
+
+A candidate has a moat (the engine's class, wide or narrow) AND a margin of safety at
+least what its uncertainty asks for to BUY. Defects each check would catch: a no-moat
+name passing on price alone; a moat name passing below its required MoS; a name with a
+missing input dropped or given an invented gap; candidates not ranked first."""
 import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from pipeline import screen
+from pipeline import screen  # noqa: E402
 
 
-def test_garp():
-    assert screen.garp_score(None, 4) is None
-    assert screen.garp_score(4, 5) == 9
-    assert screen.is_candidate(3, 3) is True
-    assert screen.is_candidate(2.5, 5) is False        # not quality enough
-    assert screen.is_candidate(5, 2) is False          # not cheap enough
-    items = [
-        {"ticker": "A", "economics": 5, "price": 4},    # 9, candidate
-        {"ticker": "B", "economics": 2, "price": 2},    # 4, not candidate
-        {"ticker": "C", "economics": 4, "price": None},  # unscreenable — no fair value
-        {"ticker": "D", "economics": 4.5, "price": 4.5},  # 9, candidate
-    ]
-    r = screen.rank(items)
-    # P3-3: unscreenable names are KEPT and sorted last (they used to be dropped, which
-    # made "not shown" indistinguishable from "not attractive"). A==D tie breaks on ticker.
-    assert [x["ticker"] for x in r] == ["A", "D", "B", "C"], r
-    assert r[0]["candidate"] is True and r[2]["candidate"] is False
-    assert [x["garp_score"] for x in r] == [9, 9.0, 4, None], r
-    assert r[3]["unscreenable"] == "cheap (no point fair value)", r[3]
-    assert all(x["unscreenable"] is None for x in r[:3]), r
-    # both axes missing is named in full
-    only = screen.rank([{"ticker": "E", "economics": None, "price": None}])[0]
-    assert "quality" in only["unscreenable"] and "cheap" in only["unscreenable"], only
-    print("garp screen OK")
+def _v(moat, fv, req):
+    return {"anchor_value": fv, "uncertainty": {"add_min_mos": req},
+            "key_metrics": {"labels": {"moat": {"value": moat}}}, "recommendation": "BUY"}
+
+
+def test_candidate_needs_moat_and_required_mos():
+    a = screen.item("A", _v("narrow", 100.0, 0.10), 85.0)      # MoS 15% >= 10%
+    b = screen.item("B", _v("none", 100.0, 0.10), 50.0)        # cheap, no moat
+    c = screen.item("C", _v("wide", 100.0, 0.20), 90.0)        # moat, MoS 10% < 20%
+    assert a["candidate"] is True and a["gap_pp"] == 5.0, a
+    assert b["candidate"] is False, b
+    assert c["candidate"] is False and c["gap_pp"] == -10.0, c
+
+
+def test_missing_inputs_are_kept_and_named():
+    d = screen.item("D", _v(None, 100.0, 0.10), 80.0)
+    e = screen.item("E", _v("wide", None, 0.10), 80.0)
+    assert d["unscreenable"] == "moat วัดไม่ได้" and d["candidate"] is False, d
+    assert e["unscreenable"] == "ไม่มี fair value" and e["gap_pp"] is None, e
+
+
+def test_rank_candidates_first_then_gap():
+    rows = [screen.item("X", _v("none", 100.0, 0.10), 60.0),    # gap +30, not candidate
+            screen.item("Y", _v("narrow", 100.0, 0.10), 85.0),  # candidate +5
+            screen.item("Z", _v(None, 100.0, 0.10), 80.0),      # unscreenable
+            screen.item("W", _v("wide", 100.0, 0.10), 70.0)]    # candidate +20
+    assert [r["ticker"] for r in screen.rank(rows)] == ["W", "Y", "X", "Z"]
 
 
 if __name__ == "__main__":
-    from tests._harness import run_suite
-    run_suite(globals(), "ALL test_screen PASSED")
+    for name, fn in list(globals().items()):
+        if name.startswith("test_"):
+            fn()
+    print("ALL test_screen PASSED")
