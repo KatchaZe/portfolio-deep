@@ -1250,6 +1250,10 @@ class DeepV82Engine(DeepEngine):
             flags=list(f.flags))
         v.priced_in, v.scenarios, v.uncertainty = priced_in, scen, unc
         v.key_metrics["labels"] = _labels(f, cap, gr, ex, unc, ctype)
+        v.key_metrics["data_dates"] = data_dates(f)
+        for d in v.key_metrics["data_dates"]:
+            if d["stale"]:
+                v.flags.append(f"ข้อมูลเก่า: {d['label']} ณ {d['date']} ({d['age_days']} วัน, เกิน {d['max_days']} วัน)")
         fv_outlier_mod.mark(v)
         v.expected_return = _expected_return(f, cap, gr, ctype, rf, anc)
         try:
@@ -1257,6 +1261,37 @@ class DeepV82Engine(DeepEngine):
         except Exception as e:                       # guard: never let a verdict typo/bad field crash a ticker
             v.verdict = (f"{v.recommendation or 'N/A'} {v.stars or ''} - verdict unavailable ({type(e).__name__})").strip()
         return v
+
+
+# D35 (audit 2026-12-13): how old each input family may be before the card says so
+# (app rules): a close older than a week, a TTM period older than a 10-Q / 20-F cycle,
+# a consensus older than the 30-day last-good reuse
+DATA_MAX_AGE = {"price": 7, "financials": 200, "consensus": 30}
+
+
+def data_dates(f, today=None):
+    """[{key, label, date, age_days, max_days, stale}] for the price, the period the
+    financials end on, the consensus read and the ERP: the card prints them, so no number
+    is shown without the day it describes."""
+    today = today or datetime.date.today()
+    out = []
+
+    def add(key, label, day, max_days):
+        try:
+            d = datetime.date.fromisoformat(str(day)[:10])
+        except (TypeError, ValueError):
+            return
+        age = (today - d).days
+        out.append({"key": key, "label": label, "date": d.isoformat(), "age_days": age,
+                    "max_days": max_days, "stale": max_days is not None and age > max_days})
+    m = re.search(r"(\d{4}-\d{2}-\d{2})", str((getattr(f, "provenance", None) or {}).get("price") or ""))
+    add("price", "ราคาปิด", m.group(1) if m else None, DATA_MAX_AGE["price"])
+    add("financials", "งบ (สิ้นงวด TTM)", getattr(f, "fiscal_year", None), DATA_MAX_AGE["financials"])
+    if consensus_growth_path(f):
+        add("consensus", "consensus", getattr(f, "consensus_as_of", None), DATA_MAX_AGE["consensus"])
+    add("erp", "ERP (Damodaran)", f"{config.ERP_AS_OF}-01" if config.ERP_AS_OF else None,
+        config.ERP_STALE_MONTHS * 31)
+    return out
 
 
 def _labels(f, cap, gr, ex, unc, ctype):
