@@ -140,11 +140,6 @@ class FinancialFacts:
     # the day the consensus path / forward EPS were last read LIVE (a last-good reuse
     # keeps the original date, so it can never be extended past its 30 days)
     consensus_as_of: Optional[str] = None
-    # E167: the last fair value the engine computed WITH an analyst path:
-    # {"value": $/share, "date": YYYY-MM-DD, "source": path provenance, "shares": diluted}.
-    # Carried by pipeline.lastgood.carry_consensus_fv (180 days, split-adjusted); a row
-    # without consensus scores P, the MoS caps and the rating on min(FV, this value).
-    fv_consensus_last: Optional[dict] = None
     # which provider the consensus came from, field by field, and where FMP and the
     # import file disagree by more than 5% (pipeline.fundamentals._estimate_path)
     consensus_sources: dict = field(default_factory=dict)
@@ -167,6 +162,10 @@ class FinancialFacts:
     # DCF's target margin and the FCFF DCF's reinvestment band for any new name.
     industry_margin: Optional[float] = None
     industry_sales_to_capital: Optional[float] = None
+    # D23: the Damodaran industry's market debt ratio D/(D+E) and its pre-tax cost of debt
+    # over the riskfree rate (wacc.html): the stable phase's financing
+    industry_debt_ratio: Optional[float] = None
+    industry_kd_spread: Optional[float] = None
     # Country risk premium over the US, weighted by where revenue is earned, and how
     # the weights were set (revenue-mix override, or the domicile alone).
     crp: Optional[float] = None

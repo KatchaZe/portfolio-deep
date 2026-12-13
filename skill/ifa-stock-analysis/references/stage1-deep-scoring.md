@@ -40,11 +40,17 @@ Math contract in `../formulas-reference.md`. **Every input carries a source tag;
 - **Own-5y-multiple adj ★v8.2** (percentile of current EV/Sales or EV/EBITDA in its own 5y range):
   ≤33% (cheap vs history) → +0.5 · ≥67% (re-rating risk) → −0.5
 
-## Aggregate (`scripts/value.py`)
+## Rating (`scripts/value.py`, engine rebuild 2026-12-13)
+There is no composite score any more (D26). The pillars above are a breakdown only.
 ```
-composite = D×0.20 + Execution×0.20 + Economics×0.30 + Price×0.30
-stars = nearest half · recommendation: ≥4 BUY | ≥3 HOLD/Accumulate | ≥2 HOLD | <2 SELL/AVOID
+MoS = (fair_value − price) / fair_value, against the band edges of its uncertainty rating
+(Low 5% · Medium 10% · High 15% · Very High 20% · Extreme 40% for BUY):
+MoS ≥ edge 4 → BUY · ≥ edge 3 → HOLD/Accumulate · ≥ edge 2 → HOLD · else SELL/AVOID
+gate: the card's ROIC* below WACC, or ROIC unmeasurable → at most HOLD
+no consensus → uncertainty one notch up · no fair value / REIT / holding co → NOT RATED
 ```
+Quality is read from six separate labels (`labels`): moat, uncertainty, capital allocation,
+financial health, growth with ROIC, operating trend.
 
 ## Worked outputs (real data, fully traceable)
 - **NVDA:** D 5.0 (growth 66%, peer+, leading+, fade−) · Exec 4.5 (EQ REVIEW + inc-ROIC +1.0) ·

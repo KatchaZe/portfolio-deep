@@ -455,6 +455,29 @@ def parse_wacc_html(html):
     return _parse_by_header(html, lambda h: h == WACC_HEADER, _pct, lambda v: 0 < v < 0.5)
 
 
+# D23: the stable-phase financing per industry. The page's cost of debt is the January
+# riskfree rate plus the industry's spread; the spread is kept over the rate the page was
+# built on (Damodaran's 10-year T-bond at 2026-01-01, 4.18%) so the engine adds today's rf.
+WACC_TABLE_RF = 0.0418
+WACC_DETAIL_CACHE_FILE = "damodaran_wacc_detail.json"
+
+
+def parse_wacc_detail_html(html):
+    """wacc.html -> {normalized industry: {"debt_ratio": D/(D+E), "kd_spread": cost of
+    debt - WACC_TABLE_RF}}. {} when either column is missing."""
+    d = _parse_by_header(html, lambda h: h == "d/(d+e)", _pct, lambda v: 0 <= v < 1)
+    k = _parse_by_header(html, lambda h: h == "cost of debt", _pct, lambda v: 0 < v < 0.3)
+    return {ind: {"debt_ratio": d[ind], "kd_spread": round(max(0.0, k[ind] - WACC_TABLE_RF), 4)}
+            for ind in d if ind in k}
+
+
+def fetch_wacc_detail_table(cache_dir=None, ttl_days=TTL_DAYS, requests_mod=None, timeout=12,
+                            user_agent="PortfolioDeepApp"):
+    """{industry: {debt_ratio, kd_spread}}. Disk cache -> network -> stale cache -> {}."""
+    return _fetch_table(WACC_URL, WACC_DETAIL_CACHE_FILE, parse_wacc_detail_html, {}, "wacc-detail",
+                        cache_dir, ttl_days, requests_mod, timeout, user_agent)
+
+
 def fetch_wacc_table(cache_dir=None, ttl_days=TTL_DAYS, requests_mod=None, timeout=12,
                      user_agent="PortfolioDeepApp"):
     """{industry: cost of capital}. Disk cache -> network -> stale cache -> {}. Never raises."""

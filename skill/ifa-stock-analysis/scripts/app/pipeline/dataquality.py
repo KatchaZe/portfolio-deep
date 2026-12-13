@@ -332,13 +332,17 @@ def refresh_from_fallback(ff, alt_facts, keep_series=False):
             (ff.provenance or {}).pop(name, None)
             cleared.append(name)
     dropped = []
+    # D29 (audit 2026-12-13): only the POSITIONAL series ([0] = "the latest year") go:
+    # beside scalars from a newer period their [0] would read as the wrong year. A DATED
+    # series names its own fiscal year, so it stays as history; the moat (5 filed years
+    # of ROIC) and the margin history read it (TSM: FMP's FY2025 scalars over SEC's
+    # FY2020-24 20-F series left no ROIC history and an unmeasurable moat).
     for name in (() if keep_series else FALLBACK_INVALIDATES):
+        if name.endswith("_dated"):
+            continue
         if getattr(ff, name, None):
             setattr(ff, name, [] if not isinstance(getattr(ff, name), dict) else {})
             dropped.append(name)
-    if getattr(ff, "ic_components_dated", None) and not keep_series:
-        ff.ic_components_dated = {}
-        dropped.append("ic_components_dated")
     if keep_series:
         return True, (f"ฐานตัวเลขเลื่อนจากงวด {old_fy} เป็น TTM ถึง {alt_facts.fiscal_year} "
                       f"({len(moved)} รายการ) · ค่างวดเก่าที่ไม่มีตัวแทน {len(cleared)} รายการถูกล้าง "
@@ -346,7 +350,7 @@ def refresh_from_fallback(ff, alt_facts, keep_series=False):
     note = (f"งบจาก SEC เก่า ({old_fy}) — ใช้ตัวเลขจากแหล่งสำรองงวด {alt_facts.fiscal_year} แทน "
             f"{len(moved)} รายการ · ซีรีส์ย้อนหลังของ SEC ถูกล้าง {len(dropped)} ชุด "
             f"และค่างวดเก่าที่ไม่มีตัวแทน {len(cleared)} รายการ "
-            f"เพราะคนละงวดกับตัวเลขใหม่ (เทรนด์/ROIC รายปีจะว่างจนกว่า SEC จะอัปเดต)")
+            f"เพราะคนละงวดกับตัวเลขใหม่ · ซีรีส์ที่มีวันที่กำกับ (ROIC/margin รายปี) คงไว้เป็นประวัติถึงปี {old_fy}")
     return True, note
 
 

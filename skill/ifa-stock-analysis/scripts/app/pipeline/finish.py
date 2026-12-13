@@ -27,6 +27,7 @@ def finish(ff, t, rf, roc_table, filing_mix=None):
     terminal_roic(ff, t, roc_table)
     industry_beta(ff, t)
     industry_operating(ff)
+    industry_capital(ff)
     country_risk(ff, t, filing_mix)
     one_time.normalize_operating_income(ff)
     validate.validate(ff, rf=rf)
@@ -101,6 +102,27 @@ def industry_operating(ff):
             ff.set("industry_sales_to_capital", round(s2c, 3), "damodaran-capex")
     except Exception as e:
         log.warning("%s industry margin / sales-to-capital lookup failed: %s", ff.ticker, e)
+
+
+def industry_capital(ff):
+    """D23: the industry's debt ratio and cost-of-debt spread (Damodaran wacc.html), the
+    stable phase's financing. A blend for a multi-industry firm, like the margin."""
+    if not ff.damodaran_industry:
+        return
+    from sources.industries import industry_mix
+    mix = industry_mix(ff.ticker)
+    try:
+        table = damodaran.fetch_wacc_detail_table(cache_dir=config.CACHE_DIR,
+                                                  user_agent=config.SEC_USER_AGENT)
+        d = damodaran.industry_value({k: v["debt_ratio"] for k, v in table.items()},
+                                     ff.damodaran_industry, mix, skip_financial=True)
+        k = damodaran.industry_value({k: v["kd_spread"] for k, v in table.items()},
+                                     ff.damodaran_industry, mix, skip_financial=True)
+        if d is not None and k is not None:
+            ff.set("industry_debt_ratio", round(d, 4), "damodaran-wacc")
+            ff.set("industry_kd_spread", round(k, 4), "damodaran-wacc")
+    except Exception as e:
+        log.warning("%s industry capital structure lookup failed: %s", ff.ticker, e)
 
 
 def country_risk(ff, t, filing_mix=None):

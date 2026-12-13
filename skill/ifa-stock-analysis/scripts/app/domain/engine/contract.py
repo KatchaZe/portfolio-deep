@@ -18,13 +18,11 @@ from typing import Optional
 @dataclass
 class Valuation:
     version: str
-    # DEEP sub-scores (0-5) + aggregate
+    # DEEP sub-scores (0-5), shown as a breakdown only; the composite is retired (D26)
     D: Optional[float] = None
     E_exec: Optional[float] = None
     E_econ: Optional[float] = None
     P: Optional[float] = None
-    composite: Optional[float] = None
-    stars: str = ""
     recommendation: Optional[str] = None        # "BUY" | "HOLD / Accumulate" | "HOLD" | "SELL / AVOID" | "NOT RATED"
     signal: Optional[str] = None                 # BUY / HOLD / SELL (for daily action grid)
 

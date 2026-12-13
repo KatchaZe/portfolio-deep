@@ -106,8 +106,12 @@ def brief(out):
         "price": f.get("price"), "company_type": v.get("company_type"),
         "model": v.get("anchor_method"), "fair_value": v.get("anchor_value"),
         "range": [v.get("range_low"), v.get("range_high")],
-        "scores": {k: v.get(k) for k in ("D", "E_exec", "E_econ", "P", "composite")},
-        "recommendation": v.get("recommendation"), "stars": v.get("stars"),
+        # D26: the DEEP pillars are a breakdown; the quality read is six separate labels
+        "scores": {k: v.get(k) for k in ("D", "E_exec", "E_econ", "P")},
+        "labels": km.get("labels"), "data_dates": km.get("data_dates"),
+        "mos_pct": (round((v["anchor_value"] - f["price"]) / v["anchor_value"] * 100, 1)
+                    if (v.get("anchor_value") and f.get("price")) else None),
+        "recommendation": v.get("recommendation"),
         "wacc_pct": km.get("wacc_pct"), "ke_pct": km.get("ke_pct"), "roic_pct": km.get("roic_pct"),
         "growth_pct": km.get("growth_pct"),
         "uncertainty": v.get("uncertainty"), "expected_return": v.get("expected_return"),

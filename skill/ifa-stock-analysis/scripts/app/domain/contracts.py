@@ -64,13 +64,12 @@ CLOCK = {
     "confidence_tier": STATIC, "flags": STATIC, "peers": STATIC, "n_analysts": STATIC,
     "per_share_unit_ok": STATIC, "n_analysts_y2": STATIC,
     "consensus_as_of": STATIC, "forward_eps_as_of": STATIC, "sec_gap": STATIC, "sic": STATIC,
-    "fv_consensus_last": STATIC,
 
     # --- market, observed now ------------------------------------------------
     "price": SPOT, "market_cap": SPOT, "beta": SPOT, "own_pe_pctile": SPOT,
     "beta_unlevered_industry": SPOT, "beta_industry": STATIC,
     "industry": STATIC, "country": STATIC, "damodaran_industry": STATIC, "industry_basis": STATIC,
-    "industry_margin": STATIC, "industry_sales_to_capital": STATIC, "crp": SPOT, "crp_basis": STATIC, "crp_mix": STATIC, "crp_mix_source": STATIC, "accounting_standard": STATIC,
+    "industry_margin": STATIC, "industry_sales_to_capital": STATIC, "industry_debt_ratio": STATIC, "industry_kd_spread": STATIC, "crp": SPOT, "crp_basis": STATIC, "crp_mix": STATIC, "crp_mix_source": STATIC, "accounting_standard": STATIC,
 
     # --- income statement, TTM (sec_edgar.ttm sums the last four quarters) ----
     "revenue": TTM, "operating_income": TTM, "net_income": TTM, "eps_gaap": TTM,
@@ -177,7 +176,7 @@ UNIT = {
     # dimensionless
     "beta": RATIO, "beta_unlevered_industry": RATIO, "beta_industry": TEXT,
     "industry": TEXT, "country": TEXT, "damodaran_industry": TEXT, "industry_basis": TEXT,
-    "industry_margin": RATIO, "industry_sales_to_capital": RATIO, "crp": RATIO, "crp_basis": TEXT, "crp_mix": TEXT, "crp_mix_source": TEXT, "accounting_standard": TEXT, "growth_lt": RATIO, "fwd_growth_near": RATIO, "fwd_growth_far": RATIO,
+    "industry_margin": RATIO, "industry_sales_to_capital": RATIO, "industry_debt_ratio": RATIO, "industry_kd_spread": RATIO, "crp": RATIO, "crp_basis": TEXT, "crp_mix": TEXT, "crp_mix_source": TEXT, "accounting_standard": TEXT, "growth_lt": RATIO, "fwd_growth_near": RATIO, "fwd_growth_far": RATIO,
     "peer_median_growth": RATIO, "terminal_roic_sector": RATIO, "own_pe_pctile": RATIO,
     "forward_eps_spread_pct": RATIO, "confidence": RATIO,
     # counts
@@ -186,7 +185,6 @@ UNIT = {
     # text / structures
     "ticker": TEXT, "company": TEXT, "sector": TEXT, "currency": TEXT,
     "consensus_as_of": TEXT, "forward_eps_as_of": TEXT, "sec_gap": TEXT, "sic": TEXT,
-    "fv_consensus_last": TEXT,          # a stored record {value, date, source, shares}
     "fiscal_year": TEXT, "as_of": TEXT, "provenance": TEXT, "confidence_tier": TEXT,
     "per_share_unit_ok": TEXT,          # a verdict, not a quantity — never arithmetic
     "flags": TEXT, "peers": TEXT, "earnings_surprises": TEXT, "rev_surprises_fmp": TEXT,

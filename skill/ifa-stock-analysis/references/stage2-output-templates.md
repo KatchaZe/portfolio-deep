@@ -15,11 +15,13 @@ Cross-check: implied return `expected_return.equity_irr_pct`% vs Ke `ke_pct`%
   A cross-check never replaces the fair value; explain any gap as the market's story.
 
 📊 บทสรุปผู้บริหาร
-Rating `stars` · `recommendation` · X% of portfolio
+Rating `recommendation` (MoS `mos_pct`% vs the `uncertainty.rating` bands) · X% of portfolio
 Thesis: D / E / Valuation in 2–3 lines of Thai
 
 🎯 Scores (0–5)
-D `scores.D` · E-Exec `scores.E_exec` · E-Econ `scores.E_econ` · P `scores.P` → composite `scores.composite`
+Quality labels: Moat `labels.moat.value` · Uncertainty `labels.uncertainty.value` · Capital `labels.capital.value` · Health `labels.health.value` · Growth `labels.growth.value` · Trend `labels.trend.value` (each with its `text`)
+Breakdown (0–5, not combined): D `scores.D` · E-Exec `scores.E_exec` · E-Econ `scores.E_econ` · P `scores.P`
+Data dates: `data_dates[*]` (flag any `stale`)
 Key metrics: growth `growth_pct`% · ROIC `roic_pct`% vs WACC `wacc_pct`% · peer median growth
 
 💰 Fair value
