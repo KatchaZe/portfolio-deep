@@ -603,3 +603,36 @@ function ppDiscClick(btn,doc){
 }
 if(typeof document!=='undefined')document.addEventListener('click',e=>{const t=e.target.closest&&e.target, b=t&&t.closest('[data-psort]'), w=t&&t.closest('[data-pview]'), d=t&&t.closest('.pp-disc');
   if(b)ppSortClick(b); else if(w)ppViewClick(w); else if(d)ppDiscClick(d,document);});
+
+// Peer dot strip (card, in place of the DEEP pillar bars; design 2026-12-13 option B).
+// Six axes from the peer panel table, each a percentile against the same-industry peers;
+// every axis reads "further right is better" (debt and price are flipped). A percentile
+// is the share of the OTHER names on that axis below this one (ties count half), so the
+// peer median sits at 50. A name with no value on an axis is left off that axis only.
+// A loss-making name's EV/EBIT is not a cheap price: it ranks last on price.
+const PEER_AXES=[
+  {k:'growth',lab:'โต 3 ปี',get:r=>r.cagr3_fy,fmt:v=>(v*100).toFixed(0)+'%/ปี',dir:1},
+  {k:'opm',lab:'Op margin',get:r=>r.op_margin_ttm,fmt:v=>(v*100).toFixed(0)+'%',dir:1},
+  {k:'gm',lab:'Gross margin',get:r=>r.gross_margin_fy,fmt:v=>(v*100).toFixed(0)+'%',dir:1},
+  {k:'debt',lab:'หนี้สุทธิ/EBIT',get:r=>{const e=(r.op_margin_ttm!=null&&r.revenue_ttm)?r.op_margin_ttm*r.revenue_ttm:null;
+     if(e==null||r.total_debt==null||r.cash==null)return null; const nd=r.total_debt-r.cash; return e>0?nd/e:(nd<=0?-1e-9:Infinity);},
+   fmt:v=>v===Infinity?'ขาดทุน':v<0?'เงินสดสุทธิ':v.toFixed(1)+'×',dir:-1},
+  {k:'price',lab:'ราคา EV/EBIT',get:r=>r.ev_ebit==null?null:(r.ev_ebit>0?r.ev_ebit:Infinity),fmt:v=>v===Infinity?'ขาดทุน':v.toFixed(1)+'×',dir:-1},
+  {k:'size',lab:'ขนาดรายได้',get:r=>r.revenue_ttm,fmt:v=>'$'+(v>=1e9?(v/1e9).toFixed(v>=1e11?0:1)+'B':(v/1e6).toFixed(0)+'M'),dir:1}];
+function peerStripData(x){
+  const p=(x||{}).peer_panel||{}, rows=((p.table||{}).rows)||[];
+  const tgt=rows.find(r=>r.is_target), peers=rows.filter(r=>!r.is_target);
+  if(!tgt||peers.length<3)return null;
+  const axes=PEER_AXES.map(a=>{
+    const pts=rows.map(r=>({sym:r.symbol,t:!!r.is_target,v:a.get(r)})).filter(q=>q.v!=null&&!Number.isNaN(q.v));
+    const s=q=>q.v===Infinity?(a.dir>0?Infinity:-Infinity):q.v*a.dir;
+    const pct=q=>{const o=pts.filter(z=>z!==q);if(!o.length)return null;
+      const below=o.filter(z=>s(z)<s(q)).length, tie=o.filter(z=>s(z)===s(q)).length;
+      return Math.round((below+tie/2)/o.length*100);};
+    const me=pts.find(q=>q.t);
+    return {k:a.k,lab:a.lab,n:pts.length-(me?1:0),
+      me:me?{v:me.v,txt:a.fmt(me.v),pct:pct(me)}:null,
+      peers:pts.filter(q=>!q.t).map(q=>({sym:q.sym,txt:a.fmt(q.v),pct:pct(q)}))};
+  });
+  return {industry:p.industry||'',as_of:p.as_of||'',n:peers.length,axes};
+}

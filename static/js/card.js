@@ -37,7 +37,18 @@ function cardLabels(x){
   const L=(x.key_metrics||{}).labels; if(!L)return '';
   const cells=LABEL_ROWS.map(([k,cap,map])=>{const l=L[k]||{}, m=map[l.value];
     return `<div class="qlab" title="${esc(l.text||'ไม่มีข้อมูล')}${l.src?' · เกณฑ์: '+esc(l.src):''}"><span class="cap">${cap}</span><b style="${m?tone(m[1]):''}">${m?m[0]:'—'}</b></div>`;}).join('');
-  return `<div class="qlabs" role="list" aria-label="ป้ายคุณภาพ">${cells}</div>${cardDataLine(x)}`;
+  return `<div class="qlabs" role="list" aria-label="ป้ายคุณภาพ">${cells}</div>`;
+}
+// the peer dot strip (card_peer.js peerStripData): this stock in accent, peers grey,
+// peer median dashed at 50; hover a dot for the name and value
+function cardPeerStrip(x){
+  const d=peerStripData(x);
+  if(!d)return `<div class="pstrip"><div class="note">ยังไม่มีกลุ่มคู่แข่งให้เทียบ (peer panel)</div></div>`;
+  const rows=d.axes.map(a=>{
+    const dots=a.peers.filter(q=>q.pct!=null).map(q=>`<i class="pd" style="left:${q.pct}%" title="${esc(q.sym)} ${esc(q.txt)}"></i>`).join('');
+    const me=a.me&&a.me.pct!=null?`<i class="pd me" style="left:${a.me.pct}%" title="${esc(x.ticker)} ${esc(a.me.txt)} · ดีกว่าคู่แข่ง ${a.me.pct}%"></i>`:'';
+    return `<div class="prow" role="listitem" aria-label="${esc(a.lab)}: ${a.me?esc(a.me.txt)+', ดีกว่าคู่แข่ง '+a.me.pct+'%':'ไม่มีข้อมูล'}"><span class="plab">${esc(a.lab)}</span><span class="ptrack" aria-hidden="true"><i class="pmed"></i>${dots}${me}</span><b class="pval">${a.me?esc(a.me.txt):'—'}</b></div>`;}).join('');
+  return `<div class="pstrip"><div class="phead"><span>เทียบ ${d.n} คู่แข่ง · ${esc(d.industry)}</span><span class="note">ขวา = ดีกว่า · เส้นประ = ค่ากลาง</span></div><div role="list" aria-label="ตำแหน่งเทียบคู่แข่ง">${rows}</div></div>`;
 }
 // D35 data dates (a stale one in warning tone) and the D37 market-size check
 function cardDataLine(x){
@@ -75,7 +86,7 @@ function pcard(x,watch){
   const own=watch?`<div><button type="button" class="btn sm" onclick="promote('${x.ticker}')">+ เพิ่มเข้าพอร์ต</button></div>`:cardPosition(x);
   const body=ac
     ? `<div class="note">${ASSET_CLASS_NOTE[ac==='bond'?'bond':'other']}</div>${own}${cardSignals(x)}${guardBadges(x)}${adviceLine(x)}`
-    : `<div class="box" style="gap:6px">${valueGauge(x)||`<div class="note">ยังไม่มี Fair Value — ${upsideCell(x)}</div>`}</div>${cardLabels(x)}${own}${cardSignals(x)}${earnCircles(x)}${guardBadges(x)}${adviceAction(x)}`;
+    : `<div class="box" style="gap:6px">${valueGauge(x)||`<div class="note">ยังไม่มี Fair Value — ${upsideCell(x)}</div>`}</div>${cardPeerStrip(x)}${cardLabels(x)}${cardDataLine(x)}${own}${cardSignals(x)}${earnCircles(x)}${guardBadges(x)}${adviceAction(x)}`;
   return `<article class="card" id="${id}" data-t="${esc(x.ticker)}" aria-labelledby="h-${id}">
     <div class="csum">${cardHead(x,watch)}${body}</div>
     <details class="cdetail" data-card="${id}"><summary><span class="closed-txt">รายละเอียด</span><span class="open-txt">ซ่อนรายละเอียด</span><span class="sr"> ${esc(x.ticker)}</span></summary><div class="dbody"></div></details>

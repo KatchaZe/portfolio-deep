@@ -233,11 +233,20 @@ svg.ch text.bull{fill:color-mix(in srgb,var(--bull) 72%,var(--ink))} svg.ch text
 .scale .pm{position:absolute;top:0;width:3px;height:18px;background:var(--mark);border-radius:2px;transform:translateX(-1px)}
 .scalelab{display:flex;justify-content:space-between;gap:6px;font-size:var(--t-xs);color:var(--muted);flex-wrap:wrap}
 .scalelab b{font-weight:600;font-family:var(--f-num)}
+.pstrip{border-top:1px solid var(--line);padding-top:10px;display:grid;gap:4px}
+.phead{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:var(--t-xs);color:var(--ink)}
+.prow{display:grid;grid-template-columns:92px minmax(0,1fr) 72px;align-items:center;gap:8px;font-size:var(--t-xs);color:var(--muted)}
+.prow .pval{text-align:right;color:var(--ink);font-family:var(--f-num);font-weight:600;white-space:nowrap}
+.ptrack{position:relative;height:14px;margin:0 6px}
+.ptrack::before{content:"";position:absolute;left:0;right:0;top:6px;height:2px;background:var(--track)}
+.pmed{position:absolute;left:50%;top:0;height:14px;border-left:1.5px dashed var(--muted)}
+.pd{position:absolute;top:3px;width:8px;height:8px;margin-left:-4px;border-radius:50%;background:color-mix(in srgb,var(--muted) 55%,var(--surface))}
+.pd.me{top:1px;width:12px;height:12px;margin-left:-6px;background:var(--accent);box-shadow:0 0 0 2px var(--surface);z-index:1}
 .qlabs{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;border-top:1px solid var(--line);padding-top:10px}
 .qlab{display:grid;gap:2px;min-width:0}
 .qlab b{font-size:var(--t-sm);font-weight:600;border-radius:4px;padding:1px 6px;justify-self:start;white-space:nowrap}
 .ddates{margin:2px 0 0}
-@media (max-width:520px){.qlabs{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (max-width:520px){.qlabs{grid-template-columns:repeat(3,minmax(0,1fr))}.prow{grid-template-columns:78px minmax(0,1fr) 62px}}
 .deep{display:grid;grid-template-columns:auto repeat(4,minmax(0,1fr));gap:12px;align-items:end;border-top:1px solid var(--line);padding-top:10px}
 .comp{font:600 var(--t-lg)/1 var(--f-num)}
 .pil{display:grid;gap:3px;min-width:0}
