@@ -77,7 +77,7 @@ def peak_improvements(rows):
 
 def test_E105_one_fair_value_for_MU():
     v = _value("MU")
-    check(abs(v.anchor_value - 405.12) < 0.5, "MU FV $405.12 (start held to 1.5x normal)", str(v.anchor_value))
+    check(abs(v.anchor_value - 456.35) < 0.5, "MU FV $456.35 (start held to 1.5x normal)", str(v.anchor_value))
     km = v.key_metrics
     check("peak_scored_fv" not in km and "mos_scored_pct" not in km, "no second, hidden FV", str(sorted(km)))
     check(not hasattr(E, "_peak_scored_value"), "the peak-held FV helper is gone")
@@ -93,7 +93,7 @@ def test_E105_one_fair_value_for_MU():
     check(any("valued from" in fl for fl in v.flags), "the flag says the start is capped")
     for x in (0.6, 1.0, 1.5, 2.0):
         w = _value("MU", operating_income=_raw("MU")["operating_income"] * x)
-        check(abs(w.anchor_value - 405.12) < 0.5, f"MU OI x{x}: the same FV", str(w.anchor_value))
+        check(abs(w.anchor_value - 456.35) < 0.5, f"MU OI x{x}: the same FV", str(w.anchor_value))
 
 
 def test_E105_mos_cap_and_P_read_the_card_fv():

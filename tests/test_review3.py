@@ -153,10 +153,14 @@ def test_unmeasurable_roic_row_is_not_a_buy():
         rev_growth_path=[[0.22, 12], [0.20, 12]])
     v = E.DeepV82Engine().evaluate(f, rf=0.045)
     check(v.E_econ is None, "quality pillar is genuinely unmeasurable here", str(v.E_econ))
-    check(v.recommendation != "BUY", "row is not a BUY on an untested quality pillar",
-          f"P {v.P} -> {v.recommendation}")
-    check(any("Economics pillar" in fl for fl in v.flags), "and the card says why",
-          str([fl for fl in v.flags if "pillar" in fl]))
+    # D29/D38: cash above debt + equity with a profit is not an untested ROIC: the firm
+    # earns on no net capital, so the cost-of-capital gate does not block it
+    check(not any("ROIC not measurable" in fl for fl in v.flags),
+          "a profitable firm on negative net capital is not gated as unmeasured", str(v.recommendation))
+    g = FinancialFacts(**{**f.__dict__, "ticker": "NOIC", "equity": None, "flags": []})
+    w = E.DeepV82Engine().evaluate(g, rf=0.045)
+    check(w.recommendation not in ("BUY", "HOLD / Accumulate"), "a row whose ROIC cannot be measured is at most HOLD",
+          f"{w.recommendation} {[fl for fl in w.flags if 'ROIC' in fl][:2]}")
 
 
 # --------------------------------------------------------------------------

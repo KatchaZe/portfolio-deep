@@ -1669,7 +1669,7 @@ def _capital(f, rf, notes, ctype=CompanyType.STANDARD):
     return _Capital(beta=beta, tax=tax, nopat=nopat, lease=lease, debt_eff=debt_eff, ic=ic,
                     roic=roic, rd=rd, roic_used=roic_used, roic_scored=roic_scored,
                     spread=spread, roic_map=roic_map, mcap=mcap, wacc=w, ke=ke,
-                    basis_ratio=(roic_used / roic_v) if (roic_used and roic_v and roic_v > 0) else 1.0,
+                    basis_ratio=_basis_ratio(f, roic_map, tax) if rd_v else 1.0,
                     kd_pre=kd_pre, coverage=coverage, beta_t=beta_t, wacc_term=w_term, ke_term=ke_term,
                     ic_val=(rd_v[1] if rd_v else ic_r), roic_measured=roic_measured,
                     roic_ebit=oi_s, roic_ic=ic_s, roic_ic_addback=in_s,
@@ -1733,6 +1733,20 @@ class _Growth(NamedTuple):
     eps0: Optional[float]           # trailing GAAP EPS
     ke_stable: float
     g_stable: float
+
+
+def _basis_ratio(f, roic_map, tax):
+    """R&D-capitalized / raw ROIC on the LATEST FILED year (not the TTM), so the factor
+    that puts the history on the valuation's basis does not move with a peak quarter."""
+    if not roic_map:
+        return 1.0
+    d = max(roic_map)
+    row = roic_map[d]
+    if not row.get("ic") or row.get("roic") is None or row["roic"] <= 0:
+        return 1.0
+    oi = row["nopat"] / (1 - tax) if tax < 1 else None
+    rd = rd_capitalize(f.rnd_annuals, oi, row["ic"], tax)
+    return rd[2] / (row["roic"] / 100) if (rd and rd[2] and rd[2] > 0) else 1.0
 
 
 def _own_median_roic(roic_map, basis_ratio=1.0):
@@ -2522,12 +2536,17 @@ def _margin_plan(f, ctype, m_adj=0.0, oi=None, moat=None):
     cyc = cycle_of(f) if ctype is CompanyType.CYCLICAL else None
     if cyc is not None:
         norm = cyc.normal_margin
-        target = norm + m_adj
+        target, t_label = norm + m_adj, f"normalized median {norm*100:.1f}% ({cyc.margin_years}y)"
+        if moat is not None:
+            # D3 for a cyclical too: its own through-cycle median is "own", then the moat
+            # rule, so the target is continuous where the firm changes class (VFP)
+            target, t_label = _dcf_target_margin(f, norm + m_adj, None, 0.0, moat)
+            t_label += f" · own = through-cycle median ({cyc.margin_years}y)"
         # E105: ONE fair value. Above the peak line the DCF starts at the line, so a
         # bigger peak never raises the value (MU OI x0.6..x2.0: $440.32 throughout),
         # and at the line the start is today's margin, so the value is continuous.
         start = min(m_now, peak_line(cyc) + m_adj)
-        return _MarginPlan(start, target, f"normalized median {norm*100:.1f}% ({cyc.margin_years}y)",
+        return _MarginPlan(start, target, t_label,
                            CYCLICAL_MARGIN_YEARS, peak_weight(cyc, start - m_adj), cyc)
     norm = _normal_margin(f)
     # a profitable firm with a TTM loss (E112, classify) reverts to its own 5-year
@@ -3396,6 +3415,14 @@ def _overall(f, scores, notes, unc=None, anc=None, fv_scored=None, cap=None):
     if spread is not None and spread < 0 and _RECO_RANK.get(reco, 0) > _RECO_RANK["HOLD"]:
         _add_flag(f, (f"ROIC {(cap.spread + cap.wacc)*100:.1f}% below WACC {cap.wacc*100:.1f}%: the "
                       f"business does not earn its cost of capital, rating at most HOLD ({reco} by MoS)"))
+        reco = "HOLD"
+    elif (spread is None and cap is not None and _RECO_RANK.get(reco, 0) > _RECO_RANK["HOLD"]
+          and not (f.equity is not None and f.cash is not None and cap.ic is not None
+                   and cap.ic <= 0 and (f.operating_income or 0) > 0)):
+        # the gate cannot pass a test it could not run: no measurable ROIC is at most HOLD.
+        # A firm earning on zero or negative net capital (cash above debt + equity) is not
+        # unmeasured: it earns above any cost of capital (D29)
+        _add_flag(f, f"ROIC not measurable: the cost-of-capital test cannot pass, rating at most HOLD ({reco} by MoS)")
         reco = "HOLD"
     why_not = not_rated_reasons(unc, anc, f)
     if why_not:

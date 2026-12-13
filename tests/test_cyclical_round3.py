@@ -77,7 +77,7 @@ def test_E98_peak_mc_never_above_the_bull_margin():
     mc = v.scenarios["story_mc"]
     check(mc["p50"] <= v.anchor_value * 1.05, "MC p50 no longer sits above the normalized FV",
           f"p50 {mc['p50']} FV {v.anchor_value}")
-    check(abs(v.anchor_value - 405.12) / 405.12 < 0.01, "primary FV $405.12 +/-1% (E105: start held to the line)",
+    check(abs(v.anchor_value - 456.35) / 456.35 < 0.01, "primary FV $456.35 +/-1% (E105: start held to the line)",
           str(v.anchor_value))
 
 

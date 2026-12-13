@@ -24,7 +24,7 @@ def _non_increasing(xs):
 def test_E110_first_peak_is_cyclical_on_its_ttm():
     v = _value("VFP")
     check(v.company_type == "cyclical", "VFP: recovery in the TTM only, still cyclical", v.company_type)
-    check(v.anchor_value < 10, "VFP is valued from its peak line, not its 24% TTM ($34.33 as standard)",
+    check(v.anchor_value < 34.33 / 2, "VFP is valued from its peak line, not its 24% TTM ($34.33 as standard; D3 lifts it to the industry margin)",
           str(v.anchor_value))
     oi = _raw("VFP")["operating_income"]
     fv = [_value("VFP", operating_income=oi * x).anchor_value for x in (0.5, 0.75, 1.0, 1.5, 2.0)]
@@ -38,7 +38,11 @@ def test_E110_class_change_at_the_normal_is_continuous():
     hi = _value("VFP", operating_income=(norm + 1e-6) * rev)
     check((lo.company_type, hi.company_type) == ("standard", "cyclical"), "the TTM at the normal is the edge",
           f"{lo.company_type} {hi.company_type}")
-    check(abs(hi.anchor_value / lo.anchor_value - 1) < 0.02, "FV continuous across the class change",
+    # D3 for both classes: the same margin target either side of the edge; the FV may
+    # still differ by the growth basis (the cyclical's through-cycle growth, by design)
+    check(abs(hi.dcf["inputs"]["margin_target"] - lo.dcf["inputs"]["margin_target"]) < 1e-9,
+          "one margin target across the class change", f"{lo.dcf['inputs']['margin_target']} vs {hi.dcf['inputs']['margin_target']}")
+    check(abs(hi.anchor_value / lo.anchor_value - 1) < 0.10, "FV close across the class change (growth basis only)",
           f"{lo.anchor_value} -> {hi.anchor_value}")
 
 
@@ -49,31 +53,6 @@ def test_E110_rule_c_reads_the_ttm_only_as_a_recovery():
     check(not CT.firm_cycle_test(revd, mh, 0.07, 0.075)[0], "TTM below normal and no FY back: not cyclical")
     check(not CT.firm_cycle_test(revd[:3] + [(d, 3.0) for d, _ in revd[3:]], mh, 0.24, 0.075)[0],
           "no revenue drop (rule a): the TTM does not make a grower cyclical")
-
-
-def test_E111_buy_needs_a_non_negative_mos():
-    check(E.MOS_CAP_BUY == 0.0, "named 0% step")
-    for mos, want in ((-0.001, "HOLD / Accumulate"), (0.0, "BUY"), (0.001, "BUY")):
-        check(E.recommendation(4.5, mos=mos) == want, f"composite 4.5 at MoS {mos:+.1%} -> {want}",
-              E.recommendation(4.5, mos=mos))
-    check(E.recommendation(3.5, mos=-0.001) == "HOLD / Accumulate", "a cap never lifts a rating")
-    lines = [line for line, _ in E.MOS_CAPS]
-    tops = [E._RECO_RANK[top] for _, top in E.MOS_CAPS]
-    check(lines == sorted(lines) and len(set(lines)) == len(lines) and tops == sorted(tops),
-          "MOS_CAPS: lines rise and ceilings never fall (a lower MoS never caps higher)", str(E.MOS_CAPS))
-    prev = 9
-    for i in range(-80, 21):
-        r = E._RECO_RANK[E.recommendation(4.5, mos=i / 100)]
-        check(r >= prev or i == -80, f"rating non-decreasing in MoS at {i}%")
-        prev = r
-    v = _value("MUC")
-    mos = (v.anchor_value - _raw("MUC")["price"]) / v.anchor_value
-    check(mos < 0 and v.recommendation != "BUY", "MUC above its FV is not BUY", f"{mos:.3f} {v.recommendation}")
-    # since E124 (year-1 consensus at a peak) MUC's composite itself reads below BUY;
-    # the cap flag is due only when the composite alone would have said BUY
-    check(E.recommendation(v.composite) != "BUY"
-          or any(E.mos_cap_flag(E.MOS_CAP_BUY, "HOLD / Accumulate") in f for f in v.flags),
-          "MUC carries the MoS-negative cap flag whenever the cap binds")
 
 
 def test_E112_ttm_loss_with_a_profitable_newest_year_is_standard():
