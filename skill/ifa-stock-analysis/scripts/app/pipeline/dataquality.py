@@ -281,9 +281,14 @@ def apply_stale_fallback(ff, alt, sec_currency, sec_fx, fetch_rate, keep_series=
             v = getattr(alt, k, None)
             if isinstance(v, (int, float)):
                 setattr(alt, k, v * fx_rate)
+        if alt.revenue_annuals:                 # carried over below (refresh_from_fallback)
+            alt.revenue_annuals = [v * fx_rate for v in alt.revenue_annuals]
     applied, note = refresh_from_fallback(ff, alt, keep_series)
     notes.append(note)
     if fx_rate != 1.0:
+        # the rate this source's currency was converted at: a consensus record in that
+        # currency (FMP, the Bigdata import: TSM in TWD) is checked and anchored at it
+        ff.provenance["fx_fallback"] = f"{ccy}->USD {round(fx_rate, 4)}"
         notes.append(f"converted {ccy}->USD @ {round(fx_rate, 4)} "
                      "(แหล่งสำรอง — คนละสกุลกับที่ SEC รายงาน)")
     return True, notes
@@ -343,6 +348,16 @@ def refresh_from_fallback(ff, alt_facts, keep_series=False):
         if getattr(ff, name, None):
             setattr(ff, name, [] if not isinstance(getattr(ff, name), dict) else {})
             dropped.append(name)
+    # TSM 2026-12-14: an annual fallback is the new last fiscal year. Its own revenue
+    # series (one source, one clock, [0] = its fiscal year) replaces the dropped one and
+    # its year joins the dated history, so the last 10-K year is the fallback's, not the
+    # older SEC year the consensus years would otherwise be counted from.
+    fy = str(alt_facts.fiscal_year or "")[:10]
+    if not keep_series and fy and getattr(alt_facts, "revenue_annuals", None):
+        ff.set("revenue_annuals", list(alt_facts.revenue_annuals), "fallback/annual")
+        dated = [list(x) for x in (ff.revenue_annuals_dated or []) if str(x[0])[:10] != fy]
+        ff.revenue_annuals_dated = sorted([[fy, alt_facts.revenue_annuals[0]]] + dated,
+                                          key=lambda x: str(x[0]), reverse=True)
     if keep_series:
         return True, (f"ฐานตัวเลขเลื่อนจากงวด {old_fy} เป็น TTM ถึง {alt_facts.fiscal_year} "
                       f"({len(moved)} รายการ) · ค่างวดเก่าที่ไม่มีตัวแทน {len(cleared)} รายการถูกล้าง "

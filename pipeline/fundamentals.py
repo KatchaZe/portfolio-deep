@@ -407,6 +407,31 @@ def reporting_fx(ff):
     return ccy, (1.0 if ccy == "USD" else None), False
 
 
+def rate_to_usd(ff, currency):
+    """The local -> USD rate this refresh converted `currency` figures at: the filer's
+    (normalize, "fx") or a fallback source's ("fx_fallback": TSM's FMP figures in TWD
+    while its 20-F reads USD at SEC). 1.0 for USD, None when no figure was converted from it."""
+    import re
+    ccy = str(currency or "USD").upper()
+    if ccy == "USD":
+        return 1.0
+    for key in ("fx", "fx_fallback"):
+        m = re.match(r"([A-Z]{3})->USD ([0-9.]+)", str(ff.provenance.get(key) or ""))
+        if m and m.group(1) == ccy and float(m.group(2)) > 0:
+            return float(m.group(2))
+    return None
+
+
+def revenue_in(ff, currency):
+    """The last fiscal year's revenue in `currency`: ff's (USD) figure at the rate that
+    currency was converted at, else the reporting-currency figure as before."""
+    k = rate_to_usd(ff, currency)
+    rev = (ff.revenue_annuals or [None])[0]
+    if k and rev:
+        return rev / k
+    return reporting_revenue(ff)
+
+
 def reporting_revenue(ff):
     """The last 10-K revenue in the reporting currency (E158), or None."""
     rev = (ff.revenue_annuals or [None])[0]
@@ -433,11 +458,17 @@ def _resolve_consensus(ff, t, fmp_key, estimates):
     def check(r):
         if r.source == "fmp":
             return None
-        return ci.check_against_filings(r, ff.last_annual_end, anchor, price, ccy)
+        k = rate_to_usd(ff, r.currency)
+        if k is None or r.currency == ccy:
+            return ci.check_against_filings(r, ff.last_annual_end, anchor, price, ccy)
+        # a record in a currency this refresh converted from (a fallback's): checked in it
+        return ci.check_against_filings(r, ff.last_annual_end, revenue_in(ff, r.currency),
+                                        ff.price / k if ff.price else None, r.currency)
     res = resolve(srcs, t, ff.last_annual_end, check=check)
     rec = res.record
     if rec and rec.source.startswith("import:") and rec.currency != "USD":
         had = any(y.eps for y in rec.years) or rec.price_target is not None
+        fx = rate_to_usd(ff, rec.currency) or fx
         res.record = to_price_currency(rec, fx)
         if had and fx:
             ff.flags.append(f"consensus import ({rec.currency}): EPS and price target converted "
@@ -486,7 +517,7 @@ def _import_path(ff, record):
     from sources import consensus_import as ci
     from sources.consensus_source import revenue_path, tag
     # the record's revenue is in the reporting currency; so is this anchor (E158)
-    path = revenue_path(record, ff.last_annual_end, reporting_revenue(ff))
+    path = revenue_path(record, ff.last_annual_end, revenue_in(ff, record.currency))
     if not path:
         return
     tg = tag(record)
