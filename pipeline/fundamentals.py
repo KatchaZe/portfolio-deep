@@ -88,6 +88,7 @@ def analyze(ticker, rf, fmp_key="", rf_live=True, roc_table=None, quota_left=Non
     fmp_calls += _quote_fallback(ff, t, fmp_key)
     quarterly.run(ff, t, sec_ccy, fx, config.ALPHAVANTAGE_API_KEY, config.CACHE_DIR,
                   yahoo.fetch_fx_to_usd)
+    _fundamentals_crosscheck(ff, t)
     fmp_calls += _earnings_surprises(ff, t, fmp_key)
     estimates, calls = _estimate_path(ff, t, fmp_key, prev, filed)
     fmp_calls += calls
@@ -362,6 +363,24 @@ def _fmp_consensus(ff, t, fmp_key, estimates):
     # FMP's estimates are in the reporting currency, whatever ff.currency says after FX
     rec = fmp_record(t, estimates, store_mod.today(), reporting_fx(ff)[0])
     return rec or Refusal("fmp", "no analyst-estimates rows")
+
+
+def _fundamentals_crosscheck(ff, t):
+    """D36: SEC against Bigdata.com's statements (fundamentals_import.json): flag a filed
+    year that disagrees by more than 2%, fill only what SEC lacks. Never fails a refresh."""
+    from sources import fundamentals_import as fi
+    if not config.FUNDAMENTALS_IMPORT_ENABLED:
+        return
+    try:
+        rec = fi.load(config.FUNDAMENTALS_IMPORT_PATH, config.FUNDAMENTALS_IMPORT_NAME,
+                      _app_today()).get(t)
+        if not rec:
+            return
+        ccy, fx, _ = reporting_fx(ff)
+        # same currency: one rate; else each year's rate is read off its own filing
+        ff.flags.extend(fi.crosscheck(ff, rec, fx if (rec["currency"] == ccy and fx) else None))
+    except Exception as e:
+        log.warning("%s fundamentals import check failed: %s", t, e)
 
 
 def _import_source():
