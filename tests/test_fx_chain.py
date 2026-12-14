@@ -115,3 +115,14 @@ def test_findings_reach_the_card_flags():
     ff.provenance["fx_sec_implied"] = "TWD->USD 0.0340"
     dq.apply(ff)
     assert any(f.startswith("DATA[warn]") and "แหล่งสำรอง" in f for f in ff.flags)
+
+
+def test_c7_growth_disagrees_with_the_records_own_last_year():
+    ff, _ = tsm._refresh()
+    ff.rev_growth_path = [[1.0, 22]]                # the live bug: TWD estimates / USD anchor
+    ff.provenance["rev_growth_path"] = "fmp/estimates"
+    ff.consensus_sources = {"chosen": "fmp", "currency": "TWD", "years": [
+        {"fy_end": "2025-12-31", "revenue": 3807e9}, {"fy_end": "2026-12-31", "revenue": 5473e9}]}
+    assert "fx_path_vs_record" in _codes(ff)
+    ff.rev_growth_path = [[5473 / 3809.05 - 1, 22]]
+    assert "fx_path_vs_record" not in _codes(ff)

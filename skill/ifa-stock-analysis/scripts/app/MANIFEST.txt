@@ -21,7 +21,7 @@ de22440b8b0a  domain/one_time.py
 07c2b6f6a22f  domain/trend.py
 da39a3ee5e6b  pipeline/__init__.py
 77c2b930d8de  pipeline/consensus.py
-4e924da238bd  pipeline/dataquality.py
+ff2cdf74b456  pipeline/dataquality.py
 d8f0cc574cec  pipeline/finish.py
 28b173ddd310  pipeline/fmp_cache.py
 1e364a021970  pipeline/validate.py

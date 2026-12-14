@@ -79,3 +79,28 @@ def test_no_rate_for_the_record_currency_still_refuses():
     finally:
         fu._import_source = keep
     assert not (res.record and res.record.source.startswith("import:"))
+
+
+# ---- 2026-12-14 evening: FMP's own estimates in TWD ------------------------------------
+FMP_ROWS = [{"date": d, "revenueAvg": r * 1e9, "numAnalystsRevenue": n, "epsAvg": e}
+            for d, r, n, e in [("2025-12-31", 3807, 20, 140.0), ("2026-12-31", 5473, 22, 220.0),
+                               ("2027-12-31", 7585, 21, 300.0)]]
+
+
+def test_fmp_estimates_are_anchored_in_fmps_currency():
+    from sources import fmp
+    ff, _ = _refresh()
+    assert fu.fmp_currency(ff) == "TWD"
+    anchor = fu._fmp_anchor(ff)
+    assert abs(anchor - 3809.05e9) / 3809.05e9 < 1e-6
+    path = fmp.parse_estimate_path(FMP_ROWS, ff.last_annual_end, latest_revenue=anchor)
+    assert abs(path["rev_growth_path"][0][0] - (5473 / 3809.05 - 1)) < 1e-3   # +43.7%, not +100%
+
+
+def test_fmp_record_carries_twd_and_is_converted_for_per_share():
+    from sources.consensus_source import fmp_record, to_price_currency
+    ff, _ = _refresh()
+    rec = fmp_record("TSM", FMP_ROWS, TODAY, fu.fmp_currency(ff))
+    assert rec.currency == "TWD"
+    usd = to_price_currency(rec, fu.rate_to_usd(ff, rec.currency))
+    assert abs(usd.years[1].eps.mean - 220.0 * RATE) < 1e-6

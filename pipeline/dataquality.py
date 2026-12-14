@@ -193,6 +193,7 @@ REFUSED_CCY_RE = re.compile(r"currency ([A-Z]{3}) is not the filer's")
 FX_RATE_GAP = 0.05          # C6: SEC's rate vs the fallback's for the same currency
 ANNUAL_LAG_DAYS = 456       # C3: last fiscal year more than ~15 months behind the base
 PATH_TOL = 0.005            # C4: year-1 growth recomputed in one currency, 0.5 point
+PATH_TOL_OWN = 0.03         # C7: vs the record's own last-year row (an estimate, not the filing)
 
 
 def _rates(ff):
@@ -250,6 +251,24 @@ def _fx_chain(ff):
                 yield ("fx_path_mixed", "block",
                        f"การเติบโตปีแรก {ff.rev_growth_path[0][0]:+.1%} ไม่ตรงกับที่คิดใน {rec_ccy} "
                        f"ล้วน ({g:+.1%}) — ตัวตั้งกับตัวหารคนละสกุล")
+    # C7: whatever the source, year-1 growth agrees with the record's own last-year row
+    # (both in its currency). TSM 2026-12-14: FMP's TWD estimates over a USD anchor gave
+    # +100% where FMP itself said +44%.
+    if ff.rev_growth_path and years and last:
+        try:
+            ld = dt.date.fromisoformat(last)
+        except ValueError:
+            ld = None
+        own = [y for y in years if y.get("revenue") and ld and
+               abs((dt.date.fromisoformat(str(y["fy_end"])[:10]) - ld).days) <= 20]
+        nxt = [y for y in years if y.get("revenue") and str(y.get("fy_end") or "")[:10] > last]
+        if own and nxt:
+            g_rec = nxt[0]["revenue"] / own[-1]["revenue"] - 1
+            g = ff.rev_growth_path[0][0]
+            if abs(g - g_rec) > PATH_TOL_OWN:
+                yield ("fx_path_vs_record", "block",
+                       f"การเติบโตปีแรกในโมเดล {g:+.1%} ต่างจากที่ consensus เอง ({cs.get('chosen')}) "
+                       f"บอก {g_rec:+.1%} — ตัวตั้งกับตัวหารน่าจะคนละสกุลหรือคนละหน่วย")
     # C5: per-share consensus figures, once in USD, give a sane forward P/E on the price
     eps_ccy = (cs.get("per_share_currency") or rec_ccy).upper()
     eps = next((y.get("eps") for y in years

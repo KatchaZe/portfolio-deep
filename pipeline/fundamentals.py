@@ -327,9 +327,10 @@ def _estimate_path(ff, t, fmp_key, prev=None, filed=None):
                                       ok=bool, newest_filed=filed)
             estimates, calls = use.data, (0 if use.hit else 1)
             ff.provenance["fmp_cache.estimates"] = use.source
-            # FMP estimates are in the filer's reporting currency; the actual-year anchor
-            # is only comparable for a USD filer (ff money is FX-converted otherwise)
-            anchor = (ff.revenue_annuals or [None])[0] if not ff.provenance.get("fx") else None
+            # FMP estimates are in FMP's statement currency (fmp_currency): the anchor is
+            # the last fiscal year's revenue in that currency, or FMP's own row for that
+            # year when ff money was FX-converted by the filer path (ASML, NVO)
+            anchor = None if ff.provenance.get("fx") else _fmp_anchor(ff)
             path = fmp.parse_estimate_path(estimates, ff.last_annual_end, latest_revenue=anchor)
             for k in ("fwd_growth_near", "fwd_growth_far", "n_analysts", "fwd_growth_y1",
                       "n_analysts_y2", "rev_growth_path"):
@@ -351,6 +352,24 @@ def _estimate_path(ff, t, fmp_key, prev=None, filed=None):
     return estimates, calls
 
 
+def fmp_currency(ff):
+    """The currency FMP reports this company in: a fallback's ("fx_fallback": TSM in TWD
+    while its 20-F reads USD at SEC), else the filer's reporting currency."""
+    import re
+    m = re.match(r"([A-Z]{3})->USD", str(ff.provenance.get("fx_fallback") or ""))
+    return m.group(1) if m else reporting_fx(ff)[0]
+
+
+def _fmp_anchor(ff):
+    """Last fiscal year's revenue in FMP's currency; None when no rate makes it so (FMP's
+    own row for that year anchors instead). TSM 2026-12-14: the USD figure against FMP's
+    TWD estimates made year 1 +100% (capped) and FV $504."""
+    ccy = fmp_currency(ff)
+    if ccy == "USD":
+        return (ff.revenue_annuals or [None])[0]
+    return revenue_in(ff, ccy) if rate_to_usd(ff, ccy) else None
+
+
 def _fmp_consensus(ff, t, fmp_key, estimates):
     """FMP's answer as a ConsensusRecord, or the Refusal that says why there is none."""
     from sources.consensus_source import Refusal, fmp_record
@@ -361,7 +380,7 @@ def _fmp_consensus(ff, t, fmp_key, estimates):
         if e["endpoint"] == "analyst-estimates (annual)":
             return Refusal("fmp", f"แพ็กเกจปัจจุบันไม่ครอบคลุม analyst-estimates ({e['reason']})")
     # FMP's estimates are in the reporting currency, whatever ff.currency says after FX
-    rec = fmp_record(t, estimates, store_mod.today(), reporting_fx(ff)[0])
+    rec = fmp_record(t, estimates, store_mod.today(), fmp_currency(ff))
     return rec or Refusal("fmp", "no analyst-estimates rows")
 
 
@@ -466,15 +485,15 @@ def _resolve_consensus(ff, t, fmp_key, estimates):
                                         ff.price / k if ff.price else None, r.currency)
     res = resolve(srcs, t, ff.last_annual_end, check=check)
     rec = res.record
-    if rec and rec.source.startswith("import:") and rec.currency != "USD":
+    if rec and rec.currency != "USD":
         had = any(y.eps for y in rec.years) or rec.price_target is not None
         fx = rate_to_usd(ff, rec.currency) or fx
         res.record = to_price_currency(rec, fx)
         if had and fx:
-            ff.flags.append(f"consensus import ({rec.currency}): EPS and price target converted "
+            ff.flags.append(f"consensus {rec.source} ({rec.currency}): EPS and price target converted "
                             f"to USD at {fx:g}, the rate the filer's figures were converted at")
         elif had:
-            ff.flags.append(f"consensus import ({rec.currency}): EPS and price target not used "
+            ff.flags.append(f"consensus {rec.source} ({rec.currency}): EPS and price target not used "
                             f"(no {rec.currency}->USD rate); revenue path only")
     fmp_path = ff.provenance.get("rev_growth_path") == "fmp/estimates"
     for r in res.refusals:
