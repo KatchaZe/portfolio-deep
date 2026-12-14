@@ -28,6 +28,7 @@ SEVERITIES
     note   worth surfacing, no penalty
 """
 import datetime as dt
+import re
 
 from domain import contracts        # the unit contract — see FALLBACK_MONEY below
 
@@ -82,7 +83,7 @@ def assess(ff, today=None):
 
     Reads only what is on the facts object; safe to call before or after the engine."""
     found = [*_sec_gap(ff), *_staleness(ff, today), *_series_gaps(ff), *_short_history(ff),
-             *_forward_eps(ff), *_currency(ff)]
+             *_forward_eps(ff), *_currency(ff), *_fx_chain(ff)]
     return [{"code": code, "severity": severity, "message": message,
              "penalty": PENALTY[severity]} for code, severity, message in found]
 
@@ -184,6 +185,97 @@ def _currency(ff):
                f"ตัวเลขเงินจะถูกเทียบกับราคาคนละสกุล")
 
 
+# --- FX chain criteria C1-C6 (2026-12-14, the TSM case) ------------------------------
+# A non-USD reporter's figures pass through up to three currencies (SEC's, a fallback's,
+# the consensus record's). Each rule names one way TSM's row went silently wrong.
+FX_RE = re.compile(r"([A-Z]{3})->USD ([0-9.]+)")
+REFUSED_CCY_RE = re.compile(r"currency ([A-Z]{3}) is not the filer's")
+FX_RATE_GAP = 0.05          # C6: SEC's rate vs the fallback's for the same currency
+ANNUAL_LAG_DAYS = 456       # C3: last fiscal year more than ~15 months behind the base
+PATH_TOL = 0.005            # C4: year-1 growth recomputed in one currency, 0.5 point
+
+
+def _rates(ff):
+    """{currency: local -> USD rate} this refresh converted figures at."""
+    out = {}
+    for key in ("fx", "fx_fallback"):
+        m = FX_RE.match(str((ff.provenance or {}).get(key) or ""))
+        if m:
+            out.setdefault(m.group(1), float(m.group(2)))
+    return out
+
+
+def _fx_chain(ff):
+    prov = ff.provenance or {}
+    rates = _rates(ff)
+    cs = getattr(ff, "consensus_sources", None) or {}
+    rec_ccy = (cs.get("currency") or "USD").upper()
+    if not rates and rec_ccy == "USD" and str(ff.currency or "USD").upper() == "USD":
+        return                                   # a USD filer with USD figures throughout
+    # C1: every converted currency has a usable rate
+    for key in ("fx", "fx_fallback"):
+        v = prov.get(key)
+        m = FX_RE.match(str(v or ""))
+        if v and not (m and float(m.group(2)) > 0):
+            yield ("fx_rate_unusable", "block", f"อัตราแลกเปลี่ยน ({key}) อ่านไม่ได้: {v}")
+    # C2: a record refused for its currency while that currency has a rate
+    for r in cs.get("refusals") or []:
+        m = REFUSED_CCY_RE.search(str(r.get("reason") or ""))
+        if m and m.group(1) in rates:
+            yield ("fx_consensus_refused", "block",
+                   f"consensus {r.get('source')} เป็น {m.group(1)} ถูกปฏิเสธว่าสกุลไม่ตรง ทั้งที่รอบนี้มีอัตรา "
+                   f"{m.group(1)}->USD {rates[m.group(1)]:g} — ข้อมูลที่ใช้ได้ถูกทิ้ง")
+    # C3: the last fiscal year keeps up with the figures' base period
+    last, base = str(ff.last_annual_end or "")[:10], str(ff.fiscal_year or "")[:10]
+    try:
+        lag = (dt.date.fromisoformat(base) - dt.date.fromisoformat(last)).days
+    except ValueError:
+        lag = None
+    if lag is not None and lag > ANNUAL_LAG_DAYS:
+        yield ("fx_annual_year_lags", "warn",
+               f"ปีงบล่าสุด {last} ห่างจากงวดของตัวเลข {base} {lag} วัน — consensus จะนับปีจากปีที่เก่าเกินไป")
+    # C4: the consensus revenue path is one-currency arithmetic
+    src = str(prov.get("rev_growth_path") or "")
+    years = cs.get("years") or []
+    if src.startswith("import:") and rec_ccy != "USD" and ff.rev_growth_path and years:
+        k = rates.get(rec_ccy)
+        rev = (ff.revenue_annuals or [None])[0]
+        fut = [y for y in years if str(y.get("fy_end") or "")[:10] > last and y.get("revenue")]
+        if not k:
+            yield ("fx_path_no_rate", "block",
+                   f"เส้นทาง consensus เป็น {rec_ccy} แต่ไม่มีอัตรา {rec_ccy}->USD ของรอบนี้")
+        elif rev and fut:
+            g = fut[0]["revenue"] / (rev / k) - 1
+            if abs(g - ff.rev_growth_path[0][0]) > PATH_TOL:
+                yield ("fx_path_mixed", "block",
+                       f"การเติบโตปีแรก {ff.rev_growth_path[0][0]:+.1%} ไม่ตรงกับที่คิดใน {rec_ccy} "
+                       f"ล้วน ({g:+.1%}) — ตัวตั้งกับตัวหารคนละสกุล")
+    # C5: per-share consensus figures, once in USD, give a sane forward P/E on the price
+    eps_ccy = (cs.get("per_share_currency") or rec_ccy).upper()
+    eps = next((y.get("eps") for y in years
+                if str(y.get("fy_end") or "")[:10] > last and y.get("eps")), None)
+    if rec_ccy != "USD" and eps and eps > 0 and ff.price:
+        if eps_ccy != "USD":
+            yield ("fx_eps_unconverted", "block",
+                   f"EPS consensus ยังเป็น {eps_ccy} ไม่ได้แปลงเป็น USD เทียบกับราคา")
+        else:
+            from sources.consensus_import import PE_BAND
+            pe = ff.price / eps
+            if not PE_BAND[0] <= pe <= PE_BAND[1]:
+                yield ("fx_eps_scale", "block",
+                       f"EPS consensus หลังแปลงเป็น USD ให้ forward P/E {pe:,.1f}x (นอกช่วง "
+                       f"{PE_BAND[0]:g}-{PE_BAND[1]:g}) — หน่วยหรืออัตราส่วนหุ้นต่อ ADR อาจผิด")
+    # C6: SEC's rate and the fallback's rate for the same company's years agree
+    m = FX_RE.match(str(prov.get("fx_sec_implied") or ""))
+    k = rates.get(m.group(1)) if m else None
+    if m and k:
+        gap = abs(float(m.group(2)) / k - 1)
+        if gap > FX_RATE_GAP:
+            yield ("fx_rate_gap", "warn",
+                   f"อัตรา {m.group(1)}->USD ที่ SEC ใช้ ({float(m.group(2)):g}) ต่างจากแหล่งสำรอง ({k:g}) "
+                   f"{gap:.0%} — การเติบโตข้ามปีระหว่างสองแหล่งคลาดได้เท่านี้")
+
+
 def worst(findings):
     """block > warn > note > None."""
     for s in ("block", "warn", "note"):
@@ -276,6 +368,7 @@ def apply_stale_fallback(ff, alt, sec_currency, sec_fx, fetch_rate, keep_series=
     # Convert the FALLBACK's own figures before they move. Converting ff afterwards
     # also multiplied the SEC values the fallback did not replace (already USD), and
     # TSM's capex came out 32x too small.
+    _record_sec_implied_rate(ff, alt, ccy)
     if fx_rate != 1.0:
         for k in FALLBACK_MONEY:
             v = getattr(alt, k, None)
@@ -292,6 +385,26 @@ def apply_stale_fallback(ff, alt, sec_currency, sec_fx, fetch_rate, keep_series=
         notes.append(f"converted {ccy}->USD @ {round(fx_rate, 4)} "
                      "(แหล่งสำรอง — คนละสกุลกับที่ SEC รายงาน)")
     return True, notes
+
+
+def _record_sec_implied_rate(ff, alt, ccy):
+    """C6: the rate SEC's USD figures imply for a year both sources report (the
+    fallback's second fiscal year, in its own currency), as provenance fx_sec_implied."""
+    revs, fy = getattr(alt, "revenue_annuals", None) or [], str(getattr(alt, "fiscal_year", "") or "")[:10]
+    if ccy == "USD" or len(revs) < 2 or not revs[1] or not fy:
+        return
+    try:
+        prev = dt.date.fromisoformat(fy).replace(year=int(fy[:4]) - 1)
+    except ValueError:
+        return
+    for d, v in ff.revenue_annuals_dated or []:
+        try:
+            near = abs((dt.date.fromisoformat(str(d)[:10]) - prev).days) <= 20
+        except ValueError:
+            continue
+        if near and v:
+            ff.provenance["fx_sec_implied"] = f"{ccy}->USD {round(v / revs[1], 4)}"
+            return
 
 
 def fallback_is_fresher(sec_fiscal_year, alt_fiscal_year):
