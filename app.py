@@ -155,7 +155,24 @@ def _source_notes():
     return {"plan_saved_today": fmp.LEDGER.saved(),
             "plan_refusals": refusals.count(fmp.key_id(config.FMP_API_KEY)) if refusals else 0,
             "plan_refusal_days": fmp_cache.REFUSAL_TTL_DAYS,
-            "source_notes": [n for n in (stooq.status(),) if n]}
+            "source_notes": [n for n in (stooq.status(),) if n],
+            "av": _av_usage()}
+
+
+def _av_usage():
+    """D (2026-12-16): Alpha Vantage calls today, by kind, for the quota line."""
+    try:
+        from sources import alphavantage
+        u = alphavantage.usage(config.CACHE_DIR)
+    except Exception:
+        return None
+    kinds = {}
+    for c in u["calls"]:
+        k = str(c.get("kind") or "?")
+        kinds[k] = kinds.get(k, 0) + 1
+    refused = [c for c in u["calls"] if c.get("result") != "ok"]
+    return {"n": u["n"], "cap": u["cap"], "by_kind": kinds,
+            "last_refusal": (refused[-1]["result"][:80] if refused else None)}
 
 
 def _holding_tickers():

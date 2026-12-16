@@ -27,6 +27,9 @@ function sourceNoteText(q){
   const parts=[];
   if(q.plan_refusals)parts.push(`แพ็กเกจ FMP ไม่ครอบคลุม ${q.plan_refusals} รายการ (จำไว้ ${q.plan_refusal_days} วัน ไม่ส่งซ้ำ) · วันนี้ประหยัด ${q.plan_saved_today||0} ครั้ง`);
   (q.source_notes||[]).forEach(n=>parts.push(n));
+  // Alpha Vantage calls today (2026-12-16): the free 25/day ran out before the quarterly statements
+  if(q.av){const k=Object.entries(q.av.by_kind||{}).map(([n,c])=>`${n} ${c}`).join(', ');
+    parts.push(`Alpha Vantage วันนี้ ${q.av.n}/${q.av.cap} ครั้ง`+(k?` (${k})`:'')+(q.av.last_refusal?` · ล่าสุดถูกปฏิเสธ: ${q.av.last_refusal}`:''));}
   return parts.length?' · '+parts.join(' · '):'';
 }
 function renderQuota(q){

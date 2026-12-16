@@ -148,7 +148,7 @@ INDUSTRY_MIX = {
 }
 
 # Build stamp — bump together with DASH_BUILD in static/js/app.js (frontend/deploy guard).
-BUILD = "2026-12-13a"
+BUILD = "2026-12-16a"
 
 # --- data sources (2026-11-29) --------------------------------------------------------
 # Consensus import: a Claude scheduled task writes Bigdata.com consensus to
@@ -164,6 +164,9 @@ CONSENSUS_IMPORT_MAX_AGE_DAYS = 9    # weekly task + one late run (E150)
 FUNDAMENTALS_IMPORT_ENABLED = os.environ.get("FUNDAMENTALS_IMPORT", "1") != "0"
 FUNDAMENTALS_IMPORT_NAME = "fundamentals_import.json"
 FUNDAMENTALS_IMPORT_PATH = os.path.join(CACHE_DIR, FUNDAMENTALS_IMPORT_NAME)
+QUARTERLY_IMPORT_ENABLED = os.environ.get("QUARTERLY_IMPORT", "1") != "0"
+QUARTERLY_IMPORT_NAME = "quarterly_import.json"
+QUARTERLY_IMPORT_PATH = os.path.join(CACHE_DIR, QUARTERLY_IMPORT_NAME)
 # FMP plan refusals (402) are remembered 7 days per endpoint and ticker, keyed to a hash
 # of FMP_API_KEY + FMP_PLAN: a new key, or a new FMP_PLAN value after an upgrade on the
 # same key, starts with no refusals. FMP_REFUSAL_CACHE=0 turns the cache off.

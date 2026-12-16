@@ -150,7 +150,7 @@ def _calibrated(defs, at_fy, now, target, tol=FIELD_TOL):
     return None, None
 
 
-def build(ff, inc, bs, cf, yq, ccy, fx_rate):
+def build(ff, inc, bs, cf, yq, ccy, fx_rate, label="Alpha Vantage", src_id="alphavantage"):
     """(alt FinancialFacts in `ccy`, notes) or (None, reason).
 
     `ff` holds the filed fiscal year in USD at `fx_rate` (USD per unit of `ccy`);
@@ -160,15 +160,15 @@ def build(ff, inc, bs, cf, yq, ccy, fx_rate):
     fy = getattr(ff, "fiscal_year", None)
     w_now, w_fy = window(inc), window(inc, fy) if fy else None
     if not w_now:
-        return None, "Alpha Vantage has no four consecutive quarters"
+        return None, f"{label} has no four consecutive quarters"
     if not w_fy or abs((_date(w_fy[0]) - _date(fy)).days) > FY_MATCH_DAYS:
-        return None, f"Alpha Vantage has no quarters ending at the filed year end {fy}"
+        return None, f"{label} has no quarters ending at the filed year end {fy}"
     if _date(w_now[0]) <= _date(fy) + dt.timedelta(days=FY_MATCH_DAYS):
         return None, f"no quarter after {fy}"
     local = lambda v: None if v is None else v / fx_rate      # noqa: E731  (ff is USD)
     rev_fy = _sum(inc, w_fy, "totalRevenue")
     if not _close(rev_fy, local(ff.revenue), REVENUE_TOL):
-        return None, (f"Alpha Vantage FY revenue {rev_fy or 0:,.0f} does not reproduce the filed "
+        return None, (f"{label} FY revenue {rev_fy or 0:,.0f} does not reproduce the filed "
                       f"{local(ff.revenue) or 0:,.0f} {ccy}")
     for chk in (currency_check(inc, w_now, ccy), yahoo_check(inc, w_now, yq)):
         if not chk[0]:
@@ -176,7 +176,7 @@ def build(ff, inc, bs, cf, yq, ccy, fx_rate):
     notes = [n for n in (currency_check(inc, w_now, ccy)[1], yahoo_check(inc, w_now, yq)[1]) if n]
     alt = FinancialFacts(ff.ticker)
     alt.currency, alt.fiscal_year = ccy, w_now[0]
-    src = f"alphavantage quarterly TTM to {w_now[0]}"
+    src = f"{src_id} quarterly TTM to {w_now[0]}"
     moved, skipped = [], []
     for name, key in INCOME.items():
         filed, mine = local(getattr(ff, name, None)), _sum(inc, w_fy, key)
@@ -241,33 +241,103 @@ def apply(ff, alt, notes, sec_currency, sec_fx, fetch_rate):
     return applied
 
 
+XCHECK_PCT = 2.0          # E: Bigdata vs Alpha Vantage TTM, same quarter end
+
+
+def _import_record(t):
+    import config
+    from sources import quarterly_import as qi
+    if not config.QUARTERLY_IMPORT_ENABLED:
+        return None
+    try:
+        return qi.load(config.QUARTERLY_IMPORT_PATH, config.QUARTERLY_IMPORT_NAME,
+                       _today()).get(t)
+    except Exception as e:
+        log.info("%s quarterly import unreadable: %s", t, e)
+        return None
+
+
+def _today():
+    import store as store_mod                  # the app's clock, as the rest of a refresh
+    d = store_mod.today()
+    return d if isinstance(d, dt.date) else dt.date.fromisoformat(str(d)[:10])
+
+
+def _from_import(ff, rec, yq, sec_currency, sec_fx, fetch_rate):
+    """A: build and apply Bigdata's quarters. True when applied."""
+    from sources import quarterly_import as qi
+    inc, bs, cf = qi.to_av_shape(rec)
+    ccy = rec["currency"]
+    fx_rate = dataquality.fallback_rate(ccy, sec_currency, sec_fx, fetch_rate)
+    alt, notes = build(ff, inc, bs, cf, yq, ccy, fx_rate, label="Bigdata.com",
+                       src_id="bigdata")
+    if alt is None:
+        ff.flags.append(f"QUARTERLY (Bigdata.com) not used: {notes}")
+        return False
+    if rec["age_days"] > qi.FRESH_DAYS:
+        notes = list(notes) + [f"ไฟล์งบรายไตรมาสจาก Bigdata.com อายุ {rec['age_days']} วัน "
+                               f"(นำเข้า {rec['as_of']}; ใช้ได้ไม่เกิน {qi.STALE_MAX_DAYS} วัน)"]
+    return apply(ff, alt, notes, sec_currency, sec_fx, fetch_rate)
+
+
+def _crosscheck(ff, t, rec, key, cache_dir):
+    """E: Bigdata's TTM against Alpha Vantage's for the same quarter end. Uses a spare
+    (non-priority) call at most once a week; never moves a number."""
+    from sources import alphavantage, quarterly_import as qi
+    raw, calls = alphavantage.cached(
+        "q_income_statement", t, key,
+        lambda s, k: alphavantage.fetch_statement("INCOME_STATEMENT", s, k), cache_dir,
+        ttl_days=alphavantage.STATEMENT_TTL_DAYS, priority=False,
+        stale_ok_days=qi.STALE_MAX_DAYS)
+    if not isinstance(raw, dict) or raw.get("_refused"):
+        return calls
+    inc = alphavantage.parse_quarters(raw)
+    w = window(inc)
+    mine = sorted(rec["quarters"])[-4:]
+    if not w or not mine or abs((_date(w[0]) - _date(mine[-1])).days) > FY_MATCH_DAYS:
+        return calls
+    for field, key_av in (("revenue", "totalRevenue"), ("operating_income", "operatingIncome")):
+        a, b = qi.ttm(rec, field), _sum(inc, w, key_av)
+        if a and b and abs(a / b - 1) * 100 > XCHECK_PCT:
+            ff.flags.append(f"DATA[warn] งบรายไตรมาส {field} 4 ไตรมาสถึง {mine[-1]}: Bigdata.com "
+                            f"{a:,.0f} vs Alpha Vantage {b:,.0f} {rec['currency']} "
+                            f"(ต่าง {abs(a / b - 1):.1%}) — ใช้ของ Bigdata.com")
+    return calls
+
+
 def run(ff, t, sec_currency, sec_fx, key, cache_dir, fetch_rate):
-    """Fetch (cached 7 days), build and apply. Returns AV calls spent. Never raises."""
-    from sources import alphavantage, yahoo
+    """Bigdata.com's quarters (the import file) first, else Alpha Vantage's (cached 7
+    days, mirrored to Drive, a refused day served from the last answer up to 100 days).
+    Returns AV calls spent. Never raises."""
+    from sources import alphavantage, quarterly_import as qi, yahoo
     # any base 6+ months old: interim_not_used (6-15 months) or stale_financials (more,
     # e.g. TSM on its FY2024 SEC base the day the FMP fallback could not run)
     if not any(d["code"] in ("interim_not_used", "stale_financials") for d in dataquality.assess(ff)):
         return 0
-    # no key is not a reason to stay silent (live 2026-10-25: the app was started
-    # without ALPHAVANTAGE_API_KEY and NVO fell back to its FY2025 base with no word);
-    # a cached answer still serves, and `cached` names the missing key otherwise
     calls, raw = 0, {}
     try:
-        for fn in alphavantage.STATEMENTS:
-            raw[fn], c = alphavantage.cached(
-                f"q_{fn.lower()}", t, key, lambda s, k, fn=fn: alphavantage.fetch_statement(fn, s, k),
-                cache_dir, ttl_days=alphavantage.STATEMENT_TTL_DAYS, priority=True)
-            calls += c
         try:
             yq = yahoo.parse_quarterly_timeseries(yahoo.fetch_quarterly_timeseries(t))
         except Exception as e:
             log.info("%s Yahoo quarterly failed: %s", t, e)
             yq = {}
+        rec = _import_record(t)
+        if rec and _from_import(ff, rec, yq, sec_currency, sec_fx, fetch_rate):
+            return _crosscheck(ff, t, rec, key, cache_dir)
+        # no key is not a reason to stay silent (live 2026-10-25); a cached answer still
+        # serves, and `cached` names the missing key otherwise
+        for fn in alphavantage.STATEMENTS:
+            raw[fn], c = alphavantage.cached(
+                f"q_{fn.lower()}", t, key, lambda s, k, fn=fn: alphavantage.fetch_statement(fn, s, k),
+                cache_dir, ttl_days=alphavantage.STATEMENT_TTL_DAYS, priority=True,
+                stale_ok_days=qi.STALE_MAX_DAYS)
+            calls += c
         refused = next((raw[fn]["_refused"] for fn in alphavantage.STATEMENTS
                         if isinstance(raw[fn], dict) and raw[fn].get("_refused")), None)
         if refused:
             ff.flags.append(f"QUARTERLY not used: {refused} {batch.RETRY_MARK}")
             return calls
+        stale = max((raw[fn].get("_stale_days") or 0) for fn in alphavantage.STATEMENTS)
         inc = alphavantage.parse_quarters(raw["INCOME_STATEMENT"])
         ccy = next((q["currency"] for _, q in sorted(inc.items(), reverse=True) if q.get("currency")), None)
         fx_rate = dataquality.fallback_rate(ccy, sec_currency, sec_fx, fetch_rate) if ccy else None
@@ -276,6 +346,9 @@ def run(ff, t, sec_currency, sec_fx, key, cache_dir, fetch_rate):
         if alt is None:
             ff.flags.append(f"QUARTERLY not used: {notes}")
             return calls
+        if stale:
+            notes = list(notes) + [f"Alpha Vantage ปฏิเสธวันนี้ ใช้คำตอบเดิมอายุ {stale} วัน "
+                                   f"(ใช้ได้ไม่เกิน {qi.STALE_MAX_DAYS} วัน)"]
         apply(ff, alt, notes, sec_currency, sec_fx, fetch_rate)
     except Exception as e:
         log.warning("%s quarterly base failed: %s", t, e)
