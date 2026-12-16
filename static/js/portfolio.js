@@ -29,7 +29,7 @@ function sourceNoteText(q){
   (q.source_notes||[]).forEach(n=>parts.push(n));
   // Alpha Vantage calls today (2026-12-16): the free 25/day ran out before the quarterly statements
   if(q.av){const k=Object.entries(q.av.by_kind||{}).map(([n,c])=>`${n} ${c}`).join(', ');
-    parts.push(`Alpha Vantage วันนี้ ${q.av.n}/${q.av.cap} ครั้ง`+(k?` (${k})`:'')+(q.av.last_refusal?` · ล่าสุดถูกปฏิเสธ: ${q.av.last_refusal}`:''));}
+    parts.push(`Alpha Vantage วันนี้ ${q.av.n}/${q.av.cap} ครั้ง`+(q.av.refused_by_av?' (AV ปฏิเสธก่อนครบ หยุดส่งจนรีเซ็ตเที่ยงคืนเวลานิวยอร์ก = 12:00 น. ไทยช่วงนี้)':'')+(k?` (${k})`:'')+(q.av.last_refusal?` · ล่าสุดถูกปฏิเสธ: ${q.av.last_refusal}`:''));}
   return parts.length?' · '+parts.join(' · '):'';
 }
 function renderQuota(q){

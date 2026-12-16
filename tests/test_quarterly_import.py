@@ -116,7 +116,7 @@ class Persist(unittest.TestCase):
     def test_b_counter_restored_from_drive_after_a_deploy(self):
         tmp = tempfile.mkdtemp()
         now = time.time()
-        day = dt.datetime.utcfromtimestamp(now).date().isoformat()
+        day = av.av_day(now)
         with mock.patch("sources.gdrive_store.drive_pull_json",
                         lambda n: {"date": day, "n": av.DAILY_CAP} if n == av.USAGE_FILE else None), \
              mock.patch("store_sync.schedule_push_named", lambda p, n: None):
@@ -154,3 +154,38 @@ class CrossCheck(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AvDay(unittest.TestCase):
+    """2026-12-16 live: the UTC counter read 6 while Alpha Vantage refused; its day is
+    US Eastern (21:09 and 08:54 Bangkok were the same Eastern day)."""
+
+    def test_av_day_is_us_eastern(self):
+        ev = dt.datetime(2026, 12, 15, 14, 9, tzinfo=dt.timezone.utc).timestamp()   # 21:09 BKK
+        mo = dt.datetime(2026, 12, 16, 1, 54, tzinfo=dt.timezone.utc).timestamp()   # 08:54 BKK
+        nn = dt.datetime(2026, 12, 16, 5, 1, tzinfo=dt.timezone.utc).timestamp()    # 12:01 BKK
+        self.assertEqual(av.av_day(ev), av.av_day(mo))
+        self.assertNotEqual(av.av_day(mo), av.av_day(nn))
+
+    def test_av_refusal_stops_further_requests_for_its_day(self):
+        tmp = tempfile.mkdtemp()
+        now = time.time()
+        sent = []
+        with mock.patch("sources.gdrive_store.drive_pull_json", lambda n: None), \
+             mock.patch("store_sync.schedule_push_named", lambda p, n: None):
+            av.cached("earnings", "MSFT", "k",
+                      lambda s, k: sent.append(s) or {"Information": "... 25 requests per day ..."},
+                      tmp, now=now, sleep=lambda s: None)
+            raw, calls = av.cached("q_cash_flow", "ASML", "k", lambda s, k: sent.append(s) or {"x": 1},
+                                   tmp, now=now, priority=True, sleep=lambda s: None)
+            u = av.usage(tmp, now)
+        self.assertEqual(sent, ["MSFT"])                         # ASML never sent
+        self.assertTrue(u["refused_by_av"] and u["n"] == av.DAILY_CAP)
+
+    def test_rate_limit_is_not_a_spent_day(self):
+        tmp = tempfile.mkdtemp()
+        with mock.patch("sources.gdrive_store.drive_pull_json", lambda n: None), \
+             mock.patch("store_sync.schedule_push_named", lambda p, n: None):
+            av.cached("earnings", "MSFT", "k", lambda s, k: {"Note": "1 request per second"},
+                      tmp, sleep=lambda s: None)
+            self.assertFalse(av.usage(tmp)["refused_by_av"])

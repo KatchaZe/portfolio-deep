@@ -234,18 +234,37 @@ def _log(cache_dir, now, kind, symbol, result):
     _write_json(path, {"calls": log[-LOG_KEEP:]}, mirror=True)
 
 
+def av_day(now):
+    """Alpha Vantage's day: its free quota resets at midnight US Eastern, not UTC
+    (2026-12-16: the 21:09 Bangkok refresh and the 08:54 one next morning fell in one
+    Eastern day, so the UTC counter read 6 while Alpha Vantage had already refused)."""
+    import datetime as _dt
+    from zoneinfo import ZoneInfo
+    return _dt.datetime.fromtimestamp(now, ZoneInfo("America/New_York")).date().isoformat()
+
+
+def _spent(cache_dir, now):
+    """Alpha Vantage itself said the day's quota is gone: stop sending for the rest of
+    its day (the counter is set to the cap), instead of 30 more refused requests."""
+    import os
+    _write_json(os.path.join(cache_dir, USAGE_FILE), {"date": av_day(now), "n": DAILY_CAP,
+                                                     "refused_by_av": True}, mirror=True)
+
+
 def usage(cache_dir, now=None):
     """{"date", "n", "cap", "calls": today's log lines} for the quota line."""
     import datetime as _dt
     import os
     import time
     now = time.time() if now is None else now
-    day = _dt.datetime.utcfromtimestamp(now).date().isoformat()
-    u = _read_json(os.path.join(cache_dir, USAGE_FILE)) or {}
-    calls = [c for c in (_read_json(os.path.join(cache_dir, LOG_FILE)) or {}).get("calls") or []
-             if str(c.get("at", "")).startswith(day)]
-    return {"date": day, "n": u.get("n", 0) if u.get("date") == day else 0, "cap": DAILY_CAP,
-            "calls": calls}
+    day = av_day(now)
+    u = _restore(os.path.join(cache_dir, USAGE_FILE)) or {}
+    calls = [c for c in (_restore(os.path.join(cache_dir, LOG_FILE)) or {}).get("calls") or []
+             if av_day(_dt.datetime.strptime(c["at"], "%Y-%m-%dT%H:%M:%SZ")
+                       .replace(tzinfo=_dt.timezone.utc).timestamp()) == day]
+    today = u.get("date") == day
+    return {"date": day, "n": u.get("n", 0) if today else 0, "cap": DAILY_CAP,
+            "refused_by_av": bool(today and u.get("refused_by_av")), "calls": calls}
 
 
 def _take_daily(cache_dir, now, priority=False):
@@ -253,7 +272,7 @@ def _take_daily(cache_dir, now, priority=False):
     import datetime as _dt
     import os
     path = os.path.join(cache_dir, USAGE_FILE)
-    day = _dt.datetime.utcfromtimestamp(now).date().isoformat()
+    day = av_day(now)
     u = _restore(path) or {}
     n = u.get("n", 0) if u.get("date") == day else 0
     if n >= (DAILY_CAP if priority else DAILY_CAP - RESERVED_FOR_PRIORITY):
@@ -301,6 +320,8 @@ def cached(kind, symbol, key, fetch, cache_dir, ttl_days=ESTIMATES_TTL_DAYS, now
         finally:
             _last_call[0] = time.time()
     why = refusal(data)
+    if why == "Alpha Vantage daily limit reached":
+        _spent(cache_dir, now)
     if why or not data:
         return stale_or(why or "Alpha Vantage returned nothing", 1)
     _write_json(path, {"at": now, "data": data}, mirror=persist)

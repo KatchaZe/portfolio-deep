@@ -171,7 +171,7 @@ def _av_usage():
         k = str(c.get("kind") or "?")
         kinds[k] = kinds.get(k, 0) + 1
     refused = [c for c in u["calls"] if c.get("result") != "ok"]
-    return {"n": u["n"], "cap": u["cap"], "by_kind": kinds,
+    return {"n": u["n"], "cap": u["cap"], "by_kind": kinds, "refused_by_av": u["refused_by_av"],
             "last_refusal": (refused[-1]["result"][:80] if refused else None)}
 
 
