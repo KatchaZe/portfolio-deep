@@ -115,6 +115,7 @@ function ledgerHTML(L){
   if((L.implied_deposits||[]).length)warn.push(`ซื้อเกินเงินสดที่บันทึก ${L.implied_deposits.length} ครั้ง (รวม ${money(L.implied_deposits.reduce((a,x)=>a+x.amount,0))}) — นับเป็นเงินฝากอัตโนมัติ; บันทึก DEPOSIT จริงพร้อมยอดบาทเพื่อให้เงินต้นบาทถูก`);
   if((L.unpriced||[]).length)warn.push('ยังไม่มีราคา: '+L.unpriced.join(', ')+' (คิดที่ต้นทุนไปก่อน — กด Run Daily)');
   if(th&&th.principal_estimated_usd>0)warn.push(`เงินต้น ${money(th.principal_estimated_usd)} ยังไม่มียอดบาท (ประเมินที่เรทวันนี้ ${nf(th.usdthb,2)}) — แก้ที่รายการ OPEN / DEPOSIT`);
+  (L.warnings||[]).forEach(w=>warn.push(w.message));
   const kpi1=kpisHTML([
     ['มูลค่าพอร์ต (NAV)',money(L.nav),'',`หุ้น ${money(L.invested_value)} · เงินสด ${money(L.cash)}`],
     ['เงินต้นสุทธิ',money(L.principal_usd),'',`= ${pctFixed(L.principal_share_pct)} ของพอร์ต`,'ต้นทุนยอดยกมา + เงินฝาก − เงินถอน'],
