@@ -139,7 +139,7 @@ BOOT_LOSS_LEVELS = (10, 20, 30)
 
 
 def bootstrap_var(port_returns, horizon_years=1.0, sims=BOOT_SIMS, block=BOOT_BLOCK,
-                  seed=BOOT_SEED, min_n=120):
+                  seed=BOOT_SEED, min_n=120, invested=1.0):
     """VaR/CVaR over the horizon from the realized daily portfolio returns, compounded.
 
     Scaling a one-day percentile by sqrt(252 * horizon) assumes days are independent;
@@ -149,7 +149,11 @@ def bootstrap_var(port_returns, horizon_years=1.0, sims=BOOT_SIMS, block=BOOT_BL
     demeaned first: the window's own drift (a bull run, a bear market) is luck, not
     risk, and would otherwise move the VaR by the window's return. Seeded, so the same
     history gives the same answer. Also reports the chance of losing more than each of
-    BOOT_LOSS_LEVELS percent over the horizon."""
+    BOOT_LOSS_LEVELS percent over the horizon.
+
+    `port_returns` are the invested book's; `invested` is its share of the whole
+    portfolio. Cash is held, not rebalanced daily, so the portfolio's horizon return
+    is invested x the book's compounded return."""
     import random
     rs = [r for r in (port_returns or []) if r is not None]
     n = len(rs)
@@ -169,7 +173,7 @@ def bootstrap_var(port_returns, horizon_years=1.0, sims=BOOT_SIMS, block=BOOT_BL
             for r in rs[k:k + min(block, left)]:
                 g *= 1 + r
             left -= block
-        out.append(g - 1)
+        out.append(invested * (g - 1))
     out.sort()
 
     def loss_at(q):
