@@ -1113,6 +1113,27 @@ def unfit_for_dcf(f):
     return None
 
 
+def _terminal_share_pct(anc):
+    """% of the primary model's value in its terminal value; None for a non-DCF anchor."""
+    method = (anc.method if anc else None) or ""
+    if method.startswith("Young-Company"):
+        return (anc.ydcf or {}).get("terminal_share_of_value_pct")
+    if method == "FCFF DCF":
+        return (anc.dcf or {}).get("terminal_share_pct")
+    return None
+
+
+def _expected_growth(anc, gr):
+    """Year-1 revenue growth the anchor's own model runs on (the card's DCF growth); the
+    engine's consensus growth for a non-DCF anchor."""
+    method = (anc.method if anc else None) or ""
+    if method.startswith("Young-Company"):
+        return ((anc.ydcf or {}).get("model") or {}).get("g_high")
+    if method == "FCFF DCF":
+        return ((anc.dcf or {}).get("inputs") or {}).get("g_high")
+    return gr.growth
+
+
 def not_rated_reasons(unc, anc, f):
     """Why this row cannot carry a rating (empty = it can). Any one is enough: the
     value range is Extreme; the fair value is the liquidation floor, not a going
@@ -1127,9 +1148,7 @@ def not_rated_reasons(unc, anc, f):
     y = (anc.ydcf if anc else None) or {}
     if young and y.get("floored"):
         out.append("fair value is the liquidation floor, not a going-concern value")
-    share = (y.get("terminal_share_of_value_pct") if young
-             else ((anc.dcf or {}).get("terminal_share_pct") if anc and method == "FCFF DCF"
-                   else None))
+    share = _terminal_share_pct(anc)
     if share is not None and share > TERMINAL_SHARE_UNRATABLE:
         out.append(f"terminal value is {share:g}% of the value (> {TERMINAL_SHARE_UNRATABLE:g}%)")
     unfit = unfit_for_dcf(f)
@@ -1178,7 +1197,15 @@ class DeepV82Engine(DeepEngine):
         _cycle_turn_verdict(f, pi.rdcf, priced_in)
         unc = uncertainty_mod.assess(
             scen, anc.ydcf,
-            floor="Very High" if anc.method.startswith("Young-Company") else None)
+            floor="Very High" if anc.method.startswith("Young-Company") else None,
+            trait_reasons=uncertainty_mod.traits(
+                _expected_growth(anc, gr), _terminal_share_pct(anc), getattr(f, "crp", None)))
+        if unc.get("trait_notches"):
+            # B4: one notch wider per company trait the model's own band does not carry
+            _add_flag(f, (f"uncertainty {unc['measured_rating']} -> {unc['notched_to']} "
+                          f"({'; '.join(unc['trait_notches'])}), so the rating needs MoS >= "
+                          f"{unc['add_min_mos']*100:.0f}% for BUY"
+                          + (f" (floor {unc['floored_by']})" if unc.get("floored_by") else "")))
         if _no_consensus(f, anc.value):
             # D24: no analyst revenue path - one notch more uncertainty is the only haircut
             unc = uncertainty_mod.bump(unc, "no consensus")
