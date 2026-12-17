@@ -189,3 +189,40 @@ class AvDay(unittest.TestCase):
             av.cached("earnings", "MSFT", "k", lambda s, k: {"Note": "1 request per second"},
                       tmp, sleep=lambda s: None)
             self.assertFalse(av.usage(tmp)["refused_by_av"])
+
+
+class OneOff(unittest.TestCase):
+    """NVO's real quarters (Bigdata.com file of 2026-12-17): Q1 2026 holds a DKK 26.8B
+    non-cash 340B provision reversal in sales and operating profit (Novo's 6-K)."""
+    NVO = [("2026-09-30", 79.19, 23.01, 16.74, 21.43, 4.69), ("2026-06-30", 78.49, 27.06, 20.99, 26.88, 5.89),
+           ("2026-03-31", 96.82, 59.62, 48.56, 62.17, 13.62), ("2025-12-31", 79.14, 31.74, 26.89, 34.19, 7.29),
+           ("2025-09-30", 74.98, 23.68, 20.01, 25.52, 5.51), ("2025-06-30", 76.86, 33.45, 26.50, 33.80, 7.30),
+           ("2025-03-31", 78.09, 38.79, 29.03, 37.03, 8.00), ("2024-12-31", 85.68, 36.74, 28.23, 35.56, 7.33)]
+
+    def _inc(self):
+        return {e: {"totalRevenue": r * 1e9, "operatingIncome": o * 1e9, "netIncome": n * 1e9,
+                    "incomeBeforeTax": b * 1e9, "incomeTaxExpense": t * 1e9}
+                for e, r, o, n, b, t in self.NVO}
+
+    def test_excess_close_to_disclosed_and_cut_from_both_lines(self):
+        from domain.facts import FinancialFacts
+        inc = self._inc()
+        w = quarterly.window(inc)
+        self.assertEqual(quarterly.spikes(inc, w), ["2026-03-31"])
+        alt = FinancialFacts("NVO")
+        names = {"revenue": "totalRevenue", "operating_income": "operatingIncome",
+                 "income_before_tax": "incomeBeforeTax", "net_income": "netIncome"}
+        for n, k in names.items():
+            alt.set(n, sum(inc[e][k] for e in w), "test")
+        rev0, oi0 = alt.revenue, alt.operating_income
+        note = quarterly._remove_one_off(alt, inc, w, "2026-03-31", "DKK", list(names))
+        cut = rev0 - alt.revenue
+        self.assertAlmostEqual(cut / 1e9, 26.8, delta=1.0)            # disclosed DKK 26.8B
+        self.assertAlmostEqual(oi0 - alt.operating_income, cut, delta=1)
+        self.assertAlmostEqual((96.82e9 - cut) / 1e9, 70.06, delta=1.0)  # Novo's adjusted sales
+        self.assertIn("หักรายการพิเศษไตรมาส 2026-03-31", note)
+
+    def test_label_names_the_source(self):
+        inc = self._inc()
+        ok, note = quarterly.yahoo_check(inc, quarterly.window(inc), {}, "Bigdata.com")
+        self.assertTrue(ok and "Bigdata.com only" in note and "Alpha Vantage" not in note)

@@ -83,7 +83,7 @@ def _close(a, b, tol):
     return abs(a / b - 1) <= tol
 
 
-def currency_check(inc, w, ccy):
+def currency_check(inc, w, ccy, label="Alpha Vantage"):
     """(ok, note). Every quarter in `w` reports `ccy`; one blank currency is tolerated
     when the rest agree and its revenue sits within 0.5-2x the previous quarter's."""
     blanks = [e for e in w if not inc[e].get("currency")]
@@ -98,22 +98,22 @@ def currency_check(inc, w, ccy):
         r0, r1 = inc[e].get("totalRevenue"), inc[prev[-1]].get("totalRevenue") if prev else None
         if not (r0 and r1 and 0.5 <= r0 / r1 <= 2):
             return False, f"quarter {e} carries no currency and its revenue is out of line"
-        return True, f"Alpha Vantage gives no currency for {e}; read as {ccy} like the other quarters"
+        return True, f"{label} gives no currency for {e}; read as {ccy} like the other quarters"
     return True, None
 
 
-def yahoo_check(inc, w, yq):
+def yahoo_check(inc, w, yq, label="Alpha Vantage"):
     """(ok, note) against Yahoo's quarters: each shared quarter within YAHOO_TOL."""
     shared = [e for e in w if e in (yq or {})]
     for e in shared:
         for mine, theirs in (("totalRevenue", "revenue"), ("operatingIncome", "operating_income")):
             a, b = inc[e].get(mine), yq[e].get(theirs)
             if a is not None and b is not None and not _close(a, b, YAHOO_TOL):
-                return False, f"{e} {theirs}: Alpha Vantage {a:,.0f} vs Yahoo {b:,.0f}"
+                return False, f"{e} {theirs}: {label} {a:,.0f} vs Yahoo {b:,.0f}"
     only = [e for e in w if e not in (yq or {})]
     if not shared:
-        return True, "no Yahoo quarter to cross-check (Alpha Vantage only)"
-    return True, (f"{', '.join(only)} from Alpha Vantage only (Yahoo not yet updated)" if only else None)
+        return True, f"no Yahoo quarter to cross-check ({label} only)"
+    return True, (f"{', '.join(only)} from {label} only (Yahoo not yet updated)" if only else None)
 
 
 def spikes(inc, w):
@@ -124,6 +124,37 @@ def spikes(inc, w):
     med = sorted(m.values())[1:3]
     med = sum(med) / 2
     return [e for e, v in m.items() if med > 0 and v > SPIKE * med]
+
+
+def _remove_one_off(alt, inc, w, e, ccy, moved):
+    """2026-12-17 (user decision): a quarter whose operating margin is over SPIKE x the
+    others' carries a one-time item (NVO Q1 2026: a DKK 26.8B 340B rebate-provision
+    reversal, non-cash, in both sales and operating profit). Damodaran values the
+    recurring base, so the excess over the other quarters' median margin is taken out of
+    revenue, operating income and pre-tax income (net income after that quarter's tax).
+    Measured on NVO: 26.2B removed vs 26.8B disclosed; adjusted sales 70.6B vs 70.1B.
+    If the item sat below revenue (an asset sale), revenue is cut too far: the note
+    names the amount so a reader can see it."""
+    def margin(q):
+        r, o = inc[q].get("totalRevenue"), inc[q].get("operatingIncome")
+        return o / r if r and o is not None else None
+    others = sorted(m for m in (margin(q) for q in w if q != e) if m is not None)
+    rev, oi = inc[e].get("totalRevenue"), inc[e].get("operatingIncome")
+    if len(others) < 2 or not rev or oi is None:
+        return f"operating margin in {e} is over {SPIKE}x the other quarters' (not removed: too few quarters)"
+    med = others[len(others) // 2] if len(others) % 2 else sum(others[len(others) // 2 - 1:len(others) // 2 + 1]) / 2
+    excess = oi - rev * med
+    if excess <= 0:
+        return f"operating margin in {e} is over {SPIKE}x the other quarters' (no excess to remove)"
+    ibt, tax = inc[e].get("incomeBeforeTax"), inc[e].get("incomeTaxExpense")
+    rate = min(max(tax / ibt, 0.0), 0.5) if ibt and tax is not None and ibt > 0 else 0.0
+    for name, cut in (("revenue", excess), ("operating_income", excess),
+                      ("income_before_tax", excess), ("net_income", excess * (1 - rate))):
+        if name in moved and getattr(alt, name, None) is not None:
+            alt.set(name, getattr(alt, name) - cut, alt.provenance.get(name, "") + f" less one-off {e}")
+    return (f"หักรายการพิเศษไตรมาส {e} ออก {excess / 1e9:,.1f} พันล้าน {ccy} จากรายได้และกำไรจากการดำเนินงาน "
+            f"(operating margin ไตรมาสนั้น {margin(e):.0%} เทียบไตรมาสอื่น {med:.0%}; ถ้ารายการนี้ไม่ได้อยู่ในรายได้ "
+            f"รายได้จะถูกหักเกิน)")
 
 
 # balance-sheet definitions tried in turn against the filed fiscal-year figure
@@ -170,10 +201,11 @@ def build(ff, inc, bs, cf, yq, ccy, fx_rate, label="Alpha Vantage", src_id="alph
     if not _close(rev_fy, local(ff.revenue), REVENUE_TOL):
         return None, (f"{label} FY revenue {rev_fy or 0:,.0f} does not reproduce the filed "
                       f"{local(ff.revenue) or 0:,.0f} {ccy}")
-    for chk in (currency_check(inc, w_now, ccy), yahoo_check(inc, w_now, yq)):
+    checks = (currency_check(inc, w_now, ccy, label), yahoo_check(inc, w_now, yq, label))
+    for chk in checks:
         if not chk[0]:
             return None, chk[1]
-    notes = [n for n in (currency_check(inc, w_now, ccy)[1], yahoo_check(inc, w_now, yq)[1]) if n]
+    notes = [n for _, n in checks if n]
     alt = FinancialFacts(ff.ticker)
     alt.currency, alt.fiscal_year = ccy, w_now[0]
     src = f"{src_id} quarterly TTM to {w_now[0]}"
@@ -219,11 +251,9 @@ def build(ff, inc, bs, cf, yq, ccy, fx_rate, label="Alpha Vantage", src_id="alph
                      f"definition): {', '.join(kept)}")
     for name in ("revenue", "operating_income"):
         if name not in moved:
-            return None, f"Alpha Vantage {name} does not reproduce the filed fiscal year"
-    sp = spikes(inc, w_now)
-    if sp:
-        notes.append(f"operating margin in {', '.join(sp)} is over {SPIKE}x the other quarters' "
-                     f"(a one-time gain is not removed)")
+            return None, f"{label} {name} does not reproduce the filed fiscal year"
+    for e in spikes(inc, w_now):
+        notes.append(_remove_one_off(alt, inc, w_now, e, ccy, moved))
     notes.append(f"TTM base to {w_now[0]} from quarterly statements: {', '.join(moved)}"
                  + (f"; not reproduced, cleared: {', '.join(skipped)}" if skipped else ""))
     return alt, notes

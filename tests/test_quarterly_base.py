@@ -56,11 +56,14 @@ class RealData(unittest.TestCase):
         self.assertAlmostEqual(ff.revenue / 1e9, (1493.425963 + 1270.38025 + 1134.10344 + 1055.976591) * 0.0307, delta=0.01)
         self.assertTrue(any("no currency for 2026-09-30; read as TWD" in n for n in notes))
 
-    def test_nvo_one_off_quarter_named_not_removed(self):
+    def test_nvo_one_off_quarter_removed_and_named(self):
+        # 2026-12-17: the 340B reversal in Q1 2026 (DKK 26.8B disclosed) is taken out
         ff, alt, notes, ok = run("NVO")
         self.assertTrue(ok)
         self.assertEqual(ff.fiscal_year, "2026-06-30")
-        self.assertTrue(any("2026-03-31" in n and "one-time gain is not removed" in n for n in notes))
+        note = next(n for n in notes if "2026-03-31" in n and "หักรายการพิเศษ" in n)
+        self.assertIn("DKK", note)
+        self.assertIn("less one-off 2026-03-31", ff.provenance["revenue"])
         # NVO's filed debt + IFRS 16 leases is reproduced by "total debt + leases"
         self.assertIn("total debt + leases", ff.provenance["total_debt"])
         self.assertIsNone(ff.operating_leases)
