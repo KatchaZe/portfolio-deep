@@ -87,6 +87,7 @@ CLOCK = {
     "receivables_prior": INSTANT, "inventory_prior": INSTANT,
     "accounts_payable_prior": INSTANT, "operating_leases_prior": INSTANT,
     "deferred_revenue_prior": INSTANT, "minority_interest": INSTANT,
+    "nonop_investments_to_assets": INSTANT,
 
     # --- fiscal-year series (newest first, NO date attached) ------------------
     "revenue_annuals": FY, "operating_income_annuals": FY, "rnd_annuals": FY,
@@ -174,6 +175,8 @@ UNIT = {
     # provenance record: the providers' own numbers as read, never FX-converted or scored
     "consensus_sources": TEXT,
     # dimensionless
+    # E4: investments / total assets on one balance sheet - currency-free by construction
+    "nonop_investments_to_assets": RATIO,
     "beta": RATIO, "beta_unlevered_industry": RATIO, "beta_industry": TEXT,
     "industry": TEXT, "country": TEXT, "damodaran_industry": TEXT, "industry_basis": TEXT,
     "industry_margin": RATIO, "industry_sales_to_capital": RATIO, "industry_debt_ratio": RATIO, "industry_kd_spread": RATIO, "crp": RATIO, "crp_basis": TEXT, "crp_mix": TEXT, "crp_mix_source": TEXT, "accounting_standard": TEXT, "growth_lt": RATIO, "fwd_growth_near": RATIO, "fwd_growth_far": RATIO,
