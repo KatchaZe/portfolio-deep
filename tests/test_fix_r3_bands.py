@@ -50,7 +50,7 @@ def test_a_large_holding_just_past_2pp_is_not_traded_for_0_35pp():
 
 def test_label_states_the_rule():
     _, out = _rows(0.04, 0.04)
-    assert out["band_label"] == ("band = min(2pp, 25% ของ target) → กลับ 87.5% ของ band"
+    assert out["band_label"] == ("band = min(2%, 25% ของ target) → กลับ 87.5% ของ band"
                                  " (Vanguard 200/175) · ไม่เทรดต่ำกว่า 0.5% ของพอร์ต"), out["band_label"]
 
 
