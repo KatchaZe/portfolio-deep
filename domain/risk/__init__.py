@@ -20,7 +20,7 @@ from .returns import (TRADING_DAYS, align_on_dates, align_pair, align_returns,
 from .covariance import (CRISIS_EQUITY_CORR, CRISIS_MIN_DAYS, CRISIS_MIN_DRAWDOWN, PROXY_VOL,
                          corr_from_cov, cov_matrix, crisis_cov, crisis_cov_measured,
                          crisis_days, crisis_pair_corr, crisis_window, hybrid_cov, ledoit_wolf,
-                         proxy_cov, shrink_to_psd)
+                         pairwise_cov, proxy_cov, shrink_to_constant_corr, shrink_to_psd)
 from .portfolio import (add_blocker, beta_risk_contribution, capital_weights, concentration,
                         diversification_ratio, diversification_score, effective_bets,
                         gap_coverage, group_exposure, portfolio_beta, portfolio_vol,

@@ -27,6 +27,9 @@ log = logging.getLogger("portfolio.risk_report")
 REFS = (("SPY", "S&P 500", "equity"), ("QQQ", "Nasdaq-100", "equity"),
         ("GLD", "Gold", "gold"), ("IBIT", "Bitcoin", "crypto"))
 MIN_REALIZED = 60           # returns per name before its realized history is trusted
+# [JUDG] below this share of the longest history, the common window is a short listing's
+# window and the matrix is built pairwise (review C3); above it, one common window
+SHORT_HISTORY_FRAC = 0.9
 
 
 # (substrings of the lower-cased sector, sleeve) in priority order; "tech" also
@@ -173,13 +176,26 @@ def _covariance(rdata, tickers, book):
     proxy correlation. Returns (cov, cov_mode, cov_tag, proxy_tickers, n_window, raw,
     shrinkage). On full history `cov` is the Ledoit-Wolf matrix (vol, risk contributions,
     sizing and targets read it) and `raw` the sample one (the Correlation tab and the
-    crisis regime show pairs as measured); otherwise both are the hybrid and shrinkage None."""
+    crisis regime show pairs as measured); otherwise both are the hybrid and shrinkage None.
+
+    When one name's history is much shorter than the rest (a new listing), the dates all
+    names share would cut every vol and correlation to it, so `raw` is pairwise instead:
+    each vol on its own history, each correlation on the pair's shared dates, repaired to
+    PSD, and `cov` shrinks it with the Ledoit-Wolf intensity of the common window."""
     have_realized = all((rdata.get(t, {}).get("n") or 0) >= MIN_REALIZED for t in tickers)
     aligned, align_mode = riskeng.align_on_dates(rdata, tickers)
     n_window = min((len(aligned[t]) for t in tickers if aligned[t]), default=0)
     if have_realized and n_window >= MIN_REALIZED:
-        raw = riskeng.cov_matrix(aligned, tickers)
         lw, delta = riskeng.ledoit_wolf(aligned, tickers)
+        longest = max(len(_series(rdata, t)[0]) for t in tickers)
+        if align_mode == "dates" and n_window < SHORT_HISTORY_FRAC * longest:
+            raw, repaired = riskeng.pairwise_cov({t: _series(rdata, t) for t in tickers}, tickers)
+            tag = f"[CALC, pairwise {n_window}-{longest} วัน{' + PSD repair' if repaired else ''}"
+            if lw is None:
+                return raw, "realized", tag + "]", [], n_window, raw, None
+            return (riskeng.shrink_to_constant_corr(raw, delta), "realized",
+                    f"{tag}, Ledoit-Wolf δ={delta:.2f}]", [], n_window, raw, round(delta, 3))
+        raw = riskeng.cov_matrix(aligned, tickers)
         if lw is None:
             return raw, "realized", "[CALC]", [], n_window, raw, None
         return lw, "realized", f"[CALC, Ledoit-Wolf δ={delta:.2f}]", [], n_window, raw, round(delta, 3)
