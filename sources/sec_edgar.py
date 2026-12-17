@@ -963,6 +963,35 @@ def _fresh(x, ladder, at):
     return best["val"] if best else None
 
 
+# Damodaran's equity bridge adds non-operating assets the operating cash flows do not
+# value: cross holdings in other companies (equity-method stakes, non-marketable equity,
+# noncurrent marketable securities). The aggregate balance-sheet line first, then the
+# equity-method line alone; both are book values (market value is not filed). Read as a
+# share of total assets on the SAME balance sheet, so the number carries no currency and
+# needs no FX step: the engine multiplies it by the (converted) total assets.
+NONOP_INVESTMENT_TAGS = ("LongTermInvestments",
+                         "InvestmentsInAffiliatesSubsidiariesAssociatesAndJointVentures",
+                         "EquityMethodInvestments",
+                         "InvestmentsAccountedForUsingEquityMethod")
+
+
+def _share_of_assets(x, ladder, at):
+    """The freshest ladder value (as _fresh picks it) over total assets at the same
+    balance-sheet date (+-6 days), or None when either side is missing."""
+    best = None
+    for t, p in _tag_units(ladder):
+        e = x.latest(t, p)
+        if not e or e.get("val") is None or not _recent(e.get("end"), at.ref_end):
+            continue
+        if best is None or (e.get("end") or "") > (best.get("end") or ""):
+            best = e
+    if best is None:
+        return None
+    assets, _ = x.instant_at_dates(("Assets",), [best["end"]])
+    a = assets.get(best["end"])
+    return round(best["val"] / a, 6) if a and a > 0 and best["val"] >= 0 else None
+
+
 PRIOR_TOLERANCE_DAYS = 45
 
 
@@ -1364,6 +1393,7 @@ FIELD_LADDERS = {
     # Noncontrolling interest at book, the latest balance sheet: a claim on the
     # consolidated firm that is not the common shareholder's (deducted like debt).
     "minority_interest": (_fresh, ("MinorityInterest", "MinorityInterestInConsolidatedSubsidiaries")),
+    "nonop_investments_to_assets": (_share_of_assets, NONOP_INVESTMENT_TAGS),
 }
 
 
@@ -2074,6 +2104,7 @@ POPULATED = (
     "equity_prior", "total_debt_prior", "cash_prior",
     "acquisitions_net", "deferred_revenue", "deferred_revenue_prior",
     "operating_leases", "operating_leases_prior", "minority_interest",
+    "nonop_investments_to_assets",   # a RATIO of two same-currency lines, never FX-converted
     "sbc",
     "shares_diluted_annuals",        # a COUNT, never FX-converted
     "receivables_prior", "inventory", "inventory_prior",
