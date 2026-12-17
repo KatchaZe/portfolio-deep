@@ -2172,17 +2172,24 @@ INORGANIC_ACQ_SHARE = 0.10
 NO_ACQUISITION_DATA = "ไม่มีข้อมูลการซื้อกิจการ — growth อาจรวม M&A"
 
 
+NTM_REBASE_NO_ANNUAL = ("consensus growth not re-cut to the TTM clock: no dated annual report "
+                        "to measure how far TTM runs past the fiscal year - year-1 growth may "
+                        "double-count growth already inside TTM")
+
+
 def _rebase_fraction(f):
     """How far into the next fiscal year the TTM base reaches, in years (0-1): the
-    latest reported period end against the last fiscal-year end."""
+    latest reported period end against the last fiscal-year end. None when it cannot
+    be measured (no dated annual revenue, no period end), which is not the same as 0
+    (TTM IS the fiscal year)."""
     ann = sorted(f.revenue_annuals_dated or [], reverse=True)
-    if not ann or not f.fiscal_year:
-        return 0.0
+    if not ann or not ann[0][1] or not f.fiscal_year:
+        return None
     try:
         fy0 = datetime.date.fromisoformat(str(ann[0][0])[:10])
         last = datetime.date.fromisoformat(str(f.fiscal_year)[:10])
     except ValueError:
-        return 0.0
+        return None
     return max(0.0, min(1.0, (last - fy0).days / 365.25))
 
 
@@ -2192,11 +2199,18 @@ def ntm_rebase(f, rows):
     report. Halfway through a year TTM already holds half of year 1's growth, and
     applying the whole of it again overstated revenue (LLY TTM is 1.22x FY2025, then
     +36% on top). Each year's revenue level is interpolated (geometrically) at the
-    TTM's offset, and growth is measured from the TTM itself. Analyst counts are kept."""
-    frac = _rebase_fraction(f)
-    ann = sorted(f.revenue_annuals_dated or [], reverse=True)
-    if frac < 0.05 or not rows or not f.revenue or not ann or not ann[0][1]:
+    TTM's offset, and growth is measured from the TTM itself. Analyst counts are kept.
+    Without a dated annual report the offset cannot be measured: the rows go through
+    as reported and the card says so (A8), instead of reading "unmeasured" as "aligned"."""
+    if not rows or not f.revenue:
         return rows
+    frac = _rebase_fraction(f)
+    if frac is None:
+        _add_flag(f, NTM_REBASE_NO_ANNUAL)
+        return rows
+    if frac < 0.05:
+        return rows
+    ann = sorted(f.revenue_annuals_dated or [], reverse=True)
     if any(g is None for g, _ in rows):
         rows = rows[:next(i for i, (g, _) in enumerate(rows) if g is None)]
         if not rows:
