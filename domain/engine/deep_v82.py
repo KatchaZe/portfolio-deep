@@ -170,9 +170,33 @@ NONOP_UNAVAILABLE = ("non-operating investments: SEC data has no long-term / equ
                      "left unvalued)")
 
 
+# Damodaran adds cross holdings to the equity bridge only when their income is NOT in the
+# operating income the DCF values. An insurer's (or a health plan's) investment portfolio
+# backs its claim reserves and its yield is in revenue, so adding the portfolio again
+# counts it twice (UNH: +$64 a share). A balance-sheet financial is valued on its book
+# equity, which already holds its investments. The app already treats a health plan's
+# short-term securities as operating capital, not cash (sources.industries).
+NONOP_OPERATING = ("non-operating investments: not added to equity value - this firm's "
+                   "investment portfolio backs its insurance reserves (float) and its "
+                   "income is already in revenue")
+
+
+def nonop_is_operating(f):
+    """True when the firm's long-term investments are operating capital, not cross
+    holdings: an insurance carrier or health plan (SEC SIC 6300-6399), a managed-care
+    name the app already treats this way, or a balance-sheet financial."""
+    from sources.industries import FINANCIAL_INDUSTRIES, securities_are_operating
+    return (float_funded(f)
+            or securities_are_operating(getattr(f, "ticker", None), getattr(f, "industry", None))
+            or getattr(f, "damodaran_industry", None) in FINANCIAL_INDUSTRIES)
+
+
 def _nonop(f):
     """Cross holdings at book (E4): their share of total assets on the filed balance
-    sheet times total assets; absent is zero (the bridge is unchanged)."""
+    sheet times total assets; absent is zero (the bridge is unchanged), and zero for a
+    firm whose investments are operating capital (nonop_is_operating)."""
+    if nonop_is_operating(f):
+        return 0.0
     share = getattr(f, "nonop_investments_to_assets", None)
     return share * f.total_assets if (share and f.total_assets and f.total_assets > 0) else 0.0
 
@@ -189,6 +213,10 @@ def _nonop_note(f, ctype):
     SEC data had no line for them. A financial is valued on its book equity, which
     already holds its investments, so it gets neither."""
     if ctype is CompanyType.FINANCIAL:
+        return
+    if nonop_is_operating(f):
+        if getattr(f, "nonop_investments_to_assets", None):
+            _add_flag(f, NONOP_OPERATING)
         return
     if getattr(f, "nonop_investments_to_assets", None) is None:
         _add_flag(f, NONOP_UNAVAILABLE)
