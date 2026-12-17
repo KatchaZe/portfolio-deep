@@ -17,16 +17,32 @@ Transactions (dicts, amounts in USD unless named):
 Average cost: a buy's cost and fee go into the position's cost; a sell realizes
 proceeds - fee - average cost x shares and leaves the average unchanged. A buy the
 cash on the ledger cannot pay for is funded by an implied deposit of the shortfall,
-listed so the owner can record the real one.
+listed so the owner can record the real one. A withdrawal of more than the cash on
+the ledger is refused when it is the entry being saved (`refuse_overdraw`); one already
+in the history is listed in `warnings`, so an old book still opens.
 
-Pure: no I/O, no clock.
+A price jump between two trades of one name by a split-like ratio, with no SPLIT
+between them, is listed in `warnings` (not refused: a real halving or doubling reads
+the same).
+
+Pure: no I/O. The one clock read is validate()'s default for `today`.
 """
 import datetime as dt
+import math
 
 TYPES = ("OPEN", "DEPOSIT", "WITHDRAW", "BUY", "SELL", "DIVIDEND", "SPLIT")
 TRADE = ("BUY", "SELL")
 EPS = 1e-9
 XIRR_MIN_DAYS = 30          # annualizing a few days' return says nothing
+NUMBERS = ("shares", "price", "fee", "amount", "thb", "ratio", "mkt_price", "withheld")
+# A date the server calls tomorrow is today in Bangkok (UTC+7) for 7 hours of the day.
+FUTURE_SLACK_DAYS = 1
+CASH_TOLERANCE = 1e-6       # float noise in a sum of cents, not money
+# Ratios of real splits (n-for-1, or 1-for-n reverse). A trade price this many times
+# below (or above) the name's previous trade, within SPLIT_TOLERANCE, looks like a
+# split nobody recorded. 3-for-2 is left out: a one-third move is too common.
+SPLIT_RATIOS = (2, 3, 4, 5, 6, 8, 10, 15, 20, 25, 30, 40, 50)
+SPLIT_TOLERANCE = 0.03
 
 
 class LedgerError(ValueError):
@@ -43,15 +59,23 @@ def ordered(txns):
     return sorted(txns, key=lambda x: (x["date"], rank.get(x["type"], 9), x.get("id", 0)))
 
 
-def validate(t):
-    """A transaction's own fields; raises LedgerError naming the problem."""
+def validate(t, today=None):
+    """A transaction's own fields; raises LedgerError naming the problem. `today`
+    (a date, the server's by default) bounds the date: up to FUTURE_SLACK_DAYS ahead."""
     typ = t.get("type")
     if typ not in TYPES:
         raise LedgerError(f"unknown type {typ!r}")
     try:
-        _d(t.get("date") or "")
+        day = _d(t.get("date") or "")
     except ValueError:
         raise LedgerError("date must be YYYY-MM-DD")
+    latest = (today or dt.date.today()) + dt.timedelta(days=FUTURE_SLACK_DAYS)
+    if day > latest:
+        raise LedgerError(f"date {day.isoformat()} is in the future (latest {latest.isoformat()})")
+    for k in NUMBERS:
+        v = t.get(k)
+        if isinstance(v, (int, float)) and not math.isfinite(v):
+            raise LedgerError(f"{k} must be a finite number, not {v}")
     need_ticker = typ in TRADE + ("DIVIDEND", "SPLIT") or (typ == "OPEN" and t.get("shares"))
     if need_ticker and not t.get("ticker"):
         raise LedgerError(f"{typ} needs a ticker")
@@ -73,14 +97,42 @@ def _pos():
             "invested": 0.0, "proceeds": 0.0, "open_value": 0.0}
 
 
-def replay(txns, withholding=0.0):
-    """Walk the ledger in order. Raises LedgerError on a sell of more than is held.
+def split_like(ratio):
+    """The split ratio (n for n-for-1, 1/n for 1-for-n) `ratio` is within
+    SPLIT_TOLERANCE of, else None."""
+    if not ratio or ratio <= 0:
+        return None
+    up = ratio if ratio >= 1 else 1 / ratio
+    for n in SPLIT_RATIOS:
+        if abs(up / n - 1) <= SPLIT_TOLERANCE:
+            return n if ratio >= 1 else 1 / n
+    return None
+
+
+def replay(txns, withholding=0.0, refuse_overdraw=()):
+    """Walk the ledger in order. Raises LedgerError on a sell of more than is held,
+    and on a withdrawal of more than the cash on the ledger when its id is in
+    `refuse_overdraw` (True: every withdrawal); any other such withdrawal is listed in
+    `warnings` (kind "overdrawn") so a book saved before this check still replays.
     `flows` are the external money moves ({date, amount, id}, + in): deposits,
     withdrawals and implied deposits; buys, sells and dividends stay inside the book."""
     pos, cash = {}, 0.0
     flows, trades, implied = [], [], []
     principal_usd, principal_thb, thb_missing = 0.0, 0.0, 0.0
     start, open_value = None, 0.0
+    last_px, warnings = {}, []          # ticker -> (date, last trade price in today's shares)
+
+    def seen_price(tk, day, px):
+        prev = last_px.get(tk)
+        last_px[tk] = (day, px)
+        n = split_like(prev[1] / px) if prev else None
+        if n is None:
+            return
+        kind = f"{n:g}-for-1" if n >= 1 else f"1-for-{1 / n:g}"
+        warnings.append({"date": day, "ticker": tk, "kind": "split?", "ratio": n,
+                         "message": f"{tk}: price {prev[1]:g} on {prev[0]} -> {px:g} on {day}, "
+                                    f"about a {kind} split, and no SPLIT is recorded between them"})
+
     for t in ordered(txns):
         typ, day = t["type"], t["date"]
         tk = (t.get("ticker") or "").upper()
@@ -97,6 +149,8 @@ def replay(txns, withholding=0.0):
                 p["open_value"] += mv
                 open_value += mv
                 principal_usd += cost
+                if t.get("mkt_price"):
+                    seen_price(tk, day, float(t["mkt_price"]))
             else:
                 amt = float(t.get("amount") or 0.0)
                 cash += amt
@@ -110,6 +164,11 @@ def replay(txns, withholding=0.0):
         elif typ in ("DEPOSIT", "WITHDRAW"):
             sign = 1 if typ == "DEPOSIT" else -1
             amt = float(t["amount"])
+            if sign < 0 and cash + CASH_TOLERANCE < amt:
+                msg = f"{day} WITHDRAW {amt:,.2f}: only {max(cash, 0.0):,.2f} cash on the ledger"
+                if refuse_overdraw is True or t.get("id") in (refuse_overdraw or ()):
+                    raise LedgerError(msg)
+                warnings.append({"date": day, "ticker": "", "kind": "overdrawn", "message": msg})
             cash += sign * amt
             principal_usd += sign * amt
             if t.get("thb"):
@@ -120,6 +179,7 @@ def replay(txns, withholding=0.0):
         elif typ == "BUY":
             p = pos.setdefault(tk, _pos())
             sh, px = float(t["shares"]), float(t["price"])
+            seen_price(tk, day, px)
             spend = sh * px + fee
             if cash + EPS < spend:
                 short = spend - max(cash, 0.0)
@@ -141,7 +201,10 @@ def replay(txns, withholding=0.0):
             sh, px = float(t["shares"]), float(t["price"])
             if not p or p["shares"] + EPS < sh:
                 held = p["shares"] if p else 0.0
-                raise LedgerError(f"{day} SELL {sh:g} {tk}: only {held:g} held")
+                n = split_like(sh / held) if held > EPS else None
+                hint = f" ({n:g}x the holding: a SPLIT not recorded?)" if n and n > 1 else ""
+                raise LedgerError(f"{day} SELL {sh:g} {tk}: only {held:g} held{hint}")
+            seen_price(tk, day, px)
             avg = p["cost"] / p["shares"]
             proceeds = sh * px - fee
             pnl = proceeds - avg * sh
@@ -169,7 +232,10 @@ def replay(txns, withholding=0.0):
             p = pos.get(tk)
             if p and p["shares"] > EPS:
                 p["shares"] *= float(t["ratio"])
-    return {"positions": pos, "cash": cash, "flows": flows, "trades": trades,
+            if tk in last_px:
+                d0, px0 = last_px[tk]
+                last_px[tk] = (d0, px0 / float(t["ratio"]))
+    return {"positions": pos, "cash": cash, "flows": flows, "trades": trades, "warnings": warnings,
             "implied_deposits": implied, "start": start, "open_value": open_value,
             "principal_usd": principal_usd, "principal_thb": principal_thb,
             "thb_missing_usd": thb_missing}
@@ -283,6 +349,7 @@ def view(book, prices, today, usdthb=None, nav_log=None):
             f"ขึ้นเมื่อ ledger ครบ {XIRR_MIN_DAYS} วัน (ตอนนี้ {span} วัน) — ผลตอบแทนช่วงสั้นทำเป็นรายปีไม่มีความหมาย",
         "positions": rows, "closed": _closed_stats(book["trades"]), "trades": book["trades"],
         "implied_deposits": book["implied_deposits"], "unpriced": unpriced,
+        "warnings": book["warnings"],
         "turnover_pct": _turnover(book["trades"], nav_log, start, today),
     }
     if usdthb:
