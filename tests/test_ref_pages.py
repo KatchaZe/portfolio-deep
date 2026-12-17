@@ -309,10 +309,12 @@ def test_ref_thresholds_equal_the_code():
     # Risk Desk
     _has("sizing", f"Sector cap {pc(RP.SECTOR_CAP)}% (band {pc(RP.SECTOR_CAP + RP.SECTOR_BAND)}%)",
          f"เกิน {pc(RP.SECTOR_CAP + RP.SECTOR_BAND)}%", f"pricing asset {pc(config.PRICING_ASSET_CAP)}%")
-    _has("targets", f"band {pc(TG.BAND_TRIGGER)} / {pc(TG.BAND_DEST)}%", f"{g(TG.TILT_PER_PP)} ต่อ 1 จุด",
+    _has("targets", f"band = min({pc(TG.BAND_TRIGGER_MAX)}%, {pc(TG.BAND_TRIGGER_FRAC)}% ของ target)",
+         f"{pc(TG.BAND_DEST_RATIO)}% ของ band", f"{pc(TG.MIN_TRADE)}% ของพอร์ต", f"{g(TG.TILT_PER_PP)} ต่อ 1 จุด",
          f"{g(TG.TILT_MIN)}–{g(TG.TILT_MAX)}",
          *(f"{r} {g(TG.UNCERTAINTY_SCALE[r])}" for r in ("Low", "Medium", "Very High", "Extreme")))
-    _has("rebalance", f"เกิน {pc(TG.BAND_TRIGGER)}%", f"ห่าง {pc(TG.BAND_DEST)}%")
+    _has("rebalance", f"min({pc(TG.BAND_TRIGGER_MAX)}%, {pc(TG.BAND_TRIGGER_FRAC)}% ของ target)",
+         f"ห่าง {pc(TG.BAND_DEST_RATIO)}% ของ band", f"{pc(TG.MIN_TRADE)}% ของพอร์ต")
     _has("stress", f"ช่วงละ {S.BOOT_BLOCK} วัน", f"{S.BOOT_SIMS:,} รอบ")
     # ledger, tax, costs
     _has("twr-xirr", f"ครบ {L.XIRR_MIN_DAYS} วัน")
