@@ -302,12 +302,13 @@ def _historical_var(rdata, tickers, weights, horizon_years):
                 "n": 0, "method": "historical (error)"}
 
 
-def _bootstrap_var(rdata, tickers, weights, horizon_years):
+def _bootstrap_var(rdata, tickers, weights, horizon_years, invested=1.0):
     """Horizon VaR from blocks of realized days, compounded (keeps volatility clusters
-    that the sqrt-of-time scaling of the historical VaR assumes away)."""
+    that the sqrt-of-time scaling of the historical VaR assumes away). `weights` are the
+    invested book's; the cash share is held, not rebalanced."""
     try:
         prets, _ = riskeng.portfolio_returns_dated(rdata, tickers, weights)
-        return riskeng.bootstrap_var(prets, horizon_years)
+        return riskeng.bootstrap_var(prets, horizon_years, invested=invested)
     except Exception:
         return {"var95_pct": None, "var99_pct": None, "cvar95_pct": None, "median_pct": None,
                 "p_loss": {}, "n": 0, "method": "bootstrap (error)"}
@@ -649,9 +650,12 @@ def build(s, fmp_key, quota_used, quota_cap, tolerance_pct, horizon_years,
     stress = riskeng.stress_test(w_total, betas, sectors, industries=book.industries)
     historical = _replay(w_total, betas, sectors, book.industries or {}, fetch_window)
     port_vol_total = port_vol * (1 - cash_frac)
-    var = riskeng.var_cvar(port_vol_total, horizon_years)
+    var_param = riskeng.var_cvar(port_vol_total, horizon_years)
     var_hist = _historical_var(rdata, tickers, w_total, horizon_years)
-    var_boot = _bootstrap_var(rdata, tickers, w_total, horizon_years)
+    var_boot = _bootstrap_var(rdata, tickers, weights, horizon_years, invested=1 - cash_frac)
+    # the headline (review B10): compounded blocks of real days; parametric is the
+    # comparison, and the headline only while the history is under the bootstrap's minimum
+    var = var_boot if var_boot.get("var95_pct") is not None else var_param
     reverse = riskeng.reverse_stress(w_total, betas, tolerance_pct)
     severe_dd = min([r["loss_pct"] for r in (stress + historical)], default=None)
 
@@ -735,7 +739,7 @@ def build(s, fmp_key, quota_used, quota_cap, tolerance_pct, horizon_years,
         "thb_view": thb,
         "rate_risk": rate_risk,
         "stress": {"hypothetical": stress, "historical": historical,
-                   "var": var, "var_hist": var_hist, "var_boot": var_boot, "reverse": reverse,
+                   "var": var, "var_param": var_param, "var_hist": var_hist, "reverse": reverse,
                    "tag": "[JUDG-SCENARIO] Illustrative, not a forecast"},
         "suitability": suit,
         "position_sizing": sizing,

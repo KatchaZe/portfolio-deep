@@ -181,12 +181,13 @@ function concentrationHTML(d,cv){
     <p class="note" style="margin:4px 0 0">Effective N = เชิงเศรษฐกิจถือจริงกี่ตัว · ENB = เดิมพันอิสระหลังคิด correlation (ยิ่งน้อยยิ่งกระจุก)</p>`;
 }
 function stressHTML(d){
-  const st=d.stress||{},vr=st.var||{},sc=scenariosWorstFirst(st);
+  const st=d.stress||{},vr=st.var||{},vp=st.var_param||{},sc=scenariosWorstFirst(st);
+  const boot=String(vr.method||'').startsWith('block bootstrap');   // the headline (B10)
   return hbarsHTML(sc.map(x=>({l:x.label,v:x.loss_pct,tok:lossTok(x.loss_pct),cls:x.loss_pct<0?'down':'',title:scenarioTitle(x)})),{fmt:v=>pctFixed(v),label:'ขาดทุนตาม scenario'})
-    +kpisHTML([['VaR 95%',pctFixed(vr.var95_pct),'down'],['VaR 99%',pctFixed(vr.var99_pct),'down'],['CVaR 95%',pctFixed(vr.cvar95_pct),'down'],
+    +(boot?bootVarHTML(vr):'<p class="note" style="margin:6px 0 0">Bootstrap VaR ต้องมี returns อย่างน้อย 120 วัน — ตัวเลขหลักจึงเป็น parametric</p>')
+    +kpisHTML([['Parametric VaR 95%',pctFixed(vp.var95_pct),'down'],['Parametric VaR 99%',pctFixed(vp.var99_pct),'down'],['Parametric CVaR 95%',pctFixed(vp.cvar95_pct),'down'],
       ...(st.var_hist&&st.var_hist.var95_pct!=null?[['Hist VaR 95%',pctFixed(st.var_hist.var95_pct),'down'],['Hist VaR 99%',pctFixed(st.var_hist.var99_pct),'down'],['Hist CVaR 95%',pctFixed(st.var_hist.cvar95_pct),'down']]:[])])
-    +(st.var_hist&&st.var_hist.var95_pct!=null?`<p class="note" style="margin:6px 0 0">Historical VaR (P1-7, S2/S4): จาก returns จริง ${st.var_hist.n} วัน — เห็น fat tail ตามที่เคยเกิด ไม่สมมุติ normal</p>`:'')
-    +bootVarHTML(st.var_boot)
+    +`<p class="note" style="margin:6px 0 0">เทียบ: parametric = สมมุติ normal จาก vol${st.var_hist&&st.var_hist.var95_pct!=null?` · Historical VaR (P1-7, S2/S4): จาก returns จริง ${st.var_hist.n} วัน — เห็น fat tail ตามที่เคยเกิด แต่คูณ √252`:''}</p>`
     +`<p class="note" style="margin:6px 0 0">${esc(st.tag||'')} · Reverse stress: ${esc((st.reverse&&st.reverse.note)||'—')} · β = ตัวเดียวกับที่ valuation ใช้ (bottom-up; หุ้นระยะเริ่มต้นใช้ regression ที่สูงกว่า) (business risk, S4)</p>`
     +betaTableHTML((d.meta||{}).beta_check);
 }
