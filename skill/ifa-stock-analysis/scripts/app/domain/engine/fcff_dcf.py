@@ -14,7 +14,9 @@ simple Ginzu: revenue growth, operating margin, sales-to-capital, cost of capita
     FCFF_t      = NOPAT_t - reinvest_t
     discount    WACC for years 1-5, then a straight line to the stable-phase WACC
     terminal    NOPAT_11 x (1 - g_stable / ROIC_stable) / (WACC_stable - g_stable)
-    equity      = PV(FCFF) + PV(terminal) + cash - debt (leases included)
+    equity      = PV(FCFF) + PV(terminal) + cash + non-operating investments (cross
+                  holdings at book: their income is not in the operating FCFF)
+                  - debt (leases included)
                   - minority interest (book; the consolidated FCFF is partly theirs)
     per share   = equity / diluted shares
 
@@ -33,7 +35,7 @@ def _lerp(a, b, frac):
 
 def value(*, revenue, margin_now, margin_target, g_high, g_stable, sales_to_capital,
           tax_now, tax_marginal, wacc, wacc_stable, roic_stable, cash, debt, shares,
-          minority_interest=0.0,
+          minority_interest=0.0, nonoperating_assets=0.0,
           margin_years=5, growth_path=None, fade_start_cap=None,
           high_years=HIGH_YEARS, total_years=TOTAL_YEARS, release_capital=True,
           margin_hold=0) -> Optional[dict]:
@@ -85,7 +87,8 @@ def value(*, revenue, margin_now, margin_target, g_high, g_stable, sales_to_capi
     tv = nopat_t1 * (1 - reinvest_rate) / (wacc_stable - g_stable)
     pv_tv = tv / disc
     firm = pv_sum + pv_tv
-    equity = firm + (cash or 0.0) - (debt or 0.0) - (minority_interest or 0.0)
+    equity = (firm + (cash or 0.0) + (nonoperating_assets or 0.0) - (debt or 0.0)
+              - (minority_interest or 0.0))
     per_share = equity / shares
     return {"per_share": round(per_share, 2) if per_share > 0 else None,
             "equity_value": round(equity, 0), "firm_value": round(firm, 0),
@@ -93,9 +96,11 @@ def value(*, revenue, margin_now, margin_target, g_high, g_stable, sales_to_capi
             "terminal_share_pct": round(pv_tv / firm * 100, 1) if firm > 0 else None,
             "terminal_reinvestment_rate": round(reinvest_rate, 3),
             "implied_roic_high": round(margin_target * (1 - tax_now) * sales_to_capital, 4),
+            # margins at 6 dp: the card rounds them to 0.1% again, and at 4 dp AMCX's
+            # 16.9458% became 0.1695 -> 17.0% beside the reverse DCF's 16.9% (E4)
             "inputs": {"g_high": round(explicit[0], 4), "g_stable": round(g_stable, 4),
                        "growth_path": [round(g, 4) for g in explicit],
-                       "margin_now": round(margin_now, 4), "margin_target": round(margin_target, 4),
+                       "margin_now": round(margin_now, 6), "margin_target": round(margin_target, 6),
                        "sales_to_capital": round(sales_to_capital, 3), "wacc": round(wacc, 4),
                        "wacc_stable": round(wacc_stable, 4), "roic_stable": round(roic_stable, 4),
                        "tax_now": round(tax_now, 4), "tax_marginal": round(tax_marginal, 4)},

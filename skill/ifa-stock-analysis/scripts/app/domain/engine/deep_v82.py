@@ -36,17 +36,29 @@ WACC_G_MIN_SPREAD = 0.03
 RD_LIFE = 5
 DEFAULT_KD_SPREAD = 0.013
 
-# Damodaran synthetic rating -> default spread, large non-financial firms, interest
+# Damodaran synthetic rating -> default spread, non-financial firms, interest
 # coverage = EBIT / interest. Vintage: January 2026
 # (pages.stern.nyu.edu/~adamodar/New_Home_Page/datafile/ratings.html). Refresh with the
 # annual January data update; the previous table sat 30-75 bp above it.
+# The page has two coverage -> rating tables, one for large firms and one for smaller,
+# riskier ones (market cap below $5 billion), which need more coverage for the same
+# rating; the spread of a rating is the same in both (B11).
 SYNTH_SPREAD_AS_OF = "2026-01"
-SYNTH_SPREAD = [
-    (8.50, 0.0040), (6.50, 0.0055), (5.50, 0.0070), (4.25, 0.0078),
-    (3.00, 0.0089), (2.50, 0.0111), (2.25, 0.0138), (2.00, 0.0184),
-    (1.75, 0.0275), (1.50, 0.0321), (1.25, 0.0509), (0.80, 0.0885),
-    (0.65, 0.1261), (0.20, 0.1600), (-1e9, 0.1900),
+RATING_SPREAD = {"AAA": 0.0040, "AA": 0.0055, "A+": 0.0070, "A": 0.0078, "A-": 0.0089,
+                 "BBB": 0.0111, "BB+": 0.0138, "BB": 0.0184, "B+": 0.0275, "B": 0.0321,
+                 "B-": 0.0509, "CCC": 0.0885, "CC": 0.1261, "C": 0.1600, "D": 0.1900}
+SMALL_FIRM_MCAP = 5e9
+SYNTH_RATING_LARGE = [
+    (8.50, "AAA"), (6.50, "AA"), (5.50, "A+"), (4.25, "A"), (3.00, "A-"), (2.50, "BBB"),
+    (2.25, "BB+"), (2.00, "BB"), (1.75, "B+"), (1.50, "B"), (1.25, "B-"), (0.80, "CCC"),
+    (0.65, "CC"), (0.20, "C"), (-1e9, "D"),
 ]
+SYNTH_RATING_SMALL = [
+    (12.50, "AAA"), (9.50, "AA"), (7.50, "A+"), (6.00, "A"), (4.50, "A-"), (4.00, "BBB"),
+    (3.50, "BB+"), (3.00, "BB"), (2.50, "B+"), (2.00, "B"), (1.50, "B-"), (1.25, "CCC"),
+    (0.80, "CC"), (0.50, "C"), (-1e9, "D"),
+]
+SYNTH_SPREAD = [(lb, RATING_SPREAD[r]) for lb, r in SYNTH_RATING_LARGE]
 
 TERMINAL_MARGIN_CAP = 0.40
 TERMINAL_MARGIN_FLOOR = 0.05
@@ -153,10 +165,37 @@ def _nci(f):
     return getattr(f, "minority_interest", None) or 0.0
 
 
+NONOP_UNAVAILABLE = ("non-operating investments: SEC data has no long-term / equity-method "
+                     "investment line - the equity bridge adds none (any cross holdings are "
+                     "left unvalued)")
+
+
+def _nonop(f):
+    """Cross holdings at book (E4): their share of total assets on the filed balance
+    sheet times total assets; absent is zero (the bridge is unchanged)."""
+    share = getattr(f, "nonop_investments_to_assets", None)
+    return share * f.total_assets if (share and f.total_assets and f.total_assets > 0) else 0.0
+
+
 def _enterprise_value(f, cap):
-    """EV of the firm the WACC priced: market cap + debt (leases included) - cash +
-    noncontrolling interest. One definition for the reverse DCF and the FCF yield."""
-    return cap.mcap + (cap.debt_eff or 0) - (f.cash or 0) + _nci(f)
+    """EV of the operating firm the WACC priced: market cap + debt (leases included) -
+    cash - non-operating investments + noncontrolling interest. One definition for the
+    reverse DCF and the FCF yield."""
+    return cap.mcap + (cap.debt_eff or 0) - (f.cash or 0) - _nonop(f) + _nci(f)
+
+
+def _nonop_note(f, ctype):
+    """Say what the equity bridge did with cross holdings: the amount it added, or that
+    SEC data had no line for them. A financial is valued on its book equity, which
+    already holds its investments, so it gets neither."""
+    if ctype is CompanyType.FINANCIAL:
+        return
+    if getattr(f, "nonop_investments_to_assets", None) is None:
+        _add_flag(f, NONOP_UNAVAILABLE)
+    elif _nonop(f) > 0:
+        _add_flag(f, (f"non-operating investments ${_nonop(f)/1e9:.2f}B (book, "
+                      f"{f.nonop_investments_to_assets*100:.1f}% of total assets) added to "
+                      f"equity value, taken out of enterprise value"))
 
 
 def _add_flag(f, note):
@@ -179,11 +218,14 @@ def cost_of_equity(rf, beta, crp=0.0):
     return rf + beta * (config.ERP + (crp or 0.0))
 
 
-def _spread_from_coverage(cov):
-    for lb, sp in SYNTH_SPREAD:
-        if cov >= lb:
-            return sp
-    return SYNTH_SPREAD[-1][1]
+def synthetic_rating(cov, market_cap=None):
+    """(rating, spread, table) from interest coverage: the small-firm table below
+    SMALL_FIRM_MCAP of market cap, the large-firm table otherwise (and when the market
+    cap is unknown)."""
+    small = market_cap is not None and 0 < market_cap < SMALL_FIRM_MCAP
+    table = SYNTH_RATING_SMALL if small else SYNTH_RATING_LARGE
+    rating = next((r for lb, r in table if cov >= lb), table[-1][1])
+    return rating, RATING_SPREAD[rating], ("small-firm" if small else "large-firm")
 
 
 TERMINAL_BETA_LO, TERMINAL_BETA_HI = 0.8, 1.2
@@ -209,8 +251,8 @@ def wacc_true(rf, beta, equity_mktcap, total_debt, cash, tax, interest_expense, 
     # an EBIT of exactly 0 is a measurement (worst coverage), not missing data
     if interest_expense and interest_expense > 0 and operating_income is not None:
         cov = operating_income / interest_expense
-        spread = _spread_from_coverage(cov)
-        note = f"Kd via coverage {cov:.1f}x"
+        rating, spread, table = synthetic_rating(cov, equity_mktcap)
+        note = f"Kd via coverage {cov:.1f}x ({rating}, {table} table)"
     else:
         spread = DEFAULT_KD_SPREAD
         note = "Kd via default spread (no interest data)"
@@ -527,7 +569,8 @@ def _fcff_path_pv(x, m, *, revenue, tax, g, roic_t, wacc_val, wacc_term, margin_
 
 def reverse_dcf(price, shares, revenue, rev_1y, total_debt, cash, wacc_val, g, tax, margin,
                 wacc_term=None, roic_term=None, market_cap=None, margin_now=None,
-                actual_growth=None, roic_now=None, minority_interest=0.0):
+                actual_growth=None, roic_now=None, minority_interest=0.0,
+                nonoperating_assets=0.0):
     """Full-path reverse DCF: solve the revenue CAGR x such that PV(FCFF years 1..H)
     + PV(terminal value) = enterprise value, i.e. what growth the market prices in.
 
@@ -547,7 +590,8 @@ def reverse_dcf(price, shares, revenue, rev_1y, total_debt, cash, wacc_val, g, t
     if not (price and shares and revenue) or wacc_val <= g or wacc_term <= g:
         return {"triggered": False}
     mcap = market_cap if (market_cap and market_cap > 0) else price * shares
-    ev = mcap + (total_debt or 0) - (cash or 0) + (minority_interest or 0)
+    ev = (mcap + (total_debt or 0) - (cash or 0) - (nonoperating_assets or 0)
+          + (minority_interest or 0))
 
     def implied(m):
         if m <= 0 or ev <= 0:
@@ -1113,6 +1157,27 @@ def unfit_for_dcf(f):
     return None
 
 
+def _terminal_share_pct(anc):
+    """% of the primary model's value in its terminal value; None for a non-DCF anchor."""
+    method = (anc.method if anc else None) or ""
+    if method.startswith("Young-Company"):
+        return (anc.ydcf or {}).get("terminal_share_of_value_pct")
+    if method == "FCFF DCF":
+        return (anc.dcf or {}).get("terminal_share_pct")
+    return None
+
+
+def _expected_growth(anc, gr):
+    """Year-1 revenue growth the anchor's own model runs on (the card's DCF growth); the
+    engine's consensus growth for a non-DCF anchor."""
+    method = (anc.method if anc else None) or ""
+    if method.startswith("Young-Company"):
+        return ((anc.ydcf or {}).get("model") or {}).get("g_high")
+    if method == "FCFF DCF":
+        return ((anc.dcf or {}).get("inputs") or {}).get("g_high")
+    return gr.growth
+
+
 def not_rated_reasons(unc, anc, f):
     """Why this row cannot carry a rating (empty = it can). Any one is enough: the
     value range is Extreme; the fair value is the liquidation floor, not a going
@@ -1127,9 +1192,7 @@ def not_rated_reasons(unc, anc, f):
     y = (anc.ydcf if anc else None) or {}
     if young and y.get("floored"):
         out.append("fair value is the liquidation floor, not a going-concern value")
-    share = (y.get("terminal_share_of_value_pct") if young
-             else ((anc.dcf or {}).get("terminal_share_pct") if anc and method == "FCFF DCF"
-                   else None))
+    share = _terminal_share_pct(anc)
     if share is not None and share > TERMINAL_SHARE_UNRATABLE:
         out.append(f"terminal value is {share:g}% of the value (> {TERMINAL_SHARE_UNRATABLE:g}%)")
     unfit = unfit_for_dcf(f)
@@ -1165,6 +1228,7 @@ class DeepV82Engine(DeepEngine):
         f, notes = facts, []
         ctype = _company_type(f)
         cap = _capital(f, rf, notes, ctype)
+        _nonop_note(f, ctype)
         acq, fcff = _reinvestment(f, cap.nopat, ctype)
         gr = _growth(f, cap, acq, rf, ctype)
         dil = _dilution(f, cap.mcap)
@@ -1178,7 +1242,15 @@ class DeepV82Engine(DeepEngine):
         _cycle_turn_verdict(f, pi.rdcf, priced_in)
         unc = uncertainty_mod.assess(
             scen, anc.ydcf,
-            floor="Very High" if anc.method.startswith("Young-Company") else None)
+            floor="Very High" if anc.method.startswith("Young-Company") else None,
+            trait_reasons=uncertainty_mod.traits(
+                _expected_growth(anc, gr), _terminal_share_pct(anc), getattr(f, "crp", None)))
+        if unc.get("trait_notches"):
+            # B4: one notch wider per company trait the model's own band does not carry
+            _add_flag(f, (f"uncertainty {unc['measured_rating']} -> {unc['notched_to']} "
+                          f"({'; '.join(unc['trait_notches'])}), so the rating needs MoS >= "
+                          f"{unc['add_min_mos']*100:.0f}% for BUY"
+                          + (f" (floor {unc['floored_by']})" if unc.get("floored_by") else "")))
         if _no_consensus(f, anc.value):
             # D24: no analyst revenue path - one notch more uncertainty is the only haircut
             unc = uncertainty_mod.bump(unc, "no consensus")
@@ -2064,6 +2136,7 @@ def _priced_in(f, cap, gr, rf, ctype=CompanyType.STANDARD):
         rdcf = reverse_dcf(price=f.price, shares=f.shares_diluted, revenue=f.revenue, rev_1y=rev_1y,
                            total_debt=cap.debt_eff or None, cash=f.cash, wacc_val=cap.wacc,
                            g=gr.g_stable, minority_interest=_nci(f),
+                           nonoperating_assets=_nonop(f),
                            tax=cap.tax, margin=tmargin, wacc_term=cap.wacc_term,
                            roic_term=gr.roic_term, market_cap=cap.mcap, margin_now=m_now,
                            # FY over FY, the rate Demand scores (not TTM over FY-2)
@@ -2172,17 +2245,24 @@ INORGANIC_ACQ_SHARE = 0.10
 NO_ACQUISITION_DATA = "ไม่มีข้อมูลการซื้อกิจการ — growth อาจรวม M&A"
 
 
+NTM_REBASE_NO_ANNUAL = ("consensus growth not re-cut to the TTM clock: no dated annual report "
+                        "to measure how far TTM runs past the fiscal year - year-1 growth may "
+                        "double-count growth already inside TTM")
+
+
 def _rebase_fraction(f):
     """How far into the next fiscal year the TTM base reaches, in years (0-1): the
-    latest reported period end against the last fiscal-year end."""
+    latest reported period end against the last fiscal-year end. None when it cannot
+    be measured (no dated annual revenue, no period end), which is not the same as 0
+    (TTM IS the fiscal year)."""
     ann = sorted(f.revenue_annuals_dated or [], reverse=True)
-    if not ann or not f.fiscal_year:
-        return 0.0
+    if not ann or not ann[0][1] or not f.fiscal_year:
+        return None
     try:
         fy0 = datetime.date.fromisoformat(str(ann[0][0])[:10])
         last = datetime.date.fromisoformat(str(f.fiscal_year)[:10])
     except ValueError:
-        return 0.0
+        return None
     return max(0.0, min(1.0, (last - fy0).days / 365.25))
 
 
@@ -2192,11 +2272,18 @@ def ntm_rebase(f, rows):
     report. Halfway through a year TTM already holds half of year 1's growth, and
     applying the whole of it again overstated revenue (LLY TTM is 1.22x FY2025, then
     +36% on top). Each year's revenue level is interpolated (geometrically) at the
-    TTM's offset, and growth is measured from the TTM itself. Analyst counts are kept."""
-    frac = _rebase_fraction(f)
-    ann = sorted(f.revenue_annuals_dated or [], reverse=True)
-    if frac < 0.05 or not rows or not f.revenue or not ann or not ann[0][1]:
+    TTM's offset, and growth is measured from the TTM itself. Analyst counts are kept.
+    Without a dated annual report the offset cannot be measured: the rows go through
+    as reported and the card says so (A8), instead of reading "unmeasured" as "aligned"."""
+    if not rows or not f.revenue:
         return rows
+    frac = _rebase_fraction(f)
+    if frac is None:
+        _add_flag(f, NTM_REBASE_NO_ANNUAL)
+        return rows
+    if frac < 0.05:
+        return rows
+    ann = sorted(f.revenue_annuals_dated or [], reverse=True)
     if any(g is None for g, _ in rows):
         rows = rows[:next(i for i, (g, _) in enumerate(rows) if g is None)]
         if not rows:
@@ -2488,6 +2575,28 @@ def _normal_margin(f):
     return own_normal_margin(_margin_history(f))
 
 
+ACQ_AMORT_UNAVAILABLE = ("amortization of acquired intangibles not filed "
+                         "(AmortizationOfIntangibleAssets): if the firm carries any, the DCF's "
+                         "target margin keeps it as a permanent cost")
+
+
+def _acq_amort_addback(f):
+    """(TTM add-back, 5-year median margin with each year's add-back) for the amortization
+    of acquired intangibles, as shares of revenue, or None when the TTM line is not filed.
+    A finite-life charge, not a permanent cost: the DCF's target margin is set before it.
+    A year whose amortization is not filed is left out of the median; with fewer than
+    OWN_NORMAL_MIN_YEARS such years the median is None (the caller keeps the reported one)."""
+    a = getattr(f, "acq_amortization_to_revenue", None)
+    if a is None:
+        return None
+    by_year = dict(getattr(f, "acq_amortization_to_revenue_annuals_dated", None) or [])
+    revd = sorted(f.revenue_annuals_dated or [], reverse=True)
+    hist = _margin_history(f) if f.operating_income_annuals_dated else []
+    ex = [(m + by_year[d]) if (m is not None and d in by_year) else None
+          for m, (d, _) in zip(hist, revd)]
+    return a, own_normal_margin(ex)
+
+
 COVERAGE_WARN_BELOW = 1.5     # E190: TTM EBIT / interest under this warns
 COVERAGE_TTM_WARN = ("ความสามารถชำระดอกเบี้ยจริงวันนี้ต่ำ: EBIT TTM ÷ ดอกเบี้ย = {ttm}× "
                      "(ต่ำกว่า 1.5×; ติดลบหรือเป็นศูนย์ = EBIT TTM ไม่พอจ่าย) "
@@ -2593,7 +2702,15 @@ def _margin_plan(f, ctype, m_adj=0.0, oi=None, moat=None):
     # median below; with no such median there is nothing to revert to
     if m_now <= 0 and (norm is None or norm <= 0):
         return None
-    target, t_label = _dcf_target_margin(f, m_now, norm, m_adj, moat)
+    # E5 (review R1): the DCF starts at today's reported margin and its target is set
+    # before the amortization of acquired intangibles, which runs off as they amortize
+    amort = _acq_amort_addback(f)
+    a, norm_ex = amort or (0.0, None)
+    target, t_label = _dcf_target_margin(f, m_now + a, norm_ex if norm_ex is not None else norm,
+                                         m_adj, moat)
+    if amort:
+        t_label += (f"; acquired-intangible amortization {a*100:.1f}% of revenue added back"
+                    + ("" if norm_ex is not None else " to today's margin only (too few years filed)"))
     return _MarginPlan(m_now, target, t_label, 5, 0.0, None)
 
 
@@ -2868,9 +2985,12 @@ def _dcf_inputs(f, cap, gr, ctype, rf):
                           f"margin the cycle is credited with"))
         _add_flag(f, (f"cyclical: operating margin {m_now*100:.1f}% reverts to its "
                       f"normalized {target*100:.1f}% over {years}y"))
-    elif abs(target - m_now) >= 0.005:
-        _add_flag(f, (f"margin target: today's {m_now*100:.1f}% moves to {target*100:.1f}% "
-                      f"over 5y ({t_label})"))
+    else:
+        if abs(target - m_now) >= 0.005:
+            _add_flag(f, (f"margin target: today's {m_now*100:.1f}% moves to {target*100:.1f}% "
+                          f"over 5y ({t_label})"))
+        if _acq_amort_addback(f) is None:
+            _add_flag(f, ACQ_AMORT_UNAVAILABLE)
     moat, moat_note = cap.moat, cap.moat_note
     high_years, total_years = MOAT_PERIODS[moat or "narrow"]
     g_path, g_src, g_basis = _dcf_revenue_growth(f, gr, cyc, weight if cyc is not None else 0.0,
@@ -2881,6 +3001,7 @@ def _dcf_inputs(f, cap, gr, ctype, rf):
               tax_now=cap.tax, tax_marginal=_MARGINAL_TAX, wacc=cap.wacc,
               wacc_stable=max(cap.wacc_term, gr.g_stable + 0.01), roic_stable=gr.roic_term,
               cash=f.cash, debt=cap.debt_eff, minority_interest=_nci(f),
+              nonoperating_assets=_nonop(f),
               shares=_quote_shares(f, cap), margin_years=years, fade_start_cap=GROWTH_CAP,
               release_capital=cyc is None,
               # E93: a cyclical's consensus years run at its start margin, then it
@@ -3122,7 +3243,8 @@ def _young_company_anchor(f, cap, fcff, gr, dil_rate, pi, own_target=None):
     cyc = cycle_of(f)
     try:
         ydcf = young_dcf.evaluate(
-            f, g_stable=gr.g_stable, minority_interest=_nci(f), wacc=cap.wacc,
+            f, g_stable=gr.g_stable, minority_interest=_nci(f), nonoperating_assets=_nonop(f),
+            wacc=cap.wacc,
             roic_term=gr.roic_term, invested_capital=cap.ic,
             debt_eff=cap.debt_eff, tax=cap.tax, target_margin=tmargin,
             target_margin_label=tm_label, annual_dilution=dil_rate, fcff=fcff,
