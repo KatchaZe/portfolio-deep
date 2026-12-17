@@ -21,6 +21,12 @@ The width cut-offs are [JUDG], set on the five fixture names (MSFT 0.31, NVO 0.3
 AVGO 0.53, ABBV 0.56, ORCL 1.07). A name with no range keeps the app's
 original bands ("Unrated").
 
+Company traits (B4, user decision 2026-12-17): the model's own band understates how wide
+the plausible range is for some kinds of firm, so the rating moves one notch wider for
+each of: expected revenue growth above 30%/yr, a terminal value above 80% of the value,
+a country risk premium above 3%. The notches go on the measured rating; the caller's
+floor (a young firm is at least Very High) then only lifts.
+
 Pure: no I/O.
 """
 
@@ -69,12 +75,37 @@ def rating(width):
 
 ORDER = ("Low", "Medium", "High", "Very High", "Extreme")
 
+TRAIT_GROWTH = 0.30              # expected revenue growth, per year
+TRAIT_TERMINAL_SHARE_PCT = 80.0  # terminal value as % of the value
+TRAIT_CRP = 0.03                 # country risk premium
 
-def assess(scenarios, young_dcf=None, floor=None):
-    """The uncertainty block a Valuation carries. `floor` is the lowest rating the
-    caller will accept (a pre-profit firm's range is never "Low"); it only lifts."""
+
+def traits(growth=None, terminal_share_pct=None, crp=None):
+    """The company traits present, one reason each. An input that is None is not a trait."""
+    out = []
+    if growth is not None and growth > TRAIT_GROWTH:
+        out.append(f"expected growth {growth*100:.0f}%/yr > {TRAIT_GROWTH*100:.0f}%")
+    if terminal_share_pct is not None and terminal_share_pct > TRAIT_TERMINAL_SHARE_PCT:
+        out.append(f"terminal value {terminal_share_pct:g}% of value > {TRAIT_TERMINAL_SHARE_PCT:g}%")
+    if crp is not None and crp > TRAIT_CRP:
+        out.append(f"country risk premium {crp*100:.2f}% > {TRAIT_CRP*100:.0f}%")
+    return out
+
+
+def assess(scenarios, young_dcf=None, floor=None, trait_reasons=()):
+    """The uncertainty block a Valuation carries. Each of `trait_reasons` (from traits())
+    moves a measured rating one notch wider, up to Extreme; an Unrated block has no
+    measured range to widen. `floor` is the lowest rating the caller will accept (a
+    pre-profit firm's range is never "Low"); it only lifts, after the notches."""
     width, basis = measure(scenarios, young_dcf)
-    r = rating(width)
+    r = measured = rating(width)
+    notched = []
+    if r in ORDER:
+        for why in trait_reasons:
+            if r == ORDER[-1]:
+                break
+            r = ORDER[ORDER.index(r) + 1]
+            notched.append(why)
     lifted = None
     if floor in ORDER and (r not in ORDER or ORDER.index(r) < ORDER.index(floor)):
         r, lifted = floor, floor
@@ -85,6 +116,10 @@ def assess(scenarios, young_dcf=None, floor=None):
             "bands_pct": [round(x * 100, 1) for x in b],
             "add_min_mos": b[1],
             "tag": "[JUDG] Morningstar uncertainty bands; width cut-offs set on fixtures"}
+    if notched:
+        out["measured_rating"] = measured
+        out["trait_notches"] = notched
+        out["notched_to"] = ORDER[ORDER.index(measured) + len(notched)]
     if lifted:
         out["floored_by"] = lifted
     return out
