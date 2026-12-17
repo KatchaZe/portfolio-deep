@@ -73,6 +73,13 @@ BAND_MAX_RATIO = 4.0
 # Every other blocked reason (p10 <= 0, equity <= 0, the liquidation floor) is weight 1;
 # p10 falling to 0 sends the ratio to infinity first, so that edge is continuous too.
 BAND_RAMP_LO = 3.0
+# B3: the year the operating margin reaches its target. It is a story input (Damodaran
+# picks it per company: how long until the business looks mature), not a law of the
+# model, so it is a parameter and the card shows what the value does when it moves.
+# The default is the whole explicit horizon, which is what the ramp always was.
+MARGIN_YEAR_DEFAULT = 10
+SENS_MARGIN_YEARS = (3, 5, 7, 10)
+SENS_TARGET_STEP = 0.05
 
 
 def survival_probability(cash, cfo, fcff, revenue):
@@ -131,11 +138,18 @@ def sales_to_capital(revenue, invested_capital, total_assets, cash):
     return clamped, f"{src} {base:.2f}"
 
 
+def _margin_year(d, n):
+    """The year the margin reaches its target, held to [1, horizon]."""
+    return max(1, min(n, int(d.get("margin_year") or n)))
+
+
 def going_concern(d):
-    """Forward FCFF build + Gordon terminal."""
+    """Forward FCFF build + Gordon terminal. The margin moves in a straight line from
+    today's to the target by `margin_year` (default: the last explicit year), then holds."""
     rev = d["current_revenue"]
     g_h, g_st = d["g_high"], d["g_stable"]
     n = int(d.get("horizon", 10))
+    m_year = _margin_year(d, n)
     cur_m, tgt_m = d["current_margin"], d["target_margin"]
     s2c, tax, wacc = d["sales_to_capital"], d["tax"], d["wacc"]
     # Damodaran: a young firm's cost of capital moves toward a mature firm's as it
@@ -153,7 +167,7 @@ def going_concern(d):
     pv_fcff, rev_prev, rows, disc = 0.0, rev, [], 1.0
     for t in range(1, n + 1):
         g_t = g_h + (g_st - g_h) * ((t - 1) / (n - 1)) if n > 1 else g_st
-        m_t = cur_m + (tgt_m - cur_m) * (t / n)
+        m_t = cur_m + (tgt_m - cur_m) * min(1.0, t / m_year)
         rev_t = rev_prev * (1 + g_t)
         ebit = rev_t * m_t
         if ebit <= 0:
@@ -248,6 +262,29 @@ def monte_carlo(d, n_sims=MC_SIMS, seed=MC_SEED, margin_span=MC_MARGIN_SPAN_ASSU
             "p90": round(pct(0.90), 2), "mean": round(statistics.mean(vals), 2)}
 
 
+def sensitivity(d, margin_cap=None, years=SENS_MARGIN_YEARS, step=SENS_TARGET_STEP):
+    """Failure-adjusted value per share (floored, as the point value is) against the
+    year the margin reaches its target (columns) and the target margin itself (rows:
+    target - step, target, target + step; a row above `margin_cap` is left out). The
+    cell at the model's own year and target is the card's point value."""
+    n = int(d.get("horizon", 10))
+    base_year = _margin_year(d, n)
+    yrs = sorted({y for y in years if 1 <= y <= n} | {base_year})
+    rows = []
+    for k in (-1, 0, 1):
+        tm = d["target_margin"] + k * step
+        if k and margin_cap is not None and tm > margin_cap + 1e-9:
+            continue
+        cells = []
+        for y in yrs:
+            gc = going_concern({**d, "target_margin": tm, "margin_year": y})
+            cells.append(None if gc is None else round(floored_value(
+                gc["going_concern_per_share"], d["p_survival"],
+                d.get("distress_value_per_share"))[0], 2))
+        rows.append({"target_margin_pct": round(tm * 100, 1), "base": k == 0, "values": cells})
+    return {"margin_years": yrs, "base_year": base_year, "rows": rows}
+
+
 def _held_to_industry(s2c, label, industry):
     """The firm's own sales-to-capital held inside [0.5x, 2x] its industry's, the
     band the FCFF DCF uses. A young firm's capital base is not its marginal one: RKLB
@@ -265,11 +302,13 @@ def evaluate(f, *, g_stable, wacc, roic_term, invested_capital, debt_eff, tax,
              target_margin, target_margin_label, annual_dilution, fcff,
              growth_fallback, target_margin_anchored=False, wacc_stable=None,
              tax_terminal=None, industry_s2c=None, growth_rows=None, minority_interest=0.0,
-             margin_cap=None):
+             margin_cap=None, margin_year=MARGIN_YEAR_DEFAULT):
     """Value a pre-profit company from a FinancialFacts. Returns a dict ready to
     hang off the Valuation, or None when the inputs cannot support a valuation.
     `margin_cap` holds both today's and the target margin at or below it (a cyclical's
-    peak line, E114), so a bigger peak never raises the value.
+    peak line, E114), so a bigger peak never raises the value. `margin_year` is the year
+    the margin reaches `target_margin` (B3); `sensitivity` in the result shows the value
+    against it and against the target margin.
 
     `promote` in the result says whether this number earned the right to become the
     row's anchor: only when the Monte Carlo band is tight enough to mean something
@@ -309,6 +348,7 @@ def evaluate(f, *, g_stable, wacc, roic_term, invested_capital, debt_eff, tax,
     distress = max(0.0, (f.cash or 0) - (debt_eff or 0) - nci) / f.shares_diluted
 
     d = {"current_revenue": f.revenue, "g_high": g_high, "g_stable": g_stable, "horizon": 10,
+         "margin_year": max(1, min(10, int(margin_year or MARGIN_YEAR_DEFAULT))),
          "current_margin": cur_margin, "target_margin": target_margin,
          "sales_to_capital": s2c, "tax": tax, "wacc": wacc, "roic_stable": roic_term,
          "wacc_stable": wacc_stable or wacc,
@@ -395,11 +435,13 @@ def evaluate(f, *, g_stable, wacc, roic_term, invested_capital, debt_eff, tax,
         # the exact going_concern() input, so scenario and priced-in solvers re-run
         # the SAME model with one input changed (domain/engine/scenarios.py)
         "model": {k: v for k, v in d.items() if isinstance(v, (int, float))},
+        "sensitivity": sensitivity(d, margin_cap=margin_cap),
         "inputs": {
             "g_high_pct": round(g_high * 100, 1), "g_high_src": g_src,
             "current_margin_pct": round(cur_margin * 100, 1),
             "target_margin_pct": round(target_margin * 100, 1),
             "target_margin_src": target_margin_label,
+            "margin_year": d["margin_year"],
             # P2-4: the band's width is an input too, so it is reported like any other
             "target_margin_sampled_pp": round(span * 100, 1),
             "target_margin_anchored": bool(target_margin_anchored),

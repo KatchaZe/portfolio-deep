@@ -112,7 +112,7 @@ function upsideCell(x){
 function youngPanel(x){
   const y=x.young_dcf; if(!y)return '';
   const surv=Math.round((y.p_survival||0)*100);
-  return `<div class="box">`+youngHeader(y,surv)+youngBand(y,y.monte_carlo||{},x.price)+youngChain(y,surv)+youngSurvivalRange(y)
+  return `<div class="box">`+youngHeader(y,surv)+youngBand(y,y.monte_carlo||{},x.price)+youngChain(y,surv)+youngSurvivalRange(y)+youngSensitivity(y)
     +((!y.promote||y.uncertain)?`<div class="note warnc">${y.promote?'ใช้เป็น FV หลักแต่ไม่แน่นอน (P ไม่เกินกลาง): ':''}${esc(y.blocked_reason||'')}</div>`:'')
     +pricedInLine(x)+`</div>`;
 }
@@ -120,7 +120,7 @@ function youngHeader(y,surv){
   const inp=y.inputs||{};
   const tipInputs=['Inputs (derive จากงบที่ยื่นจริงทั้งหมด):',
     `• growth ปีแรก ${inp.g_high_pct}% — ${inp.g_high_src||''}`,
-    `• margin ${inp.current_margin_pct}% → ${inp.target_margin_pct}% — ${inp.target_margin_src||''}`,
+    `• margin ${inp.current_margin_pct}% → ${inp.target_margin_pct}% ภายในปีที่ ${inp.margin_year??10} — ${inp.target_margin_src||''}`,
     `• sales-to-capital ${inp.sales_to_capital} — ${inp.sales_to_capital_src||''}`,
     `• survival ${surv}% — ${inp.p_survival_src||''}`,
     `• SBC dilution ${inp.annual_dilution_pct}%/ปี (อยู่ใน margin GAAP แล้ว ไม่หักซ้ำ) · WACC ${inp.wacc_pct}% · ROIC ปลายทาง ${inp.roic_stable_pct}%`,
@@ -154,6 +154,16 @@ function youngSurvivalRange(y){
   const lo=at(p-0.2), hi=at(p+0.2);
   return `<div class="note warnc" title="${esc('survival เป็นสมมติฐาน ไม่ใช่ข้อมูลที่ยื่น — Damodaran ใช้สถิติการล้มของ sector ปรับด้วย runway; ที่นี่ใช้ runway อย่างเดียว\n'+RUNWAY_TABLE)}">
     &#9888; survival ${Math.round(p*100)}% = สมมติฐาน (จาก cash runway) · ถ้า ${lo.q}% → <b>$${lo.v}</b> · ถ้า ${hi.q}% → <b>$${hi.v}</b> &#9432;</div>`;
+}
+// B3: when the margin reaches its target is a story input, so the card shows the value
+// against that year (columns) and against the target margin (rows); the base cell is the
+// point value above.
+function youngSensitivity(y){
+  const t=y.sensitivity; if(!t||!(t.margin_years||[]).length||!(t.rows||[]).length)return '';
+  const cell=(v,b)=>`<td class="n"${b?' style="font-weight:700"':''}>${v==null?MUTED_DASH:usd(v)}</td>`;
+  const body=t.rows.map(r=>`<tr><th scope="row" class="l" style="font-size:var(--t-sm);font-weight:${r.base?700:400}">${nf(r.target_margin_pct,1)}%</th>${r.values.map((v,i)=>cell(v,r.base&&t.margin_years[i]===t.base_year)).join('')}</tr>`).join('');
+  return `<div class="tw" tabindex="0" role="region" aria-label="ความไวของมูลค่าต่อปีที่ margin ถึงเป้า"><table><caption>มูลค่าต่อหุ้น ถ้า margin ถึงเป้าในปีที่ … (แถว = margin เป้าหมาย)</caption>
+    <thead><tr><th scope="col" class="l">margin เป้า</th>${t.margin_years.map(n=>`<th scope="col" class="n">ปี ${n}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table></div>`;
 }
 // value = p_survival × going concern + (1 − p_survival) × distress
 function youngChain(y,surv){
