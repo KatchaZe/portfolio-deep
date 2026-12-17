@@ -519,6 +519,7 @@ def _fx_usdthb(fetch_fx):
     except Exception as e:
         log.warning("USD/THB series unavailable: %s", e)
         return None
+    points = [p for p in (points or []) if p and p.get("d") and p.get("v") is not None]
     if len(points) < 3:
         return None
     return {"pair": "USD/THB", "as_of": points[-1]["d"], "source": "Yahoo THB=X", "points": points}
