@@ -18,6 +18,9 @@ from pipeline import prices, market_valuation, batch
 log = logging.getLogger("portfolio.daily")
 
 MARKET_KEY = "^MARKET"
+# SPY's adjusted series rides in the market payload from fetch to commit only: the NAV
+# log chains its total-return level from it, and the store never keeps it.
+SPY_ADJ_KEY = "_spy_adj"
 
 
 def spy_series(fmp_key):
@@ -114,6 +117,9 @@ def _market_overview(sp, prev_market=None):
     mkt["ret_12m"] = momentum.roc(sp["closes"], 252)
     mkt["as_of"] = sp["dates"][-1] if sp.get("dates") else None
     mkt["spy_close"] = sp["closes"][-1] if sp.get("closes") else None
+    mkt[SPY_ADJ_KEY] = {"dates": [str(d)[:10] for d in sp.get("dates") or []],
+                        "closes": list(sp.get("closes") or []),
+                        "dividend_adjusted": bool(sp.get("dividend_adjusted"))}
     # USD/THB last close, for the ledger's baht view; the previous one when Yahoo fails
     try:
         fx = yahoo.fetch_fx_series("THB=X", rng="5d")
@@ -174,14 +180,17 @@ def fetch_daily(tickers, fmp_key="", prev_market=None):
 def commit_daily(s, fetched):
     """STORE PHASE, merge momentum. Caller must hold store.LOCK.
     Returns the holdings tickers that were updated."""
+    spy_adj = None
     for t, m in fetched.items():
         if t == MARKET_KEY:
+            m = dict(m)
+            spy_adj = m.pop(SPY_ADJ_KEY, None)
             s["market"] = m
         else:
             s["momentum"][t] = m
     try:                               # the performance log must never break a commit
         from pipeline import performance
-        performance.record(s)
+        performance.record(s, spy_adj=spy_adj)
     except Exception as e:
         log.warning("performance snapshot failed: %s", e)
     return [t for t in fetched if t != MARKET_KEY]

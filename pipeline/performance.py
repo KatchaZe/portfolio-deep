@@ -7,6 +7,14 @@ record(s)  after a daily commit: append today's NAV (holdings at the close on fi
            close for SPY's date: a NAV of mixed days would book price moves as returns.
 view(s)    the summary the dashboard shows.
 
+Benchmark (review B8): "spy" is the close on the day, so it is price return only; the
+dividend drop on an ex-date reads as a loss. Each entry also carries "spy_tr", a SPY
+total-return level chained from the dividend-adjusted series the daily run fetched:
+spy_tr(d) = spy_tr(anchor) x adj(d) / adj(anchor), both closes from the same fetch.
+Older entries the fetch still covers are back-filled the same way. view() compares
+against total return only when every entry has a level; otherwise it keeps price
+return for the whole log and says so (benchmark="price_return"), never a mix.
+
 Flows: once the ledger runs, its deposits and withdrawals (and implied deposits for a
 buy the recorded cash could not pay), at the amounts recorded; buys, sells and
 dividends move money inside the book and are not flows. Before the ledger, edits via
@@ -26,8 +34,42 @@ def _price(s, t):
         m.get("price_date") or v2.get("price_date")
 
 
-def record(s):
-    """Append or update today's entry. Returns the entry, or None with nothing done."""
+def _adjusted_closes(spy_adj):
+    """{date: close} of a dividend-adjusted SPY series; {} for a split-only one (Stooq)."""
+    if not spy_adj or not spy_adj.get("dividend_adjusted"):
+        return {}
+    return {str(d)[:10]: c for d, c in zip(spy_adj.get("dates") or [], spy_adj.get("closes") or [])
+            if c}
+
+
+def _fill_total_return(log, day, spy_adj):
+    """Give the entries from the last usable anchor onward their SPY total-return level.
+    Idempotent: a re-run with the same fetch writes the same levels."""
+    earlier = [e for e in log if e["date"] < day]
+    if not earlier:
+        log[-1]["spy_tr"] = log[-1]["spy"]          # the level starts at the first close
+        return
+    adj = _adjusted_closes(spy_adj)
+    if not adj:
+        return
+    anchors = [e for e in earlier if e.get("spy_tr") and e["date"] in adj]
+    if anchors:
+        a = anchors[-1]
+        scale, targets = a["spy_tr"] / adj[a["date"]], [e for e in log if e["date"] > a["date"]]
+    elif not any(e.get("spy_tr") for e in earlier) and all(e["date"] in adj for e in earlier):
+        first = earlier[0]                          # a log from before B8: back-fill it all
+        scale, targets = first["spy"] / adj[first["date"]], log
+    else:
+        return
+    for e in targets:
+        if e["date"] in adj:
+            e["spy_tr"] = round(adj[e["date"]] * scale, 4)
+
+
+def record(s, spy_adj=None):
+    """Append or update today's entry. Returns the entry, or None with nothing done.
+    `spy_adj` is the SPY series the daily run fetched ({dates, closes,
+    dividend_adjusted}); without it today's entry waits for a later run's level."""
     perf = s.setdefault("performance", {})
     log = perf.setdefault("nav", [])
     market = s.get("market") or {}
@@ -66,6 +108,7 @@ def record(s):
                  "spy": spy}
         log.append(entry)
         del log[:-MAX_ENTRIES]
+    _fill_total_return(log, day, spy_adj)
     perf["pending_flow"], perf["pending_shares"] = 0.0, {}
     perf["booked_flows"] = (perf.get("booked_flows") or []) + new_ids
     return entry
@@ -73,7 +116,17 @@ def record(s):
 
 def view(s):
     log = ((s.get("performance") or {}).get("nav")) or []
-    out = perf_mod.summary(log)
+    rows = [e for e in log if e.get("nav") and e["nav"] > 0]
+    missing = sum(1 for e in rows if not e.get("spy_tr"))
+    if rows and not missing:
+        out = perf_mod.summary([dict(e, spy=e["spy_tr"]) for e in log])
+        out["benchmark"] = "total_return"
+    else:
+        out = perf_mod.summary(log)
+        out["benchmark"] = "price_return"
+        if rows:
+            out["benchmark_note"] = (f"SPY แบบราคาอย่างเดียว (ไม่รวมปันผล): {missing} จาก {len(rows)} วัน"
+                                     " ยังไม่มีระดับ total return")
     out["max_drawdown_pct"] = ledger_mod.max_drawdown(log)
     return out
 
