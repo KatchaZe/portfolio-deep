@@ -36,7 +36,7 @@ BAND_TRIGGER_MAX, BAND_TRIGGER_FRAC = 0.02, 0.25
 BAND_DEST_RATIO = 0.875
 MIN_TRADE = 0.005
 
-BAND_LABEL = (f"band = min({BAND_TRIGGER_MAX * 100:g}pp, {BAND_TRIGGER_FRAC * 100:g}% ของ target)"
+BAND_LABEL = (f"band = min({BAND_TRIGGER_MAX * 100:g}%, {BAND_TRIGGER_FRAC * 100:g}% ของ target)"
               f" → กลับ {BAND_DEST_RATIO * 100:g}% ของ band (Vanguard 200/175)"
               f" · ไม่เทรดต่ำกว่า {MIN_TRADE * 100:g}% ของพอร์ต")
 
