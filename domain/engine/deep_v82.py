@@ -2575,6 +2575,28 @@ def _normal_margin(f):
     return own_normal_margin(_margin_history(f))
 
 
+ACQ_AMORT_UNAVAILABLE = ("amortization of acquired intangibles not filed "
+                         "(AmortizationOfIntangibleAssets): if the firm carries any, the DCF's "
+                         "target margin keeps it as a permanent cost")
+
+
+def _acq_amort_addback(f):
+    """(TTM add-back, 5-year median margin with each year's add-back) for the amortization
+    of acquired intangibles, as shares of revenue, or None when the TTM line is not filed.
+    A finite-life charge, not a permanent cost: the DCF's target margin is set before it.
+    A year whose amortization is not filed is left out of the median; with fewer than
+    OWN_NORMAL_MIN_YEARS such years the median is None (the caller keeps the reported one)."""
+    a = getattr(f, "acq_amortization_to_revenue", None)
+    if a is None:
+        return None
+    by_year = dict(getattr(f, "acq_amortization_to_revenue_annuals_dated", None) or [])
+    revd = sorted(f.revenue_annuals_dated or [], reverse=True)
+    hist = _margin_history(f) if f.operating_income_annuals_dated else []
+    ex = [(m + by_year[d]) if (m is not None and d in by_year) else None
+          for m, (d, _) in zip(hist, revd)]
+    return a, own_normal_margin(ex)
+
+
 COVERAGE_WARN_BELOW = 1.5     # E190: TTM EBIT / interest under this warns
 COVERAGE_TTM_WARN = ("ความสามารถชำระดอกเบี้ยจริงวันนี้ต่ำ: EBIT TTM ÷ ดอกเบี้ย = {ttm}× "
                      "(ต่ำกว่า 1.5×; ติดลบหรือเป็นศูนย์ = EBIT TTM ไม่พอจ่าย) "
@@ -2680,7 +2702,15 @@ def _margin_plan(f, ctype, m_adj=0.0, oi=None, moat=None):
     # median below; with no such median there is nothing to revert to
     if m_now <= 0 and (norm is None or norm <= 0):
         return None
-    target, t_label = _dcf_target_margin(f, m_now, norm, m_adj, moat)
+    # E5 (review R1): the DCF starts at today's reported margin and its target is set
+    # before the amortization of acquired intangibles, which runs off as they amortize
+    amort = _acq_amort_addback(f)
+    a, norm_ex = amort or (0.0, None)
+    target, t_label = _dcf_target_margin(f, m_now + a, norm_ex if norm_ex is not None else norm,
+                                         m_adj, moat)
+    if amort:
+        t_label += (f"; acquired-intangible amortization {a*100:.1f}% of revenue added back"
+                    + ("" if norm_ex is not None else " to today's margin only (too few years filed)"))
     return _MarginPlan(m_now, target, t_label, 5, 0.0, None)
 
 
@@ -2955,9 +2985,12 @@ def _dcf_inputs(f, cap, gr, ctype, rf):
                           f"margin the cycle is credited with"))
         _add_flag(f, (f"cyclical: operating margin {m_now*100:.1f}% reverts to its "
                       f"normalized {target*100:.1f}% over {years}y"))
-    elif abs(target - m_now) >= 0.005:
-        _add_flag(f, (f"margin target: today's {m_now*100:.1f}% moves to {target*100:.1f}% "
-                      f"over 5y ({t_label})"))
+    else:
+        if abs(target - m_now) >= 0.005:
+            _add_flag(f, (f"margin target: today's {m_now*100:.1f}% moves to {target*100:.1f}% "
+                          f"over 5y ({t_label})"))
+        if _acq_amort_addback(f) is None:
+            _add_flag(f, ACQ_AMORT_UNAVAILABLE)
     moat, moat_note = cap.moat, cap.moat_note
     high_years, total_years = MOAT_PERIODS[moat or "narrow"]
     g_path, g_src, g_basis = _dcf_revenue_growth(f, gr, cyc, weight if cyc is not None else 0.0,

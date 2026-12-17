@@ -99,6 +99,10 @@ class FinancialFacts:
     # E4: cross holdings (long-term / equity-method investments) at book, as a share of
     # total assets on the same balance sheet; the engine adds share x total_assets to equity
     nonop_investments_to_assets: Optional[float] = None
+    # E5: amortization of acquired intangibles / revenue: TTM over TTM revenue, and per
+    # fiscal year [[FY_end, ratio]] newest first; the DCF's target margin adds it back
+    acq_amortization_to_revenue: Optional[float] = None
+    acq_amortization_to_revenue_annuals_dated: list = field(default_factory=list)
 
     # cash flow
     capex: Optional[float] = None
