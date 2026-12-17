@@ -346,7 +346,7 @@ def ledger_save(s, txn):
     else:
         t["id"] = int(led.get("next_id") or (max([x["id"] for x in txns], default=0) + 1))
         txns.append(t)
-    L.replay(txns, config.DIVIDEND_WITHHOLDING)            # raises before anything is kept
+    L.replay(txns, config.DIVIDEND_WITHHOLDING, refuse_overdraw=(t["id"],))   # raises before anything is kept
     store_sync.mark_local_edit()
     led["txns"] = txns
     led["next_id"] = max(int(led.get("next_id") or 0), t["id"] + 1)

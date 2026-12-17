@@ -38,13 +38,16 @@ def test_withdraw_beyond_cash_refused():
     tx = [{"id": 1, "type": "DEPOSIT", "date": "2026-01-02", "amount": 1000.0},
           {"id": 2, "type": "BUY", "date": "2026-01-03", "ticker": "AAA", "shares": 5, "price": 100},
           {"id": 3, "type": "WITHDRAW", "date": "2026-01-04", "amount": 600.0}]
-    err = _refused(L.replay, tx)
+    err = _refused(L.replay, tx, refuse_overdraw=True)
     check(err is not None and "only 500.00 cash" in err, "withdraw 600 with 500 cash -> LedgerError naming the cash", str(err))
     ok = tx[:2] + [{"id": 3, "type": "WITHDRAW", "date": "2026-01-04", "amount": 500.0}]
-    check(_refused(L.replay, ok) is None and abs(L.replay(ok)["cash"]) < 1e-9, "withdrawing exactly the cash is fine")
+    check(_refused(L.replay, ok, refuse_overdraw=True) is None and abs(L.replay(ok)["cash"]) < 1e-9, "withdrawing exactly the cash is fine")
     same_day = tx[:2] + [{"id": 3, "type": "SELL", "date": "2026-01-04", "ticker": "AAA", "shares": 5, "price": 100},
                          {"id": 4, "type": "WITHDRAW", "date": "2026-01-04", "amount": 1000.0}]
-    check(_refused(L.replay, same_day) is None, "a same-day sell funds the withdrawal (withdrawals replay last)")
+    check(_refused(L.replay, same_day, refuse_overdraw=True) is None, "a same-day sell funds the withdrawal (withdrawals replay last)")
+
+    old = L.replay(tx)                       # saved before this check: still replays, with a warning
+    check([w["kind"] for w in old["warnings"]] == ["overdrawn"], "an overdrawn withdrawal already in the history -> warning, not a crash", str(old["warnings"]))
 
     import app
     import store_sync
@@ -127,10 +130,10 @@ def test_oversell_names_missing_split():
     print("5 selling a split multiple of the holding names the SPLIT")
     tx = [{"id": 1, "type": "BUY", "date": "2026-01-03", "ticker": "AAA", "shares": 10, "price": 400},
           {"id": 2, "type": "SELL", "date": "2026-06-01", "ticker": "AAA", "shares": 40, "price": 100}]
-    err = _refused(L.replay, tx)
+    err = _refused(L.replay, tx, refuse_overdraw=True)
     check(err is not None and "only 10 held" in err and "SPLIT not recorded" in err, "4x the holding -> hint", str(err))
     tx[1]["shares"] = 13
-    err = _refused(L.replay, tx)
+    err = _refused(L.replay, tx, refuse_overdraw=True)
     check(err is not None and "SPLIT" not in err, "an ordinary oversell -> no hint", str(err))
 
 

@@ -18,7 +18,8 @@ Average cost: a buy's cost and fee go into the position's cost; a sell realizes
 proceeds - fee - average cost x shares and leaves the average unchanged. A buy the
 cash on the ledger cannot pay for is funded by an implied deposit of the shortfall,
 listed so the owner can record the real one. A withdrawal of more than the cash on
-the ledger is refused, the same as a sell of more shares than are held.
+the ledger is refused when it is the entry being saved (`refuse_overdraw`); one already
+in the history is listed in `warnings`, so an old book still opens.
 
 A price jump between two trades of one name by a split-like ratio, with no SPLIT
 between them, is listed in `warnings` (not refused: a real halving or doubling reads
@@ -108,9 +109,11 @@ def split_like(ratio):
     return None
 
 
-def replay(txns, withholding=0.0):
-    """Walk the ledger in order. Raises LedgerError on a sell of more than is held
-    and on a withdrawal of more than the cash on the ledger.
+def replay(txns, withholding=0.0, refuse_overdraw=()):
+    """Walk the ledger in order. Raises LedgerError on a sell of more than is held,
+    and on a withdrawal of more than the cash on the ledger when its id is in
+    `refuse_overdraw` (True: every withdrawal); any other such withdrawal is listed in
+    `warnings` (kind "overdrawn") so a book saved before this check still replays.
     `flows` are the external money moves ({date, amount, id}, + in): deposits,
     withdrawals and implied deposits; buys, sells and dividends stay inside the book."""
     pos, cash = {}, 0.0
@@ -162,7 +165,10 @@ def replay(txns, withholding=0.0):
             sign = 1 if typ == "DEPOSIT" else -1
             amt = float(t["amount"])
             if sign < 0 and cash + CASH_TOLERANCE < amt:
-                raise LedgerError(f"{day} WITHDRAW {amt:,.2f}: only {max(cash, 0.0):,.2f} cash on the ledger")
+                msg = f"{day} WITHDRAW {amt:,.2f}: only {max(cash, 0.0):,.2f} cash on the ledger"
+                if refuse_overdraw is True or t.get("id") in (refuse_overdraw or ()):
+                    raise LedgerError(msg)
+                warnings.append({"date": day, "ticker": "", "kind": "overdrawn", "message": msg})
             cash += sign * amt
             principal_usd += sign * amt
             if t.get("thb"):
