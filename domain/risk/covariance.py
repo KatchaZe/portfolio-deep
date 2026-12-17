@@ -4,7 +4,7 @@ the crisis regime. Annualized throughout; matrices are list-of-lists in ticker o
 """
 import math
 
-from .returns import TRADING_DAYS, align_returns, annualized_vol, pair_corr, tail_cov
+from .returns import TRADING_DAYS, align_pair, align_returns, annualized_vol, pair_corr, tail_cov
 
 # Coarse asset-class annual vol for names with no price history. [JUDG-PROXY], caller tags.
 PROXY_VOL = {
@@ -95,6 +95,44 @@ def hybrid_cov(returns_by_ticker, tickers, proxy_vols, asset_class,
     R = shrink_to_psd(R)
     C = [[R[i][j] * vols[i] * vols[j] for j in range(n)] for i in range(n)]
     return C, [t for t in tickers if has[t]]
+
+
+def pairwise_cov(series, tickers):
+    """Covariance when the names' histories differ in length (review C3): each name's
+    vol on its own full dated history, each pair's correlation on the dates the pair
+    shares (pairwise-complete), then shrink_to_psd on the correlation matrix.
+
+    The common-window sample matrix cut every name to the shortest history, so one new
+    listing with 80 days of returns put 80-day vols and correlations on every holding.
+    Here only the pairs touching the short name use its short window. `series` is
+    {ticker: (returns, dates)}. Returns the annualized covariance and whether the
+    correlations needed the PSD repair."""
+    n = len(tickers)
+    vols = [annualized_vol((series.get(t) or ([], []))[0]) for t in tickers]
+    R = _identity(n)
+    for i in range(n):
+        for j in range(i + 1, n):
+            a, b = align_pair(*(series.get(tickers[i]) or ([], [])),
+                              *(series.get(tickers[j]) or ([], [])))
+            rho = _corr_common_window(a, b) if a else None
+            R[i][j] = R[j][i] = 0.0 if rho is None else rho     # None: a flat series, vol 0
+    repaired = shrink_to_psd(R)
+    C = [[repaired[i][j] * vols[i] * vols[j] for j in range(n)] for i in range(n)]
+    return C, repaired is not R
+
+
+def shrink_to_constant_corr(cov, delta):
+    """delta * F + (1 - delta) * S with F the constant-correlation target of
+    ledoit_wolf (each name keeps its variance, every pair gets the average
+    correlation). Lets an intensity measured on one window shrink a matrix built
+    from several (pairwise_cov). PSD in, PSD out: a convex mix of two PSD matrices."""
+    n = len(cov)
+    sd = vols_from_cov(cov)
+    corr = corr_from_cov(cov)
+    pairs = [corr[i][j] for i in range(n) for j in range(n) if i != j and sd[i] > 0 and sd[j] > 0]
+    rbar = sum(pairs) / len(pairs) if pairs else 0.0
+    return [[cov[i][j] if i == j else delta * rbar * sd[i] * sd[j] + (1 - delta) * cov[i][j]
+             for j in range(n)] for i in range(n)]
 
 
 def _cholesky_ok(M):
