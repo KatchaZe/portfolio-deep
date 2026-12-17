@@ -975,6 +975,28 @@ NONOP_INVESTMENT_TAGS = ("LongTermInvestments",
                          "InvestmentsAccountedForUsingEquityMethod")
 
 
+# Amortization of acquired intangibles: a non-cash charge an acquirer carries for the
+# finite life of what it bought (ABBV's Allergan: ~13% of revenue). Read as a share of
+# revenue on the SAME clock (TTM over TTM revenue; each fiscal year over that year's
+# revenue), so it needs no FX step. The engine adds it back to the DCF's target margin.
+ACQ_AMORTIZATION_TAGS = ("AmortizationOfIntangibleAssets",)
+
+
+def _acq_amortization(x, at, out):
+    """(TTM amortization / TTM revenue, [[fiscal-year end, amortization / that year's
+    revenue]] newest first). The TTM is None when the tag is not filed or is stale."""
+    rev = out.get("revenue")
+    amort = _ttm(x, ACQ_AMORTIZATION_TAGS, at)
+    ttm = round(amort / rev, 6) if (amort is not None and rev) else None
+    revd = out.get("revenue_annuals_dated") or []
+    years = []
+    for d, a in _annual_dated(x, ACQ_AMORTIZATION_TAGS, at) or []:
+        r = next((v for e, v in revd if abs(_days(e, d)) <= CHARGE_MATCH_DAYS), None)
+        if a is not None and r:
+            years.append([d, round(a / r, 6)])
+    return ttm, years
+
+
 def _share_of_assets(x, ladder, at):
     """The freshest ladder value (as _fresh picks it) over total assets at the same
     balance-sheet date (+-6 days), or None when either side is missing."""
@@ -1879,6 +1901,8 @@ def _extract(x, splits, cash_excludes_securities):
     out["gain_quarters"] = _quarters_max(x, ((out["gain_concept"], USD),), at) if out["gain_concept"] else {}
     out["gain_annuals_dated"] = _gain_annuals(x, at, out.get("operating_income_annuals_dated"),
                                               out.get("revenue_annuals_dated"))
+    out["acq_amortization_to_revenue"], out["acq_amortization_to_revenue_annuals_dated"] = (
+        _acq_amortization(x, at, out))
     out["prior_fallbacks"] = sorted(at.prior_fallbacks)
     out["xbrl_flags"] += _check_share_scale(x, out)
     _window_charge_ttm(out)
@@ -2105,6 +2129,7 @@ POPULATED = (
     "acquisitions_net", "deferred_revenue", "deferred_revenue_prior",
     "operating_leases", "operating_leases_prior", "minority_interest",
     "nonop_investments_to_assets",   # a RATIO of two same-currency lines, never FX-converted
+    "acq_amortization_to_revenue", "acq_amortization_to_revenue_annuals_dated",  # RATIOs, as above
     "sbc",
     "shares_diluted_annuals",        # a COUNT, never FX-converted
     "receivables_prior", "inventory", "inventory_prior",

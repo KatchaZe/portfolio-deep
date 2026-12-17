@@ -88,6 +88,7 @@ CLOCK = {
     "accounts_payable_prior": INSTANT, "operating_leases_prior": INSTANT,
     "deferred_revenue_prior": INSTANT, "minority_interest": INSTANT,
     "nonop_investments_to_assets": INSTANT,
+    "acq_amortization_to_revenue": TTM,
 
     # --- fiscal-year series (newest first, NO date attached) ------------------
     "revenue_annuals": FY, "operating_income_annuals": FY, "rnd_annuals": FY,
@@ -102,6 +103,7 @@ CLOCK = {
     "acquisitions_annuals_dated": FY_DATED, "restructuring_annuals_dated": FY_DATED,
     "impairment_annuals_dated": FY_DATED,
     "acquired_iprd_annuals_dated": FY_DATED, "gain_annuals_dated": FY_DATED,
+    "acq_amortization_to_revenue_annuals_dated": FY_DATED,
     # peer panel only: one value per year-end DATE (sec_edgar.panel_fy_series)
     "revenue_fy_dated": FY_DATED, "gross_profit_fy_dated": FY_DATED,
     "cost_of_revenue_fy_dated": FY_DATED, "operating_income_fy_dated": FY_DATED,
@@ -177,6 +179,8 @@ UNIT = {
     # dimensionless
     # E4: investments / total assets on one balance sheet - currency-free by construction
     "nonop_investments_to_assets": RATIO,
+    # E5: acquired-intangible amortization / revenue, each on the same clock as its revenue
+    "acq_amortization_to_revenue": RATIO, "acq_amortization_to_revenue_annuals_dated": RATIO,
     "beta": RATIO, "beta_unlevered_industry": RATIO, "beta_industry": TEXT,
     "industry": TEXT, "country": TEXT, "damodaran_industry": TEXT, "industry_basis": TEXT,
     "industry_margin": RATIO, "industry_sales_to_capital": RATIO, "industry_debt_ratio": RATIO, "industry_kd_spread": RATIO, "crp": RATIO, "crp_basis": TEXT, "crp_mix": TEXT, "crp_mix_source": TEXT, "accounting_standard": TEXT, "growth_lt": RATIO, "fwd_growth_near": RATIO, "fwd_growth_far": RATIO,
