@@ -101,22 +101,22 @@ def test_missing_split_warned():
     print("4 a split-sized price jump with no SPLIT is warned, not refused")
     base = [{"id": 1, "type": "DEPOSIT", "date": "2026-01-02", "amount": 10000.0},
             {"id": 2, "type": "BUY", "date": "2026-01-03", "ticker": "AAA", "shares": 10, "price": 400}]
-    jump = base + [{"id": 3, "type": "BUY", "date": "2026-06-01", "ticker": "AAA", "shares": 10, "price": 101}]
+    jump = base + [{"id": 3, "type": "BUY", "date": "2026-02-01", "ticker": "AAA", "shares": 10, "price": 101}]
     b = L.replay(jump)
     w = b["warnings"]
-    check(len(w) == 1 and w[0]["ticker"] == "AAA" and w[0]["ratio"] == 4 and w[0]["date"] == "2026-06-01"
+    check(len(w) == 1 and w[0]["ticker"] == "AAA" and w[0]["ratio"] == 4 and w[0]["date"] == "2026-02-01"
           and "SPLIT" in w[0]["message"], "400 -> 101 warns of a 4-for-1 split", str(w))
     check(L.holdings(b)["AAA"]["shares"] == 20, "a warning refuses nothing")
     v = L.view(b, {"AAA": 100.0}, "2026-07-01")
     check(v["warnings"] == w, "the warning is in the Performance tab's view")
-    split = base + [{"id": 4, "type": "SPLIT", "date": "2026-05-01", "ticker": "AAA", "ratio": 4}] + jump[2:]
+    split = base + [{"id": 4, "type": "SPLIT", "date": "2026-01-20", "ticker": "AAA", "ratio": 4}] + jump[2:]
     check(L.replay(split)["warnings"] == [], "a recorded 4-for-1 SPLIT -> no warning")
-    sold_out = base + [{"id": 5, "type": "SELL", "date": "2026-02-01", "ticker": "AAA", "shares": 10, "price": 410},
-                       {"id": 6, "type": "SPLIT", "date": "2026-05-01", "ticker": "AAA", "ratio": 4}] + jump[2:]
+    sold_out = base + [{"id": 5, "type": "SELL", "date": "2026-01-10", "ticker": "AAA", "shares": 10, "price": 410},
+                       {"id": 6, "type": "SPLIT", "date": "2026-01-20", "ticker": "AAA", "ratio": 4}] + jump[2:]
     check(L.replay(sold_out)["warnings"] == [], "a SPLIT while sold out still moves the reference price")
     move = base + [{"id": 3, "type": "BUY", "date": "2026-06-01", "ticker": "AAA", "shares": 1, "price": 330}]
     check(L.replay(move)["warnings"] == [], "an ordinary 18% move -> no warning")
-    rev = base + [{"id": 3, "type": "SELL", "date": "2026-06-01", "ticker": "AAA", "shares": 1, "price": 4000}]
+    rev = base + [{"id": 3, "type": "SELL", "date": "2026-02-01", "ticker": "AAA", "shares": 1, "price": 4000}]
     w = L.replay(rev)["warnings"]
     check(len(w) == 1 and abs(w[0]["ratio"] - 0.1) < 1e-12 and "รวมหุ้น 10:1" in w[0]["message"],
           "400 -> 4000 warns of a 1-for-10 reverse split", str(w))

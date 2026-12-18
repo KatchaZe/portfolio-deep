@@ -21,9 +21,10 @@ listed so the owner can record the real one. A withdrawal of more than the cash 
 the ledger is refused when it is the entry being saved (`refuse_overdraw`); one already
 in the history is listed in `warnings`, so an old book still opens.
 
-A price jump between two trades of one name by a split-like ratio, with no SPLIT
-between them, is listed in `warnings` (not refused: a real halving or doubling reads
-the same).
+A price jump between two trades of one name by a split-like ratio, at most
+SPLIT_MAX_GAP_DAYS apart and with no SPLIT between them, is listed in `warnings` (not
+refused: a real halving or doubling reads the same). Every number is finite and at
+most MAX_MAGNITUDE.
 
 Pure: no I/O. The one clock read is validate()'s default for `today`.
 """
@@ -43,6 +44,18 @@ CASH_TOLERANCE = 1e-6       # float noise in a sum of cents, not money
 # split nobody recorded. 3-for-2 is left out: a one-third move is too common.
 SPLIT_RATIOS = (2, 3, 4, 5, 6, 8, 10, 15, 20, 25, 30, 40, 50)
 SPLIT_TOLERANCE = 0.03
+# ...and only between two priced entries this close together (review C14). Over a long
+# gap an ordinary move lands near a split ratio often enough (NVDA $49 in Jan 2024,
+# $147 a year later reads as 1:3) that the warning would cry wolf; within two months a
+# move of 2x or more that sits within 3% of an exact ratio is rare, a missed split is
+# not. A split missed across a longer gap still shows when the shares are sold (the
+# oversell hint) or priced (the holdings' share count against the broker's).
+SPLIT_MAX_GAP_DAYS = 60
+# Largest amount, share count, price or rate an entry may carry (review C14): a trillion
+# dollars or shares is beyond any personal book, so a bigger figure is a typo. It also
+# keeps every product (shares x price <= 1e24) and every running sum finite: unbounded,
+# 1e200 x 1e200 overflowed to inf and turned cash into NaN.
+MAX_MAGNITUDE = 1e12
 
 
 class LedgerError(ValueError):
@@ -120,6 +133,17 @@ def validate(t, today=None):
         v = t.get(k)
         if isinstance(v, (int, float)) and not math.isfinite(v):
             raise LedgerError(f"ช่อง{FIELD_TH[k]} ต้องเป็นตัวเลขจริง ไม่ใช่ {v} — แก้ตัวเลขในช่องนั้น")
+        if isinstance(v, (int, float)) and abs(v) > MAX_MAGNITUDE:
+            raise LedgerError(f"ช่อง{FIELD_TH[k]} = {v:g} ใหญ่เกินจริง (เกิน {MAX_MAGNITUDE:g}) — "
+                              "ตรวจว่ากรอกตัวเลขเกินหลัก แล้วแก้ในช่องนั้น")
+    if typ == "OPEN" and t.get("acquired"):
+        try:
+            acquired = _d(str(t["acquired"]))
+        except ValueError:
+            raise LedgerError("วันที่ซื้อ (acquired) ของรายการ OPEN ต้องเป็นแบบ YYYY-MM-DD — แก้หรือเว้นว่าง")
+        if acquired > latest:
+            raise LedgerError(f"วันที่ซื้อ (acquired) {acquired.isoformat()} ของรายการ OPEN อยู่ในอนาคต "
+                              f"(ได้ถึง {latest.isoformat()}) — แก้เป็นวันที่ซื้อจริง")
     need_ticker = typ in TRADE + ("DIVIDEND", "SPLIT") or (typ == "OPEN" and t.get("shares"))
     if need_ticker and not t.get("ticker"):
         raise LedgerError(f"{typ} ต้องมี ticker — ใส่ ticker ของหุ้น")
@@ -169,7 +193,8 @@ def replay(txns, withholding=0.0, refuse_overdraw=()):
     def seen_price(tk, day, px):
         prev = last_px.get(tk)
         last_px[tk] = (day, px)
-        n = split_like(prev[1] / px) if prev else None
+        near = prev and (_d(day) - _d(prev[0])).days <= SPLIT_MAX_GAP_DAYS
+        n = split_like(prev[1] / px) if near else None
         if n is None:
             return
         warnings.append({"date": day, "ticker": tk, "kind": "split?", "ratio": n,
