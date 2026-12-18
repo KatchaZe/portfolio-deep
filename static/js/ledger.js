@@ -26,7 +26,7 @@ async function startLedger(){
   sp.style.display='inline-block';
   try{
     const r=await fetch('/api/ledger/start',{method:'POST'}); const d=await r.json();
-    if(!r.ok){msg.textContent='✗ '+(d.error||r.status);return;}
+    if(!r.ok){msg.textContent='✗ '+ledgerErrorText(d,r.status);return;}
     afterLedgerWrite(d);
   }catch(e){msg.textContent='✗ '+e}finally{sp.style.display='none'}
 }
@@ -85,7 +85,7 @@ async function saveTxn(){
   try{
     const r=await fetch('/api/ledger/txn',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
     const d=await r.json();
-    if(!r.ok){msg.textContent='✗ '+(d.error||(d.detail&&JSON.stringify(d.detail))||r.status);return;}
+    if(!r.ok){msg.textContent='✗ '+ledgerErrorText(d,r.status);return;}
     __ledgerEdit=null; afterLedgerWrite(d);
     document.getElementById('txMsg').textContent='✓ บันทึก '+body.type+(body.ticker?' '+body.ticker:'');
   }catch(e){msg.textContent='✗ '+e}finally{const s=document.getElementById('spTx');if(s)s.style.display='none';btn.disabled=false;}
@@ -104,8 +104,26 @@ function cancelEdit(){__ledgerEdit=null;document.getElementById('ledgerBody').in
 async function deleteTxn(id){
   if(!confirm('ลบรายการ #'+id+'? (หุ้นและเงินสดจะคำนวณใหม่)'))return;
   const r=await fetch('/api/ledger/delete?id='+id,{method:'POST'}); const d=await r.json();
-  if(!r.ok){alert(d.error||r.status);return;}
+  if(!r.ok){alert(ledgerErrorText(d,r.status));return;}
   afterLedgerWrite(d);
+}
+
+// a replay warning in Thai, built from its fields with the shared formatters; each says
+// how to fix it. The server's own Thai `message` is the fallback for a kind not known here.
+function splitWords(n){return n>=1?`แตกหุ้น ${n}:1`:`รวมหุ้น ${Math.round(1/n)}:1`;}
+function ledgerWarnText(w){
+  if(w.kind==='split?'&&w.prev_price!=null&&w.price!=null)
+    return `${w.ticker} ราคา ${usd(w.prev_price)} (${w.prev_date}) → ${usd(w.price)} (${w.date}) ดูเหมือน${splitWords(w.ratio)} แต่ไม่มีรายการ SPLIT ระหว่างสองวันนั้น — ถ้าแตกจริง เพิ่มรายการ SPLIT อัตรา ${+Number(w.ratio).toPrecision(4)} ก่อนวันที่ ${w.date}; ถ้าราคาเปลี่ยนจริงไม่ต้องแก้`;
+  if(w.kind==='overdrawn'&&w.amount!=null)
+    return `ถอน ${money(w.amount)} วันที่ ${w.date}${w.id!=null?` (#${w.id})`:''} เกินเงินสดในบัญชี ${money(w.cash||0)} — เพิ่ม DEPOSIT ก่อนวันนั้น หรือแก้ยอดถอน`;
+  return w.message||'';
+}
+// a refused save or delete: the server's reason (Thai, with the fix), or a plain line
+// when the request itself was malformed (FastAPI's English `detail`)
+function ledgerErrorText(d,status){
+  if(d&&d.error)return d.error;
+  if(d&&d.detail)return 'ข้อมูลไม่ครบหรือรูปแบบผิด — ตรวจตัวเลขและวันที่ในช่องที่กรอกแล้วบันทึกใหม่';
+  return 'บันทึกไม่สำเร็จ (HTTP '+status+') — ลองอีกครั้ง';
 }
 
 function ledgerHTML(L){
@@ -115,7 +133,7 @@ function ledgerHTML(L){
   if((L.implied_deposits||[]).length)warn.push(`ซื้อเกินเงินสดที่บันทึก ${L.implied_deposits.length} ครั้ง (รวม ${money(L.implied_deposits.reduce((a,x)=>a+x.amount,0))}) — นับเป็นเงินฝากอัตโนมัติ; บันทึก DEPOSIT จริงพร้อมยอดบาทเพื่อให้เงินต้นบาทถูก`);
   if((L.unpriced||[]).length)warn.push('ยังไม่มีราคา: '+L.unpriced.join(', ')+' (คิดที่ต้นทุนไปก่อน — กด Run Daily)');
   if(th&&th.principal_estimated_usd>0)warn.push(`เงินต้น ${money(th.principal_estimated_usd)} ยังไม่มียอดบาท (ประเมินที่เรทวันนี้ ${nf(th.usdthb,2)}) — แก้ที่รายการ OPEN / DEPOSIT`);
-  (L.warnings||[]).forEach(w=>warn.push(w.message));
+  (L.warnings||[]).forEach(w=>warn.push(ledgerWarnText(w)));
   const kpi1=kpisHTML([
     ['มูลค่าพอร์ต (NAV)',money(L.nav),'',`หุ้น ${money(L.invested_value)} · เงินสด ${money(L.cash)}`],
     ['เงินต้นสุทธิ',money(L.principal_usd),'',`= ${pctFixed(L.principal_share_pct)} ของพอร์ต`,'ต้นทุนยอดยกมา + เงินฝาก − เงินถอน'],

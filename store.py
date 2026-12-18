@@ -295,7 +295,7 @@ def ledger_start(s, usdthb=None):
     the cash. Baht principal is left to estimate at today's rate until edited."""
     from domain import ledger as L
     if ledger_active(s):
-        raise L.LedgerError("ledger already started")
+        raise L.LedgerError("ledger เริ่มไปแล้ว — บันทึกรายการเพิ่มที่แท็บ Performance")
     store_sync.mark_local_edit()
     day, txns, n = today(), [], 0
     for t, h in sorted((s.get("holdings") or {}).items()):
@@ -341,7 +341,7 @@ def ledger_save(s, txn):
     if t.get("id") is not None:
         t["id"] = int(t["id"])
         if not any(x["id"] == t["id"] for x in txns):
-            raise L.LedgerError(f"no transaction {t['id']}")
+            raise L.LedgerError(f"ไม่พบรายการ #{t['id']} — โหลดหน้าใหม่แล้วลองอีกครั้ง")
         txns = [t if x["id"] == t["id"] else x for x in txns]
     else:
         t["id"] = int(led.get("next_id") or (max([x["id"] for x in txns], default=0) + 1))
@@ -361,7 +361,7 @@ def ledger_delete(s, txn_id):
     led = s.get("ledger") or {}
     txns = [x for x in (led.get("txns") or []) if x["id"] != int(txn_id)]
     if len(txns) == len(led.get("txns") or []):
-        raise L.LedgerError(f"no transaction {txn_id}")
+        raise L.LedgerError(f"ไม่พบรายการ #{txn_id} — โหลดหน้าใหม่แล้วลองอีกครั้ง")
     L.replay(txns, config.DIVIDEND_WITHHOLDING)
     store_sync.mark_local_edit()
     led["txns"] = txns

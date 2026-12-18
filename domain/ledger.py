@@ -49,6 +49,49 @@ class LedgerError(ValueError):
     pass
 
 
+# Messages are Thai, like the rest of the Performance tab, and each says how to fix the
+# entry (review U6). Amounts read as format.js money() prints them ("$9,000"), prices as
+# usd() does ("$400.00"), so a refusal reads like the dashboard around it.
+FIELD_TH = {"shares": "จำนวนหุ้น", "price": "ราคา", "fee": "ค่าธรรมเนียม", "amount": "จำนวน $",
+            "thb": "จำนวนบาท", "ratio": "อัตราแตก", "mkt_price": "ราคาปิดวันยกมา",
+            "withheld": "ภาษีที่ถูกหัก"}
+
+
+def money(x):
+    """format.js money(): '$' and whole dollars with thousands commas, half away from zero."""
+    v = float(x)
+    whole = int(abs(v) + 0.5)
+    return ("$-" if v < 0 and whole else "$") + f"{whole:,}"
+
+
+def usd(x):
+    """format.js usd(v, 2) for a price: '$1,234.56', '$1.2M' / '$1.2B' at a million and up."""
+    v = float(x)
+    a, sign = abs(v), "−" if v < 0 else ""
+    if a >= 1e9:
+        return f"{sign}${a / 1e9:.1f}B"
+    if a >= 1e6:
+        return f"{sign}${a / 1e6:.1f}M"
+    return f"{sign}${a:,.2f}"
+
+
+def split_words(n):
+    """How the Thai text names a split of ratio n: 'แตกหุ้น 4:1' or 'รวมหุ้น 10:1'."""
+    return f"แตกหุ้น {n:g}:1" if n >= 1 else f"รวมหุ้น {round(1 / n)}:1"
+
+
+def split_message(tk, prev_date, prev_price, date, price, n):
+    return (f"{tk} ราคา {usd(prev_price)} ({prev_date}) → {usd(price)} ({date}) ดูเหมือน{split_words(n)} "
+            f"แต่ไม่มีรายการ SPLIT ระหว่างสองวันนั้น — ถ้าแตกจริง เพิ่มรายการ SPLIT อัตรา {n:.4g} "
+            f"ก่อนวันที่ {date}; ถ้าราคาเปลี่ยนจริงไม่ต้องแก้")
+
+
+def overdrawn_message(date, amount, cash, txn_id=None):
+    ref = f" (#{txn_id})" if txn_id is not None else ""
+    return (f"ถอน {money(amount)} วันที่ {date}{ref} เกินเงินสดในบัญชี {money(max(cash, 0.0))} — "
+            "เพิ่ม DEPOSIT ก่อนวันนั้น หรือแก้ยอดถอน")
+
+
 def _d(s):
     return dt.date.fromisoformat(s)
 
@@ -64,30 +107,31 @@ def validate(t, today=None):
     (a date, the server's by default) bounds the date: up to FUTURE_SLACK_DAYS ahead."""
     typ = t.get("type")
     if typ not in TYPES:
-        raise LedgerError(f"unknown type {typ!r}")
+        raise LedgerError(f"ไม่รู้จักประเภทรายการ {typ!r} — เลือก {' / '.join(TYPES)}")
     try:
         day = _d(t.get("date") or "")
     except ValueError:
-        raise LedgerError("date must be YYYY-MM-DD")
+        raise LedgerError("วันที่ต้องเป็นแบบ YYYY-MM-DD — เลือกจากช่องวันที่")
     latest = (today or dt.date.today()) + dt.timedelta(days=FUTURE_SLACK_DAYS)
     if day > latest:
-        raise LedgerError(f"date {day.isoformat()} is in the future (latest {latest.isoformat()})")
+        raise LedgerError(f"วันที่ {day.isoformat()} อยู่ในอนาคต (บันทึกได้ถึง {latest.isoformat()}) — "
+                          "แก้เป็นวันที่ทำรายการจริง")
     for k in NUMBERS:
         v = t.get(k)
         if isinstance(v, (int, float)) and not math.isfinite(v):
-            raise LedgerError(f"{k} must be a finite number, not {v}")
+            raise LedgerError(f"ช่อง{FIELD_TH[k]} ต้องเป็นตัวเลขจริง ไม่ใช่ {v} — แก้ตัวเลขในช่องนั้น")
     need_ticker = typ in TRADE + ("DIVIDEND", "SPLIT") or (typ == "OPEN" and t.get("shares"))
     if need_ticker and not t.get("ticker"):
-        raise LedgerError(f"{typ} needs a ticker")
+        raise LedgerError(f"{typ} ต้องมี ticker — ใส่ ticker ของหุ้น")
     pos = lambda k: isinstance(t.get(k), (int, float)) and t[k] > 0
     if typ in TRADE and not (pos("shares") and pos("price")):
-        raise LedgerError(f"{typ} needs shares > 0 and price > 0")
+        raise LedgerError(f"{typ} ต้องมีจำนวนหุ้นและราคามากกว่า 0 — ใส่ทั้งสองช่อง")
     if typ in ("DEPOSIT", "WITHDRAW", "DIVIDEND") and not pos("amount"):
-        raise LedgerError(f"{typ} needs amount > 0 (USD)")
+        raise LedgerError(f"{typ} ต้องมีจำนวน $ มากกว่า 0 — ใส่ยอดเป็น USD")
     if typ == "SPLIT" and not pos("ratio"):
-        raise LedgerError("SPLIT needs ratio > 0 (4 = 4-for-1)")
+        raise LedgerError("SPLIT ต้องมีอัตราแตกมากกว่า 0 — ใส่ 4 เมื่อแตก 1 หุ้นเป็น 4 หรือ 0.1 เมื่อรวม 10 หุ้นเป็น 1")
     if (t.get("fee") or 0) < 0 or (t.get("thb") or 0) < 0:
-        raise LedgerError("fee and thb cannot be negative")
+        raise LedgerError("ค่าธรรมเนียมและจำนวนบาทติดลบไม่ได้ — ใส่ 0 หรือเว้นว่าง")
     return t
 
 
@@ -128,10 +172,9 @@ def replay(txns, withholding=0.0, refuse_overdraw=()):
         n = split_like(prev[1] / px) if prev else None
         if n is None:
             return
-        kind = f"{n:g}-for-1" if n >= 1 else f"1-for-{1 / n:g}"
         warnings.append({"date": day, "ticker": tk, "kind": "split?", "ratio": n,
-                         "message": f"{tk}: price {prev[1]:g} on {prev[0]} -> {px:g} on {day}, "
-                                    f"about a {kind} split, and no SPLIT is recorded between them"})
+                         "prev_date": prev[0], "prev_price": prev[1], "price": px,
+                         "message": split_message(tk, prev[0], prev[1], day, px, n)})
 
     for t in ordered(txns):
         typ, day = t["type"], t["date"]
@@ -165,10 +208,11 @@ def replay(txns, withholding=0.0, refuse_overdraw=()):
             sign = 1 if typ == "DEPOSIT" else -1
             amt = float(t["amount"])
             if sign < 0 and cash + CASH_TOLERANCE < amt:
-                msg = f"{day} WITHDRAW {amt:,.2f}: only {max(cash, 0.0):,.2f} cash on the ledger"
+                msg = overdrawn_message(day, amt, cash, t.get("id"))
                 if refuse_overdraw is True or t.get("id") in (refuse_overdraw or ()):
                     raise LedgerError(msg)
-                warnings.append({"date": day, "ticker": "", "kind": "overdrawn", "message": msg})
+                warnings.append({"date": day, "ticker": "", "kind": "overdrawn", "id": t.get("id"),
+                                 "amount": amt, "cash": round(max(cash, 0.0), 2), "message": msg})
             cash += sign * amt
             principal_usd += sign * amt
             if t.get("thb"):
@@ -202,8 +246,10 @@ def replay(txns, withholding=0.0, refuse_overdraw=()):
             if not p or p["shares"] + EPS < sh:
                 held = p["shares"] if p else 0.0
                 n = split_like(sh / held) if held > EPS else None
-                hint = f" ({n:g}x the holding: a SPLIT not recorded?)" if n and n > 1 else ""
-                raise LedgerError(f"{day} SELL {sh:g} {tk}: only {held:g} held{hint}")
+                hint = (f" — เป็น {n:g} เท่าของที่ถือ น่าจะมีการแตกหุ้นที่ยังไม่ได้บันทึก: เพิ่มรายการ SPLIT "
+                        f"อัตรา {n:g} ก่อนวันขาย" if n and n > 1 else
+                        " — แก้จำนวนหุ้นที่ขาย หรือบันทึก BUY ที่ขาดไปก่อนวันนั้น")
+                raise LedgerError(f"ขาย {tk} {sh:g} หุ้น วันที่ {day} เกินที่ถือ ({held:g} หุ้น){hint}")
             seen_price(tk, day, px)
             avg = p["cost"] / p["shares"]
             proceeds = sh * px - fee
