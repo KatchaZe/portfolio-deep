@@ -51,7 +51,7 @@ def test_a_large_holding_just_past_2pp_goes_back_to_target():
 def test_label_states_the_rule():
     _, out = _rows(0.04, 0.04)
     assert out["band_label"] == ("band = min(2%, 25% ของ target) → กลับ 87.5% ของ band"
-                                 " (Vanguard 200/175) · ไม่เทรดต่ำกว่า 0.5% ของพอร์ต"), out["band_label"]
+                                 " (Vanguard 200/175) · กลับขอบ band ไม่ถึง 0.5% ของพอร์ต → กลับถึง target"), out["band_label"]
 
 
 if __name__ == "__main__":
