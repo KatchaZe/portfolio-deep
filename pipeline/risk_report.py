@@ -30,6 +30,9 @@ MIN_REALIZED = 60           # returns per name before its realized history is tr
 # [JUDG] below this share of the longest history, the common window is a short listing's
 # window and the matrix is built pairwise (review C3); above it, one common window
 SHORT_HISTORY_FRAC = 0.9
+# [JUDG] the bootstrap is the headline VaR only on a year of trading days that every
+# holding shares (review C2): a shorter shared window is one new listing's window
+BOOT_HEADLINE_MIN_DAYS = riskeng.TRADING_DAYS
 
 
 # (substrings of the lower-cased sector, sleeve) in priority order; "tech" also
@@ -312,6 +315,75 @@ def _bootstrap_var(rdata, tickers, weights, horizon_years, invested=1.0):
     except Exception:
         return {"var95_pct": None, "var99_pct": None, "cvar95_pct": None, "median_pct": None,
                 "p_loss": {}, "n": 0, "method": "bootstrap (error)"}
+
+
+def _on_dates(rdata, tickers, dates):
+    """rdata restricted to `dates` (the what-if's shared window), holdings only."""
+    keep = set(dates)
+    out = {}
+    for t in tickers:
+        r, d = _series(rdata, t)
+        pairs = [(x, y) for x, y in zip(r, d) if y in keep] if len(r) == len(d) else []
+        out[t] = {"returns": [x for x, _y in pairs], "dates": [y for _x, y in pairs],
+                  "n": len(pairs)}
+    return out
+
+
+def _history_days(rdata, t):
+    return len(_series(rdata, t)[0])
+
+
+def _window_setters(rdata, tickers):
+    """The holding(s) whose history starts the window every holding shares: the latest
+    first date (by count when a series carries no dates)."""
+    firsts = {t: (_series(rdata, t)[1] or [None])[0] for t in tickers}
+    if all(firsts.values()):
+        last = max(firsts.values())
+        names = [t for t in tickers if firsts[t] == last]
+    else:
+        fewest = min(_history_days(rdata, t) for t in tickers)
+        names = [t for t in tickers if _history_days(rdata, t) == fewest]
+    return [{"ticker": t, "days": _history_days(rdata, t)} for t in names]
+
+
+_WITHHELD = {"var95_pct": None, "var99_pct": None, "cvar95_pct": None}
+
+
+def _var_blocks(rdata, tickers, weights, w_total, cash_frac, horizon_years, cov_mode,
+                var_param):
+    """(headline, bootstrap, historical, headline info) for the Stress section.
+
+    The block bootstrap leads only when every holding has its own history (cov_mode
+    "realized") AND the window they all share is at least BOOT_HEADLINE_MIN_DAYS
+    (review C1, C2); otherwise the parametric VaR is the headline and `info` names why:
+    the holding(s) with no history, the holding(s) that cut the shared window and their
+    day count, or a bootstrap that failed. A holding with no history would add 0 to every
+    simulated day, i.e. count as cash, so neither the bootstrap nor the historical VaR is
+    shown then."""
+    info = {"method": "parametric", "reason": None, "holdings": [], "window_days": 0,
+            "min_days": BOOT_HEADLINE_MIN_DAYS}
+    if cov_mode != "realized":
+        thin = [t for t in tickers if _history_days(rdata, t) < MIN_REALIZED]
+        info.update(reason="no_history",
+                    holdings=[{"ticker": t, "days": _history_days(rdata, t)} for t in thin])
+        note = "withheld: holding without history"
+        return (var_param, {**_WITHHELD, "n": 0, "p_loss": {}, "method": f"bootstrap ({note})"},
+                {**_WITHHELD, "n": 0, "method": f"historical ({note})"}, info)
+    try:
+        prets, _d = riskeng.portfolio_returns_dated(rdata, tickers, weights)
+    except Exception:
+        prets = []
+    info["window_days"] = len(prets)
+    var_hist = _historical_var(rdata, tickers, w_total, horizon_years)
+    var_boot = _bootstrap_var(rdata, tickers, weights, horizon_years, invested=1 - cash_frac)
+    if len(prets) < BOOT_HEADLINE_MIN_DAYS:
+        info.update(reason="short_window", holdings=_window_setters(rdata, tickers))
+        return var_param, var_boot, var_hist, info
+    if var_boot.get("var95_pct") is None:
+        info["reason"] = "bootstrap_error"
+        return var_param, var_boot, var_hist, info
+    info["method"] = "bootstrap"
+    return var_boot, var_boot, var_hist, info
 
 
 def _value_inputs(s, tickers, book):
@@ -651,11 +723,10 @@ def build(s, fmp_key, quota_used, quota_cap, tolerance_pct, horizon_years,
     historical = _replay(w_total, betas, sectors, book.industries or {}, fetch_window)
     port_vol_total = port_vol * (1 - cash_frac)
     var_param = riskeng.var_cvar(port_vol_total, horizon_years)
-    var_hist = _historical_var(rdata, tickers, w_total, horizon_years)
-    var_boot = _bootstrap_var(rdata, tickers, weights, horizon_years, invested=1 - cash_frac)
-    # the headline (review B10): compounded blocks of real days; parametric is the
-    # comparison, and the headline only while the history is under the bootstrap's minimum
-    var = var_boot if var_boot.get("var95_pct") is not None else var_param
+    # the headline (review B10, round 2 C1/C2): compounded blocks of real days when every
+    # holding has a year of shared history, else parametric, with the reason
+    var, var_boot, var_hist, var_head = _var_blocks(rdata, tickers, weights, w_total, cash_frac,
+                                                    horizon_years, cov_mode, var_param)
     reverse = riskeng.reverse_stress(w_total, betas, tolerance_pct)
     severe_dd = min([r["loss_pct"] for r in (stress + historical)], default=None)
 
@@ -689,6 +760,9 @@ def build(s, fmp_key, quota_used, quota_cap, tolerance_pct, horizon_years,
     if fx and correlation.get("status") != "error":
         correlation["fx_usdthb"] = fx
     thb = _thb_view(rdata, tickers, w_total, fx, horizon_years)
+    if var_head["reason"] == "no_history" and thb.get("status") == "ok":
+        thb.update(var95_usd_pct=None, var95_thb_pct=None,
+                   var_withheld=[h["ticker"] for h in var_head["holdings"]])
 
     snapshot = {
         "as_of": s.get("updated", {}).get("_daily") or None,
@@ -739,7 +813,8 @@ def build(s, fmp_key, quota_used, quota_cap, tolerance_pct, horizon_years,
         "thb_view": thb,
         "rate_risk": rate_risk,
         "stress": {"hypothetical": stress, "historical": historical,
-                   "var": var, "var_param": var_param, "var_hist": var_hist, "reverse": reverse,
+                   "var": var, "var_param": var_param, "var_hist": var_hist, "var_boot": var_boot,
+                   "headline": var_head, "reverse": reverse,
                    "tag": "[JUDG-SCENARIO] Illustrative, not a forecast"},
         "suitability": suit,
         "position_sizing": sizing,

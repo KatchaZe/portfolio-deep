@@ -10,13 +10,16 @@ from pipeline import risk_report
 from tests.test_alloc_corr import _provider, _store
 
 SPEC = {"AA": dict(sector="Technology", beta=1.2), "BB": dict(sector="Healthcare", beta=0.8)}
+# round 2 (C2): the bootstrap leads only on >= 252 shared days; the provider's default is 250
+_R = __import__("random").Random(11)
+YEAR = {t: [_R.gauss(0.0004, 0.015) for _ in range(300)] for t in SPEC}
 
 
 def _build(series=None, cash=None):
     s = _store(SPEC)
     if cash is not None:
         s["cash"] = {"usd": cash}
-    p, _ = risk_report.build(s, "", 0, 250, 20.0, 1.0, False, fetch_returns=_provider(series or {}),
+    p, _ = risk_report.build(s, "", 0, 250, 20.0, 1.0, False, fetch_returns=_provider(series or YEAR),
                              fetch_long=lambda t: {})
     assert p["status"] == "ok"
     return p
