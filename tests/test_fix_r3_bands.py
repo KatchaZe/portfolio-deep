@@ -33,19 +33,19 @@ def test_large_target_keeps_the_2pp_cap():
     assert [round(x, 6) for x in T.band(0.04)] == [0.01, 0.00875]
 
 
-def test_a_trade_under_half_a_percent_is_not_proposed():
-    by, _ = _rows(0.051, 0.029)                  # drift +-1.1pp: past 1pp, trade 0.225pp
-    for t in ("A", "B"):
-        assert by[t]["action"] == "HOLD" and by[t]["trade_pct"] == 0.0, by[t]
-        assert by[t]["below_min_trade"] is True, by[t]
+def test_a_trade_under_half_a_percent_to_the_edge_goes_to_target():
+    by, _ = _rows(0.051, 0.029)                  # drift +-1.1pp: past 1pp, edge trade 0.225pp
+    for t in ("A", "B"):                         # round 2 (C4): back to target, 1.1pp
+        assert by[t]["action"] != "HOLD" and abs(by[t]["trade_pct"]) == 1.1, by[t]
+        assert by[t]["below_min_trade"] is False, by[t]
 
 
-def test_a_large_holding_just_past_2pp_is_not_traded_for_0_35pp():
+def test_a_large_holding_just_past_2pp_goes_back_to_target():
     out = T.targets(["A", "B"], [[0.04, 0.0], [0.0, 0.04]], {"A": 0.521, "B": 0.479},
                     VALUE, SIZING, total_value=100000)
     by = {r["ticker"]: r for r in out["rows"]}
     assert by["A"]["target_pct"] == 50.0 and by["A"]["drift_pp"] == 2.1, by["A"]
-    assert by["A"]["action"] == "HOLD" and by["A"]["trade_usd"] == 0, by["A"]
+    assert by["A"]["action"] == "SELL" and by["A"]["trade_usd"] == -2100, by["A"]
 
 
 def test_label_states_the_rule():

@@ -80,7 +80,7 @@ function riskStory(d){
   const finding=suit.within_tolerance===false
     ?`<p style="margin:6px 0 10px;font-size:var(--t-md)"><b>FINDING หลัก:</b> stress drawdown <b class="down num">${pctFixed(suit.binding_drawdown_pct)}</b> เกินขีดรับได้ <b class="num">${pctFixed(-(suit.tolerance_pct||0))}</b>${firstAct?` &rarr; Action แรก: <b>${esc(firstAct.action)} ${esc(firstAct.ticker)} ${pctFixed(firstAct.from_pct)} &rarr; ${pctFixed(firstAct.to_pct)}</b>`:''} <span class="note">(รายละเอียด: ส่วน 6+7)</span></p>`
     :`<p style="margin:6px 0 10px;font-size:var(--t-md)">&#10003; Drawdown ผูกพัน ${pctFixed(suit.binding_drawdown_pct)} ยังอยู่ในขีดรับได้ ${pctFixed(-(suit.tolerance_pct||0))}</p>`;
-  const rws=[storyPhilosophy(p,sleeve,top),storyDownside(s,dn,worst,vr),storyBenchmark(b),storyTiming(v,dv),storyCosts(reb)];
+  const rws=[storyPhilosophy(p,sleeve,top),storyDownside(s,dn,worst,vr),storyBenchmark(b),storyTiming(v,dv),storyCosts(reb,d.targets)];
   return finding+`<div class="story">${rws.join('')}</div>
     <p class="note" style="margin:6px 0 0">อ่าน 5 บรรทัดนี้ก่อน — ส่วน 1–7 ด้านล่างคือห้องเครื่อง (หลักฐาน/รายละเอียด) ของแต่ละบรรทัด</p>`;
 }
@@ -110,15 +110,15 @@ function storyTiming(v,dv){
   if(noBallast)bits.push(`<b>ไม่มี ballast</b> (bond/gold/cash 0%) · DR crisis ${dv.dr_crisis??'—'} — การกระจายแทบไม่ช่วยตอนวิกฤต`);
   return storyRow('&#9315; Timing = tilt เท่านั้น','S32-34 · S3/S38-41',bits.join(' · '),noBallast);
 }
-function storyCosts(reb){
-  let t;
+function storyCosts(reb,tg){
+  let t; const below=belowMinCount(tg);
   if(reb.status==='unavailable')t='Targets คำนวณไม่ได้ — ไม่มีรายการ rebalance ให้ประเมินต้นทุน/ภาษี';
-  else if(reb.no_trade)t='NO TRADE — ไม่มีต้นทุน/ภาษีต้องจ่าย ทุกตัวอยู่ใน band ของ Targets';
+  else if(reb.no_trade)t=below?`NO TRADE — ไม่มีต้นทุน/ภาษีต้องจ่าย · ${belowMinText(tg)}`:'NO TRADE — ไม่มีต้นทุน/ภาษีต้องจ่าย ทุกตัวอยู่ใน band ของ Targets';
   else{
     const c=reb.costs||{}, turn=c.turnover_pct??(reb.trades||[]).reduce((a2,x2)=>a2+Math.abs(x2.amount_pct||0),0)/2;
     t=`แผน rebalance ขยับ ~<b>${Number(turn).toFixed(1)}%</b> ของพอร์ต — ภาษีกำไร <b>${money(c.tax_usd)}</b> + ค่าเทรด ${money(c.trading_usd)} &rarr; <b>ทำเป็นขั้น</b> เริ่มจาก Must ก่อน อย่ารวดเดียว`;
   }
-  return storyRow('&#9316; หัก cost/tax ก่อนเชื่อ','S6 · ส่วน 7',t,reb.status==='unavailable'||!reb.no_trade);
+  return storyRow('&#9316; หัก cost/tax ก่อนเชื่อ','S6 · ส่วน 7',t,reb.status==='unavailable'||!reb.no_trade||below>0);
 }
 function renderRisk(d){
   const body=document.getElementById('riskBody');
@@ -257,7 +257,9 @@ function rebalanceHTML(d,cv){
     ${ps.map(x=>`<tr><th scope="row" class="l num" style="color:var(--ink)">${esc(x.ticker)}</th><td class="n">${pctFixed(x.current_pct)}</td><td class="n">${pctFixed(x.soft_max_pct,0)} / ${pctFixed(x.hard_max_pct,0)}</td><td class="n">${pctFixed(x.abs_risk_share_pct)}</td><td class="l">${tag(esc(String(x.action||'').split(' (')[0]),ACT_COLOR[String(x.action||'').split(' ')[0]])}</td><td class="l note">${esc(pp2pct(x.add_blocker||x.binding_cap||'–'))}</td></tr>`).join('')}</tbody></table></div></details>`:'';
   const plan=targetsHTML(d.targets);
   if(reb.status==='unavailable')return `<div class="banner tone t-warn" role="alert" style="font-weight:700">&#9888; Targets คำนวณไม่ได้ — ไม่มีรายการ rebalance${reb.note?` <span class="note">(${esc(reb.note)})</span>`:''}</div>${sizing}`;
-  if(reb.no_trade)return `<div class="banner tone t-bull" style="font-weight:700">NO TRADE — ทุกตัวอยู่ใน band ของ Targets</div>${rule}${sizing}${plan}`;
+  if(reb.no_trade)return (belowMinCount(d.targets)
+    ?`<div class="banner tone t-warn" style="font-weight:700">NO TRADE — ไม่มีรายการที่ถึงขั้นต่ำ ${pctFixed(d.targets.min_trade_pct)} ของพอร์ต (${belowMinText(d.targets)})</div>`
+    :`<div class="banner tone t-bull" style="font-weight:700">NO TRADE — ทุกตัวอยู่ใน band ของ Targets</div>`)+`${rule}${sizing}${plan}`;
   const af=reb.after||{}, c=reb.costs||{};
   return kpisHTML([['Vol now',pctFixed(reb.vol_now_pct??cv.port_vol_pct)],['Vol after',pctFixed(af.port_vol_pct),'up'],['Cash after',pctFixed(reb.cash_pct_after)],['ภาษี + ค่าเทรด',money(c.total_usd)],
       ['Top risk now',(capRiskRows(cv)[0]||{}).ticker||'—'],['Top risk after',af.top_risk||'—'],['Stress worst after',pctFixed(af.stress_worst_pct),af.stress_worst_pct<0?'down':'']])
@@ -266,11 +268,25 @@ function rebalanceHTML(d,cv){
       </tbody></table></div>
       <p class="note" style="margin:6px 0 0">ส่วนที่ Targets ไม่จัดสรร → cash เพิ่ม ${pctFixed(reb.to_cash_pct)} · turnover ${pctFixed(c.turnover_pct)} · ภาษีกำไร ${money(c.tax_usd)} + ค่าเทรด ${money(c.trading_usd)} (S6)</p>${rule}${sizing}${plan}`;
 }
+// what the Targets rows say, counted from the rows: trades, and out-of-band holdings whose
+// trade is under the minimum (they hold, but they are not "in band", C5 / U1)
+function targetsCounts(tg){
+  const rows=(tg&&tg.rows)||[];
+  return {trade:rows.filter(r=>r.action!=='HOLD').length,below_min:rows.filter(r=>r.below_min_trade).length};
+}
+function belowMinCount(tg){return tg&&tg.status==='ok'?targetsCounts(tg).below_min:0;}
+function belowMinText(tg){return `${belowMinCount(tg)} ตัวหลุด band แต่เทรดน้อยกว่าขั้นต่ำ ${pctFixed(tg.min_trade_pct??0.5)}`;}
+function targetsCountText(tg){
+  const c=targetsCounts(tg), bits=[];
+  if(c.trade)bits.push(`${c.trade} ตัวต้องเทรด`);
+  if(c.below_min)bits.push(belowMinText(tg));
+  return bits.length?bits.join(' · '):'ทุกตัวอยู่ใน band';
+}
 // the targets the Rebalance table above is built from (B6): risk budget, band per holding (B9)
 function targetsHTML(tg){
   if(!tg||tg.status!=='ok'||!(tg.rows||[]).length)return '';
-  const moves=tg.rows.filter(r=>r.action!=='HOLD');
-  return `<details style="margin-top:10px"${moves.length?' open':''}><summary class="note" style="cursor:pointer">Targets ตาม risk budget (ที่มาของรายการ rebalance) · ${esc(tg.band_label||'')} — ${moves.length?moves.length+' ตัวหลุด band':'ทุกตัวอยู่ใน band'}</summary>
+  const c=targetsCounts(tg);
+  return `<details style="margin-top:10px"${c.trade||c.below_min?' open':''}><summary class="note" style="cursor:pointer">Targets ตาม risk budget (ที่มาของรายการ rebalance) · ${esc(tg.band_label||'')} — ${targetsCountText(tg)}</summary>
     <div class="tw" tabindex="0" role="region" aria-label="target ตาม risk budget"><table><thead><tr><th class="l">Ticker</th><th class="n">ตอนนี้</th><th class="n">Target</th><th class="n">ห่าง</th><th class="n" title="หลุด band เมื่อห่างเกินค่านี้ แล้วเทรดกลับมาที่ระยะหลัง">band</th><th class="l">Action</th><th class="n">$</th><th class="l">ที่มา target</th></tr></thead><tbody>
     ${tg.rows.map(r=>`<tr><th scope="row" class="l num" style="color:var(--ink)">${esc(r.ticker)}</th><td class="n">${pctFixed(r.current_pct)}</td><td class="n">${pctFixed(r.target_pct)}</td><td class="n">${pctFixed(r.drift_pp)}</td><td class="n">${r.band_pp?`±${r.band_pp[0]} → ${r.band_pp[1]}`:'—'}</td><td class="l">${r.action==='HOLD'?(r.below_min_trade?'หลุด band · เทรดน้อยกว่าขั้นต่ำ':'อยู่ใน band'):tag(esc(r.action),ACT_COLOR[r.action==='SELL'?'TRIM':'ADD'])}</td><td class="n">${r.action==='HOLD'?'—':money(r.trade_usd)}</td><td class="l note">${esc(r.basis||'')}</td></tr>`).join('')}
     </tbody></table></div><p class="note" style="margin:6px 0 0">Target cash ${pctFixed(tg.target_cash_pct)} · ${esc(tg.tag||'')} · ไม่จัดอันดับ / ไม่มี fair value = ไม่ซื้อขายตามมูลค่า (cap ยังตัดได้)</p></details>`;
@@ -295,7 +311,7 @@ function panelExplain(d){
   li.push(`Diversification ${d.snapshot.diversification_score}/100 — DR crisis ${dv.dr_crisis??'—'} (ใกล้ 1 = แทบไม่ช่วยตอนวิกฤต)`);
   if((dv.score&&dv.score.sub&&dv.score.sub.gap_coverage)===0)li.push(`ขาด ballast: ไม่มี bond / gold / cash ถ่วงพอร์ต`);
   li.push(suit.within_tolerance?`Drawdown ยังอยู่ในขีดที่รับได้`:`&#9888; Drawdown อาจเกินที่รับได้ — เรื่องนี้สำคัญสุด`);
-  li.push(reb.status==='unavailable'?`&#9888; Targets คำนวณไม่ได้ — ไม่มีรายการ rebalance`:reb.no_trade?`Action: NO TRADE`:(firstAct?`Action แรก: ${esc(firstAct.action)} ${esc(firstAct.ticker)} ${pctFixed(firstAct.amount_pct)}`:'Action: review'));
+  li.push(reb.status==='unavailable'?`&#9888; Targets คำนวณไม่ได้ — ไม่มีรายการ rebalance`:reb.no_trade?`Action: NO TRADE${belowMinCount(d.targets)?` (${belowMinText(d.targets)})`:''}`:(firstAct?`Action แรก: ${esc(firstAct.action)} ${esc(firstAct.ticker)} ${pctFixed(firstAct.amount_pct)}`:'Action: review'));
   return `<ul style="margin:0;padding-left:18px;font-size:var(--t-sm);line-height:1.7">`+li.map(x=>`<li>${x}</li>`).join('')+`</ul>`;
 }
 function panelLegend(m){
