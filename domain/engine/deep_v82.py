@@ -229,7 +229,7 @@ def _nonop_note(f, ctype):
     elif _nonop(f) > 0:
         _add_flag(f, (f"non-operating investments ${_nonop(f)/1e9:.2f}B (book, "
                       f"{f.nonop_investments_to_assets*100:.1f}% of total assets) added to "
-                      f"equity value, taken out of enterprise value"))
+                      f"equity value, taken out of enterprise value and invested capital"))
 
 
 def _add_flag(f, note):
@@ -1679,7 +1679,12 @@ def _capital(f, rf, notes, ctype=CompanyType.STANDARD):
     # A charge added back to EBIT as one-time already cut book equity when it was
     # expensed; capital gets it back too (Damodaran on write-offs), or ROIC counts the
     # earnings without the capital that earns them. CELH: 41.5% -> 27.1%.
-    ic = debt_eff + (f.equity or 0) - (f.cash or 0) + f.one_time_addback
+    # Round 2 (review C11): cross holdings are in book equity but earn nothing in EBIT;
+    # Damodaran takes them out of invested capital when the bridge adds them back at
+    # book, or they would both lower sales-to-capital and ROIC and be valued again
+    # (MSFT: s2c 0.690 -> 0.744). Zero for an exempt firm (_nonop), as in the bridge.
+    # The yearly ROIC history (ic_components_dated) has no dated holdings and is as filed.
+    ic = debt_eff + (f.equity or 0) - (f.cash or 0) + f.one_time_addback - _nonop(f)
     if f.one_time_addback:
         _add_flag(f, f"one-time add-back ${f.one_time_addback/1e9:.2f}B added to invested "
                      f"capital as well as EBIT")

@@ -76,9 +76,11 @@ def test_engine_values_msft_cross_holdings():
     w = E.DeepV82Engine().evaluate(bare, rf=0.045)
     shares = v.dcf["equity_value"] / (v.dcf["per_share"] or 1)
     check(nonop > 30e9, "MSFT carries ~$33.7B of cross holdings", str(nonop))
-    check(abs((v.fv_dcf - w.fv_dcf) - nonop / shares) < 0.02,
-          "the DCF value per share moves by exactly investments / shares",
-          f"{w.fv_dcf} -> {v.fv_dcf}, want +{nonop / shares:.2f}")
+    # round 2 (C11): the holdings also leave invested capital, which lifts the operating
+    # value a little more than the bridge alone
+    check((v.fv_dcf - w.fv_dcf) >= nonop / shares - 0.02,
+          "the DCF value per share moves by at least investments / shares",
+          f"{w.fv_dcf} -> {v.fv_dcf}, want >= +{nonop / shares:.2f}")
     check(any("non-operating investments $33.68B" in n for n in v.flags),
           "the card names the amount added", str([n for n in v.flags if "non-op" in n]))
     check(any("SEC data has no investment line the app reads" in n for n in w.flags),
