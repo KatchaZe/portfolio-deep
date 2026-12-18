@@ -48,7 +48,11 @@ SYNTH_SPREAD_AS_OF = "2026-01"
 RATING_SPREAD = {"AAA": 0.0040, "AA": 0.0055, "A+": 0.0070, "A": 0.0078, "A-": 0.0089,
                  "BBB": 0.0111, "BB+": 0.0138, "BB": 0.0184, "B+": 0.0275, "B": 0.0321,
                  "B-": 0.0509, "CCC": 0.0885, "CC": 0.1261, "C": 0.1600, "D": 0.1900}
-SMALL_FIRM_MCAP = 5e9
+# Round 2 (review C12): a hard switch at $5B made the spread, WACC and fair value jump as
+# the PRICE crossed it (AMCX -9.0%, LOAR -18.8% from the table alone). Between $4B and $6B
+# the spread is a straight-line blend of the two tables' spreads: the small table's at or
+# below $4B, the large table's at or above $6B, half each at $5B.
+SMALL_FIRM_BLEND = (4e9, 6e9)
 SYNTH_RATING_LARGE = [
     (8.50, "AAA"), (6.50, "AA"), (5.50, "A+"), (4.25, "A"), (3.00, "A-"), (2.50, "BBB"),
     (2.25, "BB+"), (2.00, "BB"), (1.75, "B+"), (1.50, "B"), (1.25, "B-"), (0.80, "CCC"),
@@ -253,13 +257,23 @@ def cost_of_equity(rf, beta, crp=0.0):
 
 
 def synthetic_rating(cov, market_cap=None):
-    """(rating, spread, table) from interest coverage: the small-firm table below
-    SMALL_FIRM_MCAP of market cap, the large-firm table otherwise (and when the market
-    cap is unknown)."""
-    small = market_cap is not None and 0 < market_cap < SMALL_FIRM_MCAP
-    table = SYNTH_RATING_SMALL if small else SYNTH_RATING_LARGE
-    rating = next((r for lb, r in table if cov >= lb), table[-1][1])
-    return rating, RATING_SPREAD[rating], ("small-firm" if small else "large-firm")
+    """(rating, spread, table) from interest coverage: the small-firm table at or below
+    $4B of market cap, the large-firm table at or above $6B (and when the market cap is
+    unknown), and between them the two spreads blended by where the market cap sits
+    (SMALL_FIRM_BLEND). In the blend the rating reads "small/large" when they differ."""
+    def read(table):
+        r = next((r for lb, r in table if cov >= lb), table[-1][1])
+        return r, RATING_SPREAD[r]
+    lo, hi = SMALL_FIRM_BLEND
+    if market_cap is None or market_cap <= 0 or market_cap >= hi:
+        return (*read(SYNTH_RATING_LARGE), "large-firm")
+    if market_cap <= lo:
+        return (*read(SYNTH_RATING_SMALL), "small-firm")
+    w = (hi - market_cap) / (hi - lo)              # weight of the small-firm table
+    (rs, ss), (rl, sl) = read(SYNTH_RATING_SMALL), read(SYNTH_RATING_LARGE)
+    spread = round(w * ss + (1 - w) * sl, 6)
+    rating = rs if rs == rl else f"{rs}/{rl}"
+    return rating, spread, f"{w * 100:.0f}% small-firm / {(1 - w) * 100:.0f}% large-firm"
 
 
 TERMINAL_BETA_LO, TERMINAL_BETA_HI = 0.8, 1.2
