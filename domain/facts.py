@@ -61,6 +61,14 @@ def filed_rate_capped(income_before_tax, tax_expense):
     return None
 
 
+# Provenance of nonop_investments_to_assets when SEC data WAS read for it and the filer has
+# a recent balance sheet but no investment line at all (review C10). Only this marker lets
+# the card say "SEC data has no ... line"; a missing field (stored facts from before the
+# field existed, or facts not from SEC) says nothing. sources/sec_edgar.py writes the same
+# literal (sources may not import domain); tests/test_fix2_e_nonop_flag.py pins them equal.
+NONOP_NONE_FILED = "sec: no investment line filed"
+
+
 @dataclass
 class FinancialFacts:
     ticker: str

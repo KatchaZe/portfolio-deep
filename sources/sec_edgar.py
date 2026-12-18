@@ -1005,6 +1005,10 @@ NONOP_INVESTMENT_TAGS = (NONOP_AGGREGATE_TAGS + NONOP_EQUITY_METHOD + NONOP_NONM
                             NONOP_EQUITY_FV_CURRENT)
                          + NONOP_DEBT_NONCURRENT + NONOP_MARKETABLE_NONCURRENT)
 NONOP_AGGREGATE_WINDOW_DAYS = 370     # a 52/53-week fiscal year back from the newest date
+# The provenance written when the filer has a recent balance sheet but none of these lines:
+# the only case the card may say SEC data has no such line (domain.facts.NONOP_NONE_FILED,
+# the same literal; sources may not import domain).
+NONOP_NONE_FILED = "sec: no investment line filed"
 
 
 def _nonop_reading(vals, date):
@@ -1049,7 +1053,8 @@ def _nonop_reading(vals, date):
 def _share_of_assets(x, ladder, at):
     """Cross holdings over total assets on one balance-sheet date (rule above), or None.
 
-    Sets at.nonop_source to what was read ("<tags> at <date>")."""
+    Sets at.nonop_source to what was read ("<tags> at <date>"), or to NONOP_NONE_FILED when
+    the filer has a recent balance sheet but none of the tags at all (review C10)."""
     vals = {}
     for t, p in _tag_units(ladder):
         got = {d: v for d, v in x.instants(t, p).items()
@@ -1058,6 +1063,9 @@ def _share_of_assets(x, ladder, at):
             vals[t] = got
     dates = sorted({d for got in vals.values() for d in got}, reverse=True)
     if not dates:
+        assets_now = x.latest("Assets")
+        if assets_now and _recent(assets_now.get("end"), at.ref_end):
+            at.nonop_source = NONOP_NONE_FILED
         return None
 
     def matched(date):
@@ -2240,6 +2248,11 @@ def populate(ff, companyfacts, splits=None, cash_excludes_securities=False):
         if derived:
             ff.provenance[k] = (ff.provenance.get(k, "sec") + " + derived Q4 (FY - 9M YTD) for "
                                 + ", ".join(derived))
+    src = d.get("nonop_source")
+    if src == NONOP_NONE_FILED:
+        ff.provenance["nonop_investments_to_assets"] = src
+    elif src and d.get("nonop_investments_to_assets") is not None:
+        ff.provenance["nonop_investments_to_assets"] = "sec (%s)" % src
     for c in d.get("concept_conflicts") or []:
         ff.flags.append("SEC tag conflict - " + c)
     for f in d.get("xbrl_flags") or []:

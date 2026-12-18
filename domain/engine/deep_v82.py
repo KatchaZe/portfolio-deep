@@ -18,6 +18,7 @@ from . import scenarios as scenarios_mod
 from . import financial as financial_mod
 from . import uncertainty as uncertainty_mod
 from .contract import DeepEngine, Valuation
+from domain.facts import NONOP_NONE_FILED
 from sources.damodaran import MARGINAL_TAX_US as _MARGINAL_TAX  # noqa: E402
 
 # Functions read config.ERP / config.ERP_AS_OF at call time so the dashboard's
@@ -165,9 +166,9 @@ def _nci(f):
     return getattr(f, "minority_interest", None) or 0.0
 
 
-NONOP_UNAVAILABLE = ("non-operating investments: SEC data has no long-term / equity-method "
-                     "investment line - the equity bridge adds none (any cross holdings are "
-                     "left unvalued)")
+NONOP_UNAVAILABLE = ("non-operating investments: SEC data has no investment line the app reads "
+                     "(long-term, equity-method, non-marketable equity or noncurrent "
+                     "securities) - the equity bridge adds none")
 
 
 # Damodaran adds cross holdings to the equity bridge only when their income is NOT in the
@@ -211,7 +212,11 @@ def _enterprise_value(f, cap):
 def _nonop_note(f, ctype):
     """Say what the equity bridge did with cross holdings: the amount it added, or that
     SEC data had no line for them. A financial is valued on its book equity, which
-    already holds its investments, so it gets neither."""
+    already holds its investments, so it gets neither.
+
+    "No line" only when SEC data was read for this field and had none (provenance
+    NONOP_NONE_FILED, review C10 / U5). Stored facts from before the field existed and
+    facts not from SEC get no note: nothing looked, so nothing is known to be missing."""
     if ctype is CompanyType.FINANCIAL:
         return
     if nonop_is_operating(f):
@@ -219,7 +224,8 @@ def _nonop_note(f, ctype):
             _add_flag(f, NONOP_OPERATING)
         return
     if getattr(f, "nonop_investments_to_assets", None) is None:
-        _add_flag(f, NONOP_UNAVAILABLE)
+        if (getattr(f, "provenance", None) or {}).get("nonop_investments_to_assets") == NONOP_NONE_FILED:
+            _add_flag(f, NONOP_UNAVAILABLE)
     elif _nonop(f) > 0:
         _add_flag(f, (f"non-operating investments ${_nonop(f)/1e9:.2f}B (book, "
                       f"{f.nonop_investments_to_assets*100:.1f}% of total assets) added to "

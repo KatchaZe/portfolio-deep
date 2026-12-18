@@ -72,6 +72,7 @@ def test_engine_values_msft_cross_holdings():
     bare = _facts("MSFT")
     if hasattr(bare, FIELD):
         setattr(bare, FIELD, None)
+        bare.provenance[FIELD] = "sec: no investment line filed"   # read, none filed (C10)
     w = E.DeepV82Engine().evaluate(bare, rf=0.045)
     shares = v.dcf["equity_value"] / (v.dcf["per_share"] or 1)
     check(nonop > 30e9, "MSFT carries ~$33.7B of cross holdings", str(nonop))
@@ -80,7 +81,7 @@ def test_engine_values_msft_cross_holdings():
           f"{w.fv_dcf} -> {v.fv_dcf}, want +{nonop / shares:.2f}")
     check(any("non-operating investments $33.68B" in n for n in v.flags),
           "the card names the amount added", str([n for n in v.flags if "non-op" in n]))
-    check(any("SEC data has no long-term / equity-method investment line" in n for n in w.flags),
+    check(any("SEC data has no investment line the app reads" in n for n in w.flags),
           "no line in SEC data: the card says the bridge added none",
           str([n for n in w.flags if "non-op" in n]))
 
