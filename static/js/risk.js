@@ -282,13 +282,18 @@ function targetsCountText(tg){
   if(c.below_min)bits.push(belowMinText(tg));
   return bits.length?bits.join(' · '):'ทุกตัวอยู่ใน band';
 }
+// a distance from the target, never a weight: "±1.0% → ±0.9%" (U3); an exit has no band (U12)
+function bandCell(r){
+  if(!r.band_pp||r.exit||!r.target_pct)return '—';
+  return `±${pctFixed(r.band_pp[0])} → ±${pctFixed(r.band_pp[1])}`;
+}
 // the targets the Rebalance table above is built from (B6): risk budget, band per holding (B9)
 function targetsHTML(tg){
   if(!tg||tg.status!=='ok'||!(tg.rows||[]).length)return '';
   const c=targetsCounts(tg);
-  return `<details style="margin-top:10px"${c.trade||c.below_min?' open':''}><summary class="note" style="cursor:pointer">Targets ตาม risk budget (ที่มาของรายการ rebalance) · ${esc(tg.band_label||'')} — ${targetsCountText(tg)}</summary>
-    <div class="tw" tabindex="0" role="region" aria-label="target ตาม risk budget"><table><thead><tr><th class="l">Ticker</th><th class="n">ตอนนี้</th><th class="n">Target</th><th class="n">ห่าง</th><th class="n" title="หลุด band เมื่อห่างเกินค่านี้ แล้วเทรดกลับมาที่ระยะหลัง">band</th><th class="l">Action</th><th class="n">$</th><th class="l">ที่มา target</th></tr></thead><tbody>
-    ${tg.rows.map(r=>`<tr><th scope="row" class="l num" style="color:var(--ink)">${esc(r.ticker)}</th><td class="n">${pctFixed(r.current_pct)}</td><td class="n">${pctFixed(r.target_pct)}</td><td class="n">${pctFixed(r.drift_pp)}</td><td class="n">${r.band_pp?`±${r.band_pp[0]} → ${r.band_pp[1]}`:'—'}</td><td class="l">${r.action==='HOLD'?(r.below_min_trade?'หลุด band · เทรดน้อยกว่าขั้นต่ำ':'อยู่ใน band'):tag(esc(r.action),ACT_COLOR[r.action==='SELL'?'TRIM':'ADD'])}</td><td class="n">${r.action==='HOLD'?'—':money(r.trade_usd)}</td><td class="l note">${esc(r.basis||'')}</td></tr>`).join('')}
+  return `<details style="margin-top:10px"${c.trade||c.below_min?' open':''}><summary class="note" style="cursor:pointer">Targets ตาม risk budget (ที่มาของรายการ rebalance) — ${targetsCountText(tg)}</summary>
+    <div class="tw" tabindex="0" role="region" aria-label="target ตาม risk budget"><table><caption class="note" style="text-align:left;font-weight:400">ช่อง band = ระยะห่างจาก target: ห่างเกินค่าแรกจึงเทรด แล้วกลับมาห่างเท่าค่าหลัง (ไม่ใช่น้ำหนักเป้าหมาย)</caption><thead><tr><th class="l">Ticker</th><th class="n">ตอนนี้</th><th class="n">Target</th><th class="n">ห่าง</th><th class="n" title="หลุด band เมื่อห่างจาก target เกินค่าแรก แล้วเทรดกลับมาที่ระยะห่างค่าหลัง">band (หลุด → กลับ)</th><th class="l">Action</th><th class="n">$</th><th class="l">ที่มา target</th></tr></thead><tbody>
+    ${tg.rows.map(r=>`<tr><th scope="row" class="l num" style="color:var(--ink)">${esc(r.ticker)}</th><td class="n">${pctFixed(r.current_pct)}</td><td class="n">${pctFixed(r.target_pct)}</td><td class="n">${pctFixed(r.drift_pp)}</td><td class="n">${bandCell(r)}</td><td class="l">${r.action==='HOLD'?(r.below_min_trade?'หลุด band · เทรดน้อยกว่าขั้นต่ำ':'อยู่ใน band'):tag(esc(r.action),ACT_COLOR[r.action==='SELL'?'TRIM':'ADD'])}</td><td class="n">${r.action==='HOLD'?'—':money(r.trade_usd)}</td><td class="l note">${esc(r.basis||'')}</td></tr>`).join('')}
     </tbody></table></div><p class="note" style="margin:6px 0 0">Target cash ${pctFixed(tg.target_cash_pct)} · ${esc(tg.tag||'')} · ไม่จัดอันดับ / ไม่มี fair value = ไม่ซื้อขายตามมูลค่า (cap ยังตัดได้)</p></details>`;
 }
 function capRiskHint(cv){const r=capRiskRows(cv);const big=r.filter(x=>x.diff!=null&&x.diff>=3).sort((a,b)=>b.diff-a.diff)[0];return big?`${big.ticker} ถือเงิน ${pctFixed(big.cap)} แต่สร้างความเสี่ยง ${pctFixed(big.risk)} (มากกว่าน้ำหนักเงิน +${big.diff}%).`:'';}
