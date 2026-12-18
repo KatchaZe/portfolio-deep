@@ -22,7 +22,7 @@ de22440b8b0a  domain/one_time.py
 da39a3ee5e6b  pipeline/__init__.py
 77c2b930d8de  pipeline/consensus.py
 ff2cdf74b456  pipeline/dataquality.py
-516e4fa523c8  pipeline/finish.py
+da78db4b6880  pipeline/finish.py
 28b173ddd310  pipeline/fmp_cache.py
 1e364a021970  pipeline/validate.py
 da39a3ee5e6b  sources/__init__.py
