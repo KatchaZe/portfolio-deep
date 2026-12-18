@@ -37,13 +37,28 @@ function renderMarket(mk){
   }else t2=stripTile('Market value (S32/33)','&mdash;','ERP/PE ยังคำนวณไม่ได้ — เช็ค config');
   el.innerHTML=t1+t2;
 }
+// Which SPY return the realized comparison uses (pipeline/performance.view): said wherever
+// "vs SPY" is shown, with the note when part of the log is price return only (review C6/U4)
+// and when the NAV has no recorded dividends against SPY's (C7).
+function spyBasis(p){
+  const w=p.benchmark_withholding?` หลังหักภาษีปันผล ${Math.round(p.benchmark_withholding*100)}%`:'';
+  if(p.benchmark==='total_return')return `SPY รวมปันผล${w}`;
+  if(p.benchmark==='mixed')return `SPY รวมปันผล${w} ตั้งแต่ ${esc(p.benchmark_tr_from)}`;
+  return 'SPY ราคาอย่างเดียว (ไม่รวมปันผล)';
+}
+function spyBasisText(p){
+  const parts=[spyBasis(p)];
+  if(p.benchmark!=='total_return'&&p.benchmark_note)parts.push(esc(p.benchmark_note));
+  if(p.dividend_note)parts.push(esc(p.dividend_note));
+  return parts.join(' — ');
+}
 function renderBenchmark(b,perf){
   const el=stripSlot('benchmark'); if(!el)return;
   const p=perf||{};
   if(p.status==='ok'&&p.spy_pct!=null){       // realized, deposits netted out (pipeline/performance.py)
     const te=p.tracking_error_pct!=null?` · TE ${nf(p.tracking_error_pct,1)}% · IR ${nf(p.information_ratio,2)}`:` · ${esc(p.note||'')}`;
     el.innerHTML=stripTile('ผลจริง vs SPY (TWR)',signed(p.active_pp)+'%',
-      `พอร์ต ${signed(p.twr_pct)}% vs SPY ${signed(p.spy_pct)}% ตั้งแต่ ${esc(p.start)} (${p.days} วัน)${te}`,
+      `พอร์ต ${signed(p.twr_pct)}% vs SPY ${signed(p.spy_pct)}% ตั้งแต่ ${esc(p.start)} (${p.days} วัน)${te} · ${spyBasisText(p)}`,
       p.active_pp<0?'--warn':'--bull');
     return;
   }
