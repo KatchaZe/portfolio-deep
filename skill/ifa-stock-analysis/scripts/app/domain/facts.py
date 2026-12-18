@@ -61,6 +61,14 @@ def filed_rate_capped(income_before_tax, tax_expense):
     return None
 
 
+# Provenance of nonop_investments_to_assets when SEC data WAS read for it and the filer has
+# a recent balance sheet but no investment line at all (review C10). Only this marker lets
+# the card say "SEC data has no ... line"; a missing field (stored facts from before the
+# field existed, or facts not from SEC) says nothing. sources/sec_edgar.py writes the same
+# literal (sources may not import domain); tests/test_fix2_e_nonop_flag.py pins them equal.
+NONOP_NONE_FILED = "sec: no investment line filed"
+
+
 @dataclass
 class FinancialFacts:
     ticker: str
@@ -96,8 +104,9 @@ class FinancialFacts:
     operating_leases: Optional[float] = None    # P1-5: lease liability (SEC ASC 842) — treated as debt
     operating_leases_prior: Optional[float] = None  # REV-4: prior-year lease liability (like-for-like IC trend)
     minority_interest: Optional[float] = None   # NCI at book (balance sheet); a claim on the firm ahead of common equity
-    # E4: cross holdings (long-term / equity-method investments) at book, as a share of
-    # total assets on the same balance sheet; the engine adds share x total_assets to equity
+    # E4: cross holdings (long-term / equity-method investments, non-marketable equity,
+    # noncurrent securities) at book, divided by total_assets so the number carries no
+    # currency; the engine adds share x total_assets to equity (sources/sec_edgar.py rule)
     nonop_investments_to_assets: Optional[float] = None
 
     # cash flow
@@ -165,6 +174,9 @@ class FinancialFacts:
     # DCF's target margin and the FCFF DCF's reinvestment band for any new name.
     industry_margin: Optional[float] = None
     industry_sales_to_capital: Optional[float] = None
+    # Young-company DCF: the year (1-10) the operating margin reaches its target (B3, review
+    # C17). An input like the facts above, read by the engine; None = 10, the old t/10 ramp.
+    young_margin_year: Optional[int] = None
     # D23: the Damodaran industry's market debt ratio D/(D+E) and its pre-tax cost of debt
     # over the riskfree rate (wacc.html): the stable phase's financing
     industry_debt_ratio: Optional[float] = None
