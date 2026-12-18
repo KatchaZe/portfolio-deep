@@ -354,9 +354,14 @@ function panelExplain(d){
   li.push(reb.status==='unavailable'?`&#9888; Targets คำนวณไม่ได้ — ไม่มีรายการ rebalance`:reb.no_trade?`Action: NO TRADE${belowMinCount(d.targets)?` (${belowMinText(d.targets)})`:''}`:(firstAct?`Action แรก: ${esc(firstAct.action)} ${esc(firstAct.ticker)} ${pctFixed(firstAct.amount_pct)}`:'Action: review'));
   return `<ul style="margin:0;padding-left:18px;font-size:var(--t-sm);line-height:1.7">`+li.map(x=>`<li>${x}</li>`).join('')+`</ul>`;
 }
+// pairs touching a short history are shrunk with the intensity of the window they share (C16, U14)
+function shrinkShortText(ss){
+  if(!ss||ss.delta==null||!(ss.tickers||[]).length)return '';
+  return ` · คู่ที่มี ${ss.tickers.map(esc).join(', ')} ${(ss.delta*100).toFixed(0)}%`;
+}
 function panelLegend(m){
   const src=m.sources||{}; const srcTxt=Object.keys(src).map(t=>`${t}:${src[t]}`).join(' · ');
   return `<p class="note" style="margin:10px 0 0;border-top:1px dashed var(--line);padding-top:8px">
     Tags: [STORED]=จาก data model · [CALC]=คำนวณ · [JUDG-PROXY]=ค่าสมมติ asset-class · [JUDG-SCENARIO]=stress illustrative.
-    Covariance: <b>${esc(m.cov_mode||'?')}</b> ${esc(m.cov_tag||'')}${m.shrinkage!=null?` (Ledoit-Wolf: ดึงเข้าหา correlation เฉลี่ย ${(m.shrinkage*100).toFixed(0)}% — ใช้กับ vol / risk contribution / Targets; แท็บ Correlation แสดงค่าวัดจริง)`:''}${m.quota_degraded?' · &#9888; degraded to free source (quota)':''}<br>price source — ${esc(srcTxt)}</p>`;
+    Covariance: <b>${esc(m.cov_mode||'?')}</b> ${esc(m.cov_tag||'')}${m.shrinkage!=null?` (Ledoit-Wolf: ดึงเข้าหา correlation เฉลี่ย ${(m.shrinkage*100).toFixed(0)}%${shrinkShortText(m.shrinkage_short)} — ใช้กับ vol / risk contribution / Targets; แท็บ Correlation แสดงค่าวัดจริง)`:''}${m.quota_degraded?' · &#9888; degraded to free source (quota)':''}<br>price source — ${esc(srcTxt)}</p>`;
 }

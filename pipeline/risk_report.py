@@ -173,6 +173,50 @@ def _series(rdata, sym):
     return (e.get("returns") or []), (e.get("dates") or [])
 
 
+def _spans(series):
+    """{ticker: calendar days from its first date to the book's last date}; how far back
+    each history reaches, whatever calendar it trades on (0 without dates)."""
+    import datetime as _dt
+    try:
+        firsts = {t: _dt.date.fromisoformat(d[0][:10]) for t, (_r, d) in series.items() if d}
+        end = max(_dt.date.fromisoformat(d[-1][:10]) for _r, d in series.values() if d)
+    except ValueError:
+        return {t: 0 for t in series}
+    return {t: (end - firsts[t]).days if t in firsts else 0 for t in series}
+
+
+def _trading_calendar(rdata, tickers):
+    """Each holding's (returns, dates) on the book's trading days: a 7-day asset
+    (BTC-USD, ETH-USD) keeps only the dates some 5-day holding trades, so its weekend
+    days neither lengthen its history nor count as extra observations in a vol scaled
+    by sqrt(252) (review C16). With no 5-day holding, every series is kept whole."""
+    def weekend(ds):
+        import datetime as _dt
+        return any(_dt.date.fromisoformat(d[:10]).weekday() >= 5 for d in ds)
+    out = {t: _series(rdata, t) for t in tickers}
+    try:
+        seven = {t for t, (_r, d) in out.items() if d and weekend(d)}
+    except ValueError:
+        return out
+    cal = set()
+    for t, (_r, d) in out.items():
+        if t not in seven:
+            cal.update(d or [])
+    if not seven or not cal:
+        return out
+    for t in seven:
+        r, d = out[t]
+        if len(r) == len(d):
+            keep = [(x, y) for x, y in zip(r, d) if y in cal]
+            out[t] = ([x for x, _y in keep], [y for _x, y in keep])
+    return out
+
+
+def _days_text(days):
+    lo, hi = min(days), max(days)
+    return f"{lo} วัน" if lo == hi else f"{lo}-{hi} วัน"
+
+
 def _covariance(rdata, tickers, book):
     """Covariance on DATE-aligned returns when every name has enough history;
     otherwise a per-pair hybrid where only thin-history pairs use the assumed
@@ -184,24 +228,45 @@ def _covariance(rdata, tickers, book):
     When one name's history is much shorter than the rest (a new listing), the dates all
     names share would cut every vol and correlation to it, so `raw` is pairwise instead:
     each vol on its own history, each correlation on the pair's shared dates, repaired to
-    PSD, and `cov` shrinks it with the Ledoit-Wolf intensity of the common window."""
+    PSD. "Shorter" is the calendar span, not the count of returns (review C16): a 7-day
+    asset over the same months has ~40% more returns than a stock and is not long.
+    `cov` then shrinks each pair with the Ledoit-Wolf intensity of the window that pair
+    uses: pairs between long names with the long names' common window, pairs touching a
+    short name with the window all names share. `shrinkage` is then
+    {"delta": long, "short": {"delta": common, "tickers": short names}} (build() puts the
+    first in meta.shrinkage and the second in meta.shrinkage_short)."""
     have_realized = all((rdata.get(t, {}).get("n") or 0) >= MIN_REALIZED for t in tickers)
     aligned, align_mode = riskeng.align_on_dates(rdata, tickers)
     n_window = min((len(aligned[t]) for t in tickers if aligned[t]), default=0)
     if have_realized and n_window >= MIN_REALIZED:
         lw, delta = riskeng.ledoit_wolf(aligned, tickers)
-        longest = max(len(_series(rdata, t)[0]) for t in tickers)
-        if align_mode == "dates" and n_window < SHORT_HISTORY_FRAC * longest:
-            raw, repaired = riskeng.pairwise_cov({t: _series(rdata, t) for t in tickers}, tickers)
-            tag = f"[CALC, pairwise {n_window}-{longest} วัน{' + PSD repair' if repaired else ''}"
+        series = _trading_calendar(rdata, tickers)
+        spans = _spans(series)
+        longest = max(spans.values()) if spans else 0
+        short = [t for t in tickers if spans[t] < SHORT_HISTORY_FRAC * longest]
+        if align_mode == "dates" and short:
+            raw, repaired = riskeng.pairwise_cov(series, tickers)
+            long_ = [t for t in tickers if t not in short]
+            days = {t: len(series[t][0]) for t in tickers}
+            tag = (f"[CALC, pairwise: {', '.join(f'{t} {days[t]} วัน' for t in short)} · "
+                   f"ตัวอื่น {_days_text([days[t] for t in long_])}"
+                   f"{' + PSD repair' if repaired else ''}")
             if lw is None:
                 return raw, "realized", tag + "]", [], n_window, raw, None
-            return (riskeng.shrink_to_constant_corr(raw, delta), "realized",
-                    f"{tag}, Ledoit-Wolf δ={delta:.2f}]", [], n_window, raw, round(delta, 3))
+            d_long = delta
+            if len(long_) >= 2:
+                al_long, _m = riskeng.align_on_dates(rdata, long_)
+                d_long = riskeng.ledoit_wolf(al_long, long_)[1]
+                d_long = delta if d_long is None else d_long
+            dm = [[d_long if (a in long_ and b in long_) else delta for b in tickers]
+                  for a in tickers]
+            return (riskeng.shrink_to_constant_corr(raw, dm), "realized", f"{tag}, Ledoit-Wolf]",
+                    [], n_window, raw,
+                    {"delta": round(d_long, 3), "short": {"delta": round(delta, 3), "tickers": short}})
         raw = riskeng.cov_matrix(aligned, tickers)
         if lw is None:
             return raw, "realized", "[CALC]", [], n_window, raw, None
-        return lw, "realized", f"[CALC, Ledoit-Wolf δ={delta:.2f}]", [], n_window, raw, round(delta, 3)
+        return lw, "realized", "[CALC, Ledoit-Wolf]", [], n_window, raw, round(delta, 3)
     ac = book.asset_class
     pvols = [config.CLASS_PROXY_VOL.get(ac[t], _proxy_vol(book.sectors[t]))
              if ac[t] != "equity" else _proxy_vol(book.sectors[t]) for t in tickers]
@@ -691,6 +756,8 @@ def build(s, fmp_key, quota_used, quota_cap, tolerance_pct, horizon_years,
     _downside_betas(rdata, tickers, book.beta_check)
     cov, cov_mode, cov_tag, proxy_tickers, n_window, cov_raw, shrinkage = _covariance(
         rdata, tickers, book)
+    shrinkage_short = shrinkage.get("short") if isinstance(shrinkage, dict) else None
+    shrinkage = shrinkage["delta"] if isinstance(shrinkage, dict) else shrinkage
     port_vol, dr_normal = _vol_and_dr(wvec, cov)
     (cov_c, crisis_info), long_series, crisis_set = _crisis(cov_raw, tickers, asset_class, fetch_long)
     _port_vol_c, dr_crisis = _vol_and_dr(wvec, cov_c)
@@ -821,7 +888,8 @@ def build(s, fmp_key, quota_used, quota_cap, tolerance_pct, horizon_years,
         "rebalance": {**reb, "after": after},
         "targets": targets,
         "meta": {
-            "cov_mode": cov_mode, "cov_tag": cov_tag, "shrinkage": shrinkage, "cache": rmeta.get("cache"),
+            "cov_mode": cov_mode, "cov_tag": cov_tag, "shrinkage": shrinkage,
+            "shrinkage_short": shrinkage_short, "cache": rmeta.get("cache"),
             "quota_degraded": rmeta.get("quota_degraded"),
             "sources": {t: rdata.get(t, {}).get("source") for t in tickers},
             "as_of": {t: rdata.get(t, {}).get("as_of") for t in tickers},

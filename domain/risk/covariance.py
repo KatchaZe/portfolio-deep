@@ -125,14 +125,24 @@ def shrink_to_constant_corr(cov, delta):
     """delta * F + (1 - delta) * S with F the constant-correlation target of
     ledoit_wolf (each name keeps its variance, every pair gets the average
     correlation). Lets an intensity measured on one window shrink a matrix built
-    from several (pairwise_cov). PSD in, PSD out: a convex mix of two PSD matrices."""
+    from several (pairwise_cov). PSD in, PSD out: a convex mix of two PSD matrices.
+
+    `delta` may also be a matrix: each pair shrunk with the intensity measured on the
+    window that pair was measured on (review C16). A per-pair mix need not stay PSD, so
+    its correlations then get the same mild repair as pairwise_cov's."""
     n = len(cov)
     sd = vols_from_cov(cov)
     corr = corr_from_cov(cov)
     pairs = [corr[i][j] for i in range(n) for j in range(n) if i != j and sd[i] > 0 and sd[j] > 0]
     rbar = sum(pairs) / len(pairs) if pairs else 0.0
-    return [[cov[i][j] if i == j else delta * rbar * sd[i] * sd[j] + (1 - delta) * cov[i][j]
-             for j in range(n)] for i in range(n)]
+    per_pair = isinstance(delta, list)
+    d = delta if per_pair else [[delta] * n for _ in range(n)]
+    out = [[cov[i][j] if i == j else d[i][j] * rbar * sd[i] * sd[j] + (1 - d[i][j]) * cov[i][j]
+            for j in range(n)] for i in range(n)]
+    if not per_pair or _cholesky_ok(out):
+        return out
+    R = shrink_to_psd(corr_from_cov(out))
+    return [[R[i][j] * sd[i] * sd[j] for j in range(n)] for i in range(n)]
 
 
 def _cholesky_ok(M):
