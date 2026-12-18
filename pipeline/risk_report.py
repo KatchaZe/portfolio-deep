@@ -866,6 +866,33 @@ def _headline(p):
             "var95_pct": st["var"].get("var95_pct"), "score": sn["diversification_score"]}
 
 
+def _book_weights(s):
+    """(tickers, invested-book weights, cash share) exactly as build() measures them."""
+    book = _book(s)
+    weights = riskeng.capital_weights(book.positions)
+    invested = sum(book.positions.values())
+    cash = store_mod.cash_usd(s)
+    cash_frac = cash / (invested + cash) if (invested + cash) > 0 else 0.0
+    return sorted(weights, key=lambda t: -weights[t]), weights, cash_frac
+
+
+def _whatif_var(s, s2, seen, seen_after, after, horizon_years):
+    """VaR 95% before and after on ONE method and ONE window (review C2 / U2): the method
+    the 'after' book qualifies for. Bootstrap: both books on the dates every 'after'
+    holding shares (same days, same seeded blocks); else both parametric. Returns
+    (before, after, basis)."""
+    st = after["stress"]
+    head = st.get("headline") or {}
+    if head.get("method") != "bootstrap":
+        return None, st["var_param"].get("var95_pct"), {**head, "method": "parametric"}
+    tk_a, w_a, _c = _book_weights(s2)
+    _r, dates = riskeng.portfolio_returns_dated(seen_after, tk_a, w_a)
+    tk_b, w_b, c_b = _book_weights(s)
+    boot = _bootstrap_var(_on_dates(seen, tk_b, dates), tk_b, w_b, horizon_years, invested=1 - c_b)
+    return (boot.get("var95_pct"), st["var"].get("var95_pct"),
+            {**head, "method": "bootstrap", "window_days": len(dates)})
+
+
 def whatif(s, buys, tolerance_pct=20.0, horizon_years=1.0, fetch_returns=None, fetch_long=None):
     """tolerance and horizon: the Risk Desk's inputs, so 'before' is the desk's own run."""
     """Re-run the Risk Desk with the purchases added at today's price (market value;
@@ -902,16 +929,27 @@ def whatif(s, buys, tolerance_pct=20.0, horizon_years=1.0, fetch_returns=None, f
     if cash:
         s2["cash"] = {"usd": max(0.0, cash - spent)}
 
+    seen_after = {}
+
     def after_provider(tks, *a, **kw):
         have = {t: seen[t] for t in tks if t in seen}
         miss = [t for t in tks if t not in seen]
         extra = prices._fetch_missing(miss, "", 0, 0, prices.DEFAULT_DAYS, False)[0] if miss else {}
+        seen_after.update({**have, **extra})
         return {**have, **extra}, 0, {"cache": "whatif"}
 
     after, _ = build(s2, "", 0, 0, tolerance_pct, horizon_years, False,
                      fetch_returns=after_provider, fetch_long=fetch_long)
     hb, ha = _headline(before), _headline(after)
-    delta = ({k: (round(ha[k] - hb[k], 2) if (ha.get(k) is not None and hb.get(k) is not None) else None)
+    var_basis = None
+    if hb and ha:
+        vb, va, var_basis = _whatif_var(s, s2, seen, seen_after, after, horizon_years)
+        hb["var95_pct"] = vb if var_basis["method"] == "bootstrap" else (
+            before["stress"]["var_param"].get("var95_pct"))
+        ha["var95_pct"] = va
+        hb["var_method"] = ha["var_method"] = var_basis["method"]
+    delta = ({k: (round(ha[k] - hb[k], 2) if (isinstance(ha.get(k), (int, float))
+                                               and isinstance(hb.get(k), (int, float))) else None)
               for k in ha} if (hb and ha) else None)
     names = []
     if after and after.get("status") == "ok":
@@ -933,5 +971,6 @@ def whatif(s, buys, tolerance_pct=20.0, horizon_years=1.0, fetch_returns=None, f
                 "hard_max_pct": (size.get(t) or {}).get("hard_max_pct"),
             })
     return {"before": hb, "after": ha, "delta": delta, "names": names, "unpriced": unpriced,
+            "var_basis": var_basis,
             "spent_usd": round(spent, 2),
             "basis": "market value (today's price), the Risk Desk's own engine; cash spent first"}

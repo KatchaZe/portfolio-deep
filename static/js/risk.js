@@ -191,6 +191,16 @@ function stressHTML(d){
     +`<p class="note" style="margin:6px 0 0">${esc(st.tag||'')} · Reverse stress: ${esc((st.reverse&&st.reverse.note)||'—')} · β = ตัวเดียวกับที่ valuation ใช้ (bottom-up; หุ้นระยะเริ่มต้นใช้ regression ที่สูงกว่า) (business risk, S4)</p>`
     +betaTableHTML((d.meta||{}).beta_check);
 }
+// why the parametric VaR is the headline (stress.headline, C1/C2): the holding(s) and their
+// day count, never a generic minimum (U9). Shared with the what-if table (allocation.js).
+function varReasonText(h){
+  if(!h||!h.reason)return '';
+  const who=(h.holdings||[]).map(x=>x.days?`${esc(x.ticker)} มีประวัติราคา ${x.days} วัน`:`${esc(x.ticker)} ไม่มีประวัติราคา`).join(', ');
+  if(h.reason==='no_history')return `${who} — ถ้าใช้ Bootstrap / Historical ตัวนั้นจะถูกนับเป็นเงินสด จึงไม่แสดง`;
+  if(h.reason==='short_window')return `ช่วงที่ทุกตัวมีราคาร่วมกันมี ${h.window_days} วัน${who?` (${who})`:''} — Bootstrap เป็นตัวเลขหลักเมื่อมีอย่างน้อย ${h.min_days} วัน`;
+  if(h.reason==='bootstrap_error')return 'Bootstrap คำนวณไม่ได้ (error)';
+  return '';
+}
 // 1-year VaR from blocks of real days, compounded: keeps the clustering that the
 // sqrt-of-time scaling of the historical VaR assumes away
 function bootVarHTML(b){
