@@ -157,13 +157,20 @@ function youngSurvivalRange(y){
 }
 // B3: when the margin reaches its target is a story input, so the card shows the value
 // against that year (columns) and against the target margin (rows); the base cell is the
-// point value above.
+// point value above. U8: the base cell, row and column are named for screen readers, not
+// marked by bold alone. U13: a dropped +5% row (above a cyclical's peak margin) is explained.
+const SENS_BASE_SR='<span class="sr"> (ค่าที่ใช้)</span>', SENS_NOW_SR='<span class="sr"> (ปัจจุบัน)</span>';
 function youngSensitivity(y){
   const t=y.sensitivity; if(!t||!(t.margin_years||[]).length||!(t.rows||[]).length)return '';
-  const cell=(v,b)=>`<td class="n"${b?' style="font-weight:700"':''}>${v==null?MUTED_DASH:usd(v)}</td>`;
-  const body=t.rows.map(r=>`<tr><th scope="row" class="l" style="font-size:var(--t-sm);font-weight:${r.base?700:400}">${nf(r.target_margin_pct,1)}%</th>${r.values.map((v,i)=>cell(v,r.base&&t.margin_years[i]===t.base_year)).join('')}</tr>`).join('');
-  return `<div class="tw" tabindex="0" role="region" aria-label="ความไวของมูลค่าต่อปีที่ margin ถึงเป้า"><table><caption>มูลค่าต่อหุ้น ถ้า margin ถึงเป้าในปีที่ … (แถว = margin เป้าหมาย)</caption>
-    <thead><tr><th scope="col" class="l">margin เป้า</th>${t.margin_years.map(n=>`<th scope="col" class="n">ปี ${n}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table></div>`;
+  const bold=b=>b?' style="font-weight:700"':'';
+  const cell=(v,b)=>`<td class="n"${bold(b)}>${v==null?MUTED_DASH:usd(v)}${b?SENS_BASE_SR:''}</td>`;
+  const body=t.rows.map(r=>`<tr><th scope="row" class="l" style="font-size:var(--t-sm);font-weight:${r.base?700:400}">${nf(r.target_margin_pct,1)}%${r.base?SENS_NOW_SR:''}</th>${r.values.map((v,i)=>cell(v,r.base&&t.margin_years[i]===t.base_year)).join('')}</tr>`).join('');
+  const base=t.rows.find(r=>r.base);
+  // the engine leaves out only a row ABOVE the margin cap (young_dcf.sensitivity)
+  const dropped=base&&!t.rows.some(r=>r.target_margin_pct>base.target_margin_pct)
+    ?'<div class="note">แถว margin เป้า +5% ไม่แสดง: เกินเพดาน margin รอบพีคของวัฏจักร (มูลค่าไม่โตตามพีค)</div>':'';
+  return `<div class="tw" tabindex="0" role="region" aria-label="ความไวของมูลค่าต่อปีที่ margin ถึงเป้า"><table><caption>มูลค่าต่อหุ้น ตามปีที่ margin ถึงเป้า (คอลัมน์) และ margin เป้า (แถว)</caption>
+    <thead><tr><th scope="col" class="l">margin เป้า</th>${t.margin_years.map(n=>`<th scope="col" class="n">ปี ${n}${n===t.base_year?SENS_NOW_SR:''}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table></div>${dropped}`;
 }
 // value = p_survival × going concern + (1 − p_survival) × distress
 function youngChain(y,surv){
