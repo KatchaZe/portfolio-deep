@@ -174,6 +174,9 @@ class FinancialFacts:
     # DCF's target margin and the FCFF DCF's reinvestment band for any new name.
     industry_margin: Optional[float] = None
     industry_sales_to_capital: Optional[float] = None
+    # Young-company DCF: the year (1-10) the operating margin reaches its target (B3, review
+    # C17). An input like the facts above, read by the engine; None = 10, the old t/10 ramp.
+    young_margin_year: Optional[int] = None
     # D23: the Damodaran industry's market debt ratio D/(D+E) and its pre-tax cost of debt
     # over the riskfree rate (wacc.html): the stable phase's financing
     industry_debt_ratio: Optional[float] = None

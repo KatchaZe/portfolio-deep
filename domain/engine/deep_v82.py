@@ -3215,6 +3215,20 @@ def _fallback_target(f):
     return own, f"own normal margin {own*100:.1f}% (the FCFF DCF had no equity value)"
 
 
+def _young_margin_year(f):
+    """The young DCF's margin-target year from the facts (review C17), else 10. A value
+    the model cannot use (not a whole number of years 1-10) falls back to 10 with a note;
+    young_dcf clamps the range again."""
+    y = getattr(f, "young_margin_year", None)
+    if y is None:
+        return young_dcf.MARGIN_YEAR_DEFAULT
+    if isinstance(y, bool) or not isinstance(y, (int, float)) or y != int(y) or not 1 <= y <= 10:
+        _add_flag(f, (f"young DCF: margin-target year {y!r} is not a year 1-10 - "
+                      f"year {young_dcf.MARGIN_YEAR_DEFAULT} used"))
+        return young_dcf.MARGIN_YEAR_DEFAULT
+    return int(y)
+
+
 def _young_company_anchor(f, cap, fcff, gr, dil_rate, pi, own_target=None):
     """Pre-profit: the young-company DCF anchors only when its band qualifies;
     otherwise the reverse DCF stands alone. Returns (method, value, ydcf).
@@ -3245,7 +3259,8 @@ def _young_company_anchor(f, cap, fcff, gr, dil_rate, pi, own_target=None):
             wacc_stable=max(cap.wacc_term, gr.g_stable + 0.01), tax_terminal=_MARGINAL_TAX,
             industry_s2c=getattr(f, "industry_sales_to_capital", None),
             growth_rows=ntm_rebase(f, f.rev_growth_path or []),
-            margin_cap=peak_line(cyc) if cyc is not None else None)
+            margin_cap=peak_line(cyc) if cyc is not None else None,
+            margin_year=_young_margin_year(f))
     except Exception as e:          # a young-company model must never kill a row
         _add_flag(f, f"young-company DCF unavailable ({type(e).__name__})")
     if (ydcf and own_target is not None and ydcf.get("model")
