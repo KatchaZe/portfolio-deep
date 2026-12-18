@@ -182,14 +182,36 @@ function concentrationHTML(d,cv){
 }
 function stressHTML(d){
   const st=d.stress||{},vr=st.var||{},vp=st.var_param||{},sc=scenariosWorstFirst(st);
-  const boot=String(vr.method||'').startsWith('block bootstrap');   // the headline (B10)
+  // the headline (B10; C1/C2): the backend says which method leads and why
+  const h=st.headline||{method:String(vr.method||'').startsWith('block bootstrap')?'bootstrap':'parametric'};
+  const boot=h.method==='bootstrap';
   return hbarsHTML(sc.map(x=>({l:x.label,v:x.loss_pct,tok:lossTok(x.loss_pct),cls:x.loss_pct<0?'down':'',title:scenarioTitle(x)})),{fmt:v=>pctFixed(v),label:'ขาดทุนตาม scenario'})
-    +(boot?bootVarHTML(vr):'<p class="note" style="margin:6px 0 0">Bootstrap VaR ต้องมี returns อย่างน้อย 120 วัน — ตัวเลขหลักจึงเป็น parametric</p>')
-    +kpisHTML([['Parametric VaR 95%',pctFixed(vp.var95_pct),'down'],['Parametric VaR 99%',pctFixed(vp.var99_pct),'down'],['Parametric CVaR 95%',pctFixed(vp.cvar95_pct),'down'],
-      ...(st.var_hist&&st.var_hist.var95_pct!=null?[['Hist VaR 95%',pctFixed(st.var_hist.var95_pct),'down'],['Hist VaR 99%',pctFixed(st.var_hist.var99_pct),'down'],['Hist CVaR 95%',pctFixed(st.var_hist.cvar95_pct),'down']]:[])])
-    +`<p class="note" style="margin:6px 0 0">เทียบ: parametric = สมมุติ normal จาก vol${st.var_hist&&st.var_hist.var95_pct!=null?` · Historical VaR (P1-7, S2/S4): จาก returns จริง ${st.var_hist.n} วัน — เห็น fat tail ตามที่เคยเกิด แต่คูณ √252`:''}</p>`
+    +(boot?bootVarHTML(vr):paramLeadHTML(vp,h))
+    +varCompareHTML(st,boot)
     +`<p class="note" style="margin:6px 0 0">${esc(st.tag||'')} · Reverse stress: ${esc((st.reverse&&st.reverse.note)||'—')} · β = ตัวเดียวกับที่ valuation ใช้ (bottom-up; หุ้นระยะเริ่มต้นใช้ regression ที่สูงกว่า) (business risk, S4)</p>`
     +betaTableHTML((d.meta||{}).beta_check);
+}
+// KPI tiles whose first tile is the headline: marked in words and led by size and border (U10)
+function leadKpisHTML(list){
+  return `<div class="kpis">${list.filter(Boolean).map(([l,v,c,sub],i)=>i?`<div class="kpi"><span class="cap">${l}</span><b class="${c||''}">${v}</b>${sub?`<span class="note">${sub}</span>`:''}</div>`
+    :`<div class="kpi" style="border:2px solid var(--bear)"><span class="cap"><b>ตัวเลขหลัก</b> · ${l}</span><b class="${c||''}" style="font-size:var(--t-xl)">${v}</b>${sub?`<span class="note">${sub}</span>`:''}</div>`).join('')}</div>`;
+}
+// parametric as the headline, with the real reason (U9)
+function paramLeadHTML(vp,h){
+  const why=varReasonText(h);
+  return leadKpisHTML([['Parametric VaR 95%',pctFixed(vp.var95_pct),'down'],['Parametric VaR 99%',pctFixed(vp.var99_pct),'down'],['Parametric CVaR 95%',pctFixed(vp.cvar95_pct),'down']])
+    +`<p class="note" style="margin:6px 0 0">ตัวเลขหลัก = Parametric VaR (สมมุติ normal จาก vol ของแต่ละตัวบนประวัติของมันเอง)${why?' เพราะ '+why:''}</p>`;
+}
+// the methods that are not the headline, in one compact table (U10)
+function varCompareHTML(st,boot){
+  const vp=st.var_param||{},vb=st.var_boot||{},vh=st.var_hist||{},rows=[],notes=[];
+  const row=(lab,v)=>`<tr><th scope="row" class="l">${lab}</th><td class="n">${pctFixed(v.var95_pct)}</td><td class="n">${pctFixed(v.var99_pct)}</td><td class="n">${pctFixed(v.cvar95_pct)}</td></tr>`;
+  if(boot&&vp.var95_pct!=null){rows.push(row('Parametric',vp));notes.push('parametric = สมมุติ normal จาก vol');}
+  if(!boot&&vb.var95_pct!=null){rows.push(row(`Bootstrap (${vb.n} วัน)`,vb));notes.push(`Bootstrap บน ${vb.n} วันที่ทุกตัวมีราคาร่วมกัน (${horizonLabel(vb.horizon_days)})`);}
+  if(vh.var95_pct!=null){rows.push(row(`Historical (${vh.n} วัน)`,vh));notes.push(`Historical VaR (P1-7, S2/S4): จาก returns จริง ${vh.n} วัน — เห็น fat tail ตามที่เคยเกิด แต่คูณ √252`);}
+  if(!rows.length)return '';
+  return `<div class="tw" style="margin-top:8px"><table><caption class="note" style="text-align:left;font-weight:400">เทียบวิธีอื่น (ไม่ใช่ตัวเลขหลัก)</caption><thead><tr><th class="l">วิธี</th><th class="n">VaR 95%</th><th class="n">VaR 99%</th><th class="n">CVaR 95%</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>
+    <p class="note" style="margin:6px 0 0">${notes.join(' · ')}</p>`;
 }
 // why the parametric VaR is the headline (stress.headline, C1/C2): the holding(s) and their
 // day count, never a generic minimum (U9). Shared with the what-if table (allocation.js).
@@ -209,7 +231,7 @@ function bootVarHTML(b){
   if(!b||b.var95_pct==null)return '';
   const hz=horizonLabel(b.horizon_days);
   const pl=b.p_loss||{},odds=Object.keys(pl).map(k=>`ขาดทุนเกิน ${k}%: <b>${pl[k]}%</b>`).join(' · ');
-  return kpisHTML([[`Bootstrap VaR 95% (${hz})`,pctFixed(b.var95_pct),'down'],['Bootstrap VaR 99%',pctFixed(b.var99_pct),'down'],
+  return leadKpisHTML([[`Bootstrap VaR 95% (${hz})`,pctFixed(b.var95_pct),'down'],['Bootstrap VaR 99%',pctFixed(b.var99_pct),'down'],
       ['Bootstrap CVaR 95%',pctFixed(b.cvar95_pct),'down'],['ผลกลาง (median)',pctFixed(b.median_pct),b.median_pct<0?'down':'up']])
     +`<p class="note" style="margin:6px 0 0">Bootstrap VaR: สุ่มต่อช่วงละ ${b.block_days} วันทำการจริงจาก ${b.n} วัน จนครบ ${b.horizon_days} วัน ทบต้น ${b.sims.toLocaleString()} รอบ (ตัด drift ของช่วงข้อมูลออก) — เก็บช่วงที่ตลาดผันผวนต่อเนื่องไว้ (Hist VaR คูณ √252 ซึ่งสมมุติแต่ละวันอิสระกัน) · โอกาสใน ${hz}: ${odds}</p>`;
 }
@@ -239,7 +261,7 @@ function thbViewHTML(v){
   const c=v.corr_port_fx, cush=c!=null&&c<0;
   return `<div class="tw"><table><thead><tr><th class="l"></th><th class="n">USD</th><th class="n">THB</th></tr></thead><tbody>
     ${row('ผลตอบแทนช่วงนี้',v.return_usd_pct,v.return_thb_pct)}${row('Vol (ต่อปี)',v.vol_usd_pct,v.vol_thb_pct)}${row('Hist VaR 95%',v.var95_usd_pct,v.var95_thb_pct)}${row('Max drawdown',v.max_dd_usd_pct,v.max_dd_thb_pct)}</tbody></table></div>
-    <p class="note" style="margin:6px 0 0">corr(พอร์ต, USD/THB) = ${c??'—'}${c==null?'':cush?' — บาทมักอ่อนตอนหุ้นสหรัฐลง ช่วยรองรับขาดทุน':' — ค่าเงินไม่ได้ช่วยรองรับขาลง'} · ${v.n} วัน</p>`;
+    ${(v.var_withheld||[]).length?`<p class="note" style="margin:6px 0 0">Hist VaR ไม่แสดง: ${esc(v.var_withheld.join(', '))} ไม่มีประวัติราคาพอ (ถ้าคิดจะถูกนับเป็นเงินสด)</p>`:''}<p class="note" style="margin:6px 0 0">corr(พอร์ต, USD/THB) = ${c??'—'}${c==null?'':cush?' — บาทมักอ่อนตอนหุ้นสหรัฐลง ช่วยรองรับขาดทุน':' — ค่าเงินไม่ได้ช่วยรองรับขาลง'} · ${v.n} วัน</p>`;
 }
 // S2/S4: total risk paired with its downside, next to the portfolio margin of safety
 function downsideHTML(d){
