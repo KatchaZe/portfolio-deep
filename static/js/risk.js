@@ -201,14 +201,17 @@ function varReasonText(h){
   if(h.reason==='bootstrap_error')return 'Bootstrap คำนวณไม่ได้ (error)';
   return '';
 }
-// 1-year VaR from blocks of real days, compounded: keeps the clustering that the
+// horizon VaR from blocks of real days, compounded: keeps the clustering that the
 // sqrt-of-time scaling of the historical VaR assumes away
+// the horizon the bootstrap compounded over, from its own day count (C3): 252 -> "1 ปี"
+function horizonLabel(days){return days?`${+(days/252).toFixed(1)} ปี`:'1 ปี';}
 function bootVarHTML(b){
   if(!b||b.var95_pct==null)return '';
+  const hz=horizonLabel(b.horizon_days);
   const pl=b.p_loss||{},odds=Object.keys(pl).map(k=>`ขาดทุนเกิน ${k}%: <b>${pl[k]}%</b>`).join(' · ');
-  return kpisHTML([['Bootstrap VaR 95% (1 ปี)',pctFixed(b.var95_pct),'down'],['Bootstrap VaR 99%',pctFixed(b.var99_pct),'down'],
+  return kpisHTML([[`Bootstrap VaR 95% (${hz})`,pctFixed(b.var95_pct),'down'],['Bootstrap VaR 99%',pctFixed(b.var99_pct),'down'],
       ['Bootstrap CVaR 95%',pctFixed(b.cvar95_pct),'down'],['ผลกลาง (median)',pctFixed(b.median_pct),b.median_pct<0?'down':'up']])
-    +`<p class="note" style="margin:6px 0 0">Bootstrap VaR: สุ่มต่อช่วงละ ${b.block_days} วันทำการจริงจาก ${b.n} วัน จนครบ ${b.horizon_days} วัน ทบต้น ${b.sims.toLocaleString()} รอบ (ตัด drift ของช่วงข้อมูลออก) — เก็บช่วงที่ตลาดผันผวนต่อเนื่องไว้ (Hist VaR คูณ √252 ซึ่งสมมุติแต่ละวันอิสระกัน) · โอกาสใน 1 ปี: ${odds}</p>`;
+    +`<p class="note" style="margin:6px 0 0">Bootstrap VaR: สุ่มต่อช่วงละ ${b.block_days} วันทำการจริงจาก ${b.n} วัน จนครบ ${b.horizon_days} วัน ทบต้น ${b.sims.toLocaleString()} รอบ (ตัด drift ของช่วงข้อมูลออก) — เก็บช่วงที่ตลาดผันผวนต่อเนื่องไว้ (Hist VaR คูณ √252 ซึ่งสมมุติแต่ละวันอิสระกัน) · โอกาสใน ${hz}: ${odds}</p>`;
 }
 // the beta each stress runs on, beside the measured ones: information, not a warning
 function betaTableHTML(bc){
