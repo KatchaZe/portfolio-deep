@@ -43,12 +43,13 @@ D = ["2026-10-30", "2026-11-02", "2026-11-03"]
 
 
 def test_ex_dividend_drop_is_not_a_spy_loss():
-    # SPY closes 100 on Nov 2 and pays $1 ex Nov 3, closing 99: total return 0%, price -1%.
+    # SPY closes 100 on Nov 2 and pays $1 ex Nov 3, closing 99: gross total return 0%,
+    # price -1%; net of the 15% withholding (round 2, C7) SPY keeps $0.85: -0.15%.
     s = _store(D[1])
     _run_daily(s, D[1], D[:2], [100.0, 100.0])
     _run_daily(s, D[2], D, [99.0, 99.0, 99.0])          # Yahoo's adjclose after the ex-date
     v = performance.view(s)
-    assert v["spy_pct"] == 0.0 and v["active_pp"] == 0.0, v
+    assert v["spy_pct"] == -0.15 and v["active_pp"] == 0.15, v
     assert v["benchmark"] == "total_return", v
     assert s["performance"]["nav"][-1]["spy"] == 99.0    # the close itself is still logged
     assert "closes" not in str(s["market"]), "the fetched series is not kept in the store"
@@ -62,18 +63,21 @@ def test_log_from_before_the_fix_is_back_filled_from_the_fetch():
     _run_daily(s, D[2], D, [99.0, 99.0, 99.0])
     v = performance.view(s)
     assert [e.get("spy_tr") for e in s["performance"]["nav"]] == [100.0, 100.0]
-    assert v["benchmark"] == "total_return" and v["spy_pct"] == 0.0, v
+    assert v["benchmark"] == "total_return" and v["spy_pct"] == -0.15, v
 
 
 def test_an_uncovered_old_entry_keeps_price_return_and_says_so():
+    # round 2, C6: the entry the fetch covers starts the total-return chain; the period
+    # from the uncovered entry stays price return, and the note says from which date
     s = _store("2024-01-02")
     s["market"] = {"spy_close": 100.0, "as_of": "2024-01-02"}
     performance.record(s)
     del s["performance"]["nav"][0]["spy_tr"]              # older than the 2y fetch
     _run_daily(s, D[2], D, [99.0, 99.0, 99.0])
     v = performance.view(s)
+    assert [e.get("spy_tr") for e in s["performance"]["nav"]] == [None, 99.0]
     assert v["benchmark"] == "price_return" and v["spy_pct"] == -1.0, v
-    assert "2 จาก 2" in v["benchmark_note"], v
+    assert v["benchmark_tr_from"] == D[2] and D[2] in v["benchmark_note"], v
 
 
 def test_a_split_only_day_is_repaired_by_the_next_adjusted_fetch():
@@ -83,7 +87,7 @@ def test_a_split_only_day_is_repaired_by_the_next_adjusted_fetch():
     assert performance.view(s)["benchmark"] == "price_return"
     _run_daily(s, D[2], D, [99.0, 99.0, 99.0])
     v = performance.view(s)
-    assert v["benchmark"] == "total_return" and v["spy_pct"] == 0.0, v
+    assert v["benchmark"] == "total_return" and v["spy_pct"] == -0.15, v
 
 
 if __name__ == "__main__":

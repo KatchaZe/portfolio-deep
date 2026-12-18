@@ -71,7 +71,7 @@ def test_import_file_end_to_end():
     fu._import_path(f, good["T"])
     finish.resolve_growth(f)
     label = f.provenance["growth_lt"]
-    check(label.startswith("consensus revenue path (import:bigdata.com (2026-12-05), +10.0% / +10.0%, 25 analysts)")
+    check(label.startswith("consensus revenue path (import:bigdata.com (2026-12-05), +10.0% / +10.0%, 25 / 22 analysts)")
           and "fmp" not in label, "growth label names the import, not fmp", label)
 
 

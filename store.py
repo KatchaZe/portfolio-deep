@@ -295,7 +295,7 @@ def ledger_start(s, usdthb=None):
     the cash. Baht principal is left to estimate at today's rate until edited."""
     from domain import ledger as L
     if ledger_active(s):
-        raise L.LedgerError("ledger already started")
+        raise L.LedgerError("ledger เริ่มไปแล้ว — บันทึกรายการเพิ่มที่แท็บ Performance")
     store_sync.mark_local_edit()
     day, txns, n = today(), [], 0
     for t, h in sorted((s.get("holdings") or {}).items()):
@@ -319,8 +319,10 @@ def ledger_start(s, usdthb=None):
 
 def ledger_save(s, txn):
     """Add a transaction (or replace the one with the same id). Validated, then the
-    whole ledger is replayed before anything is kept: a sell of more than is held
-    raises LedgerError and leaves the store as it was. Returns the stored txn."""
+    whole ledger is replayed before anything is kept: a sell of more than is held, or
+    an entry that leaves cash below zero after any withdrawal (earlier or later) by
+    more than before, raises LedgerError and leaves the store as it was. Returns the
+    stored txn."""
     from domain import ledger as L
     t = {k: v for k, v in dict(txn).items() if v not in (None, "")}
     t["type"] = str(t.get("type") or "").upper()
@@ -337,16 +339,18 @@ def ledger_save(s, txn):
     if led.get("started") and t["type"] != "OPEN" and t["date"] < led["started"]:
         raise L.LedgerError(f"วันที่ {t['date']} อยู่ก่อนวันเริ่ม ledger ({led['started']}) — "
                             "รายการก่อนหน้านั้นรวมอยู่ในยอดยกมาแล้ว")
-    txns = list(led.get("txns") or [])
+    before = list(led.get("txns") or [])
+    txns = list(before)
     if t.get("id") is not None:
         t["id"] = int(t["id"])
         if not any(x["id"] == t["id"] for x in txns):
-            raise L.LedgerError(f"no transaction {t['id']}")
+            raise L.LedgerError(f"ไม่พบรายการ #{t['id']} — โหลดหน้าใหม่แล้วลองอีกครั้ง")
         txns = [t if x["id"] == t["id"] else x for x in txns]
     else:
         t["id"] = int(led.get("next_id") or (max([x["id"] for x in txns], default=0) + 1))
         txns.append(t)
-    L.replay(txns, config.DIVIDEND_WITHHOLDING, refuse_overdraw=(t["id"],))   # raises before anything is kept
+    # raises before anything is kept: an oversell, or cash below zero after any withdrawal
+    L.check_overdraw(before, txns, config.DIVIDEND_WITHHOLDING, cause=t)
     store_sync.mark_local_edit()
     led["txns"] = txns
     led["next_id"] = max(int(led.get("next_id") or 0), t["id"] + 1)
@@ -359,10 +363,12 @@ def ledger_save(s, txn):
 def ledger_delete(s, txn_id):
     from domain import ledger as L
     led = s.get("ledger") or {}
-    txns = [x for x in (led.get("txns") or []) if x["id"] != int(txn_id)]
-    if len(txns) == len(led.get("txns") or []):
-        raise L.LedgerError(f"no transaction {txn_id}")
-    L.replay(txns, config.DIVIDEND_WITHHOLDING)
+    before = list(led.get("txns") or [])
+    gone = [x for x in before if x["id"] == int(txn_id)]
+    txns = [x for x in before if x["id"] != int(txn_id)]
+    if not gone:
+        raise L.LedgerError(f"ไม่พบรายการ #{txn_id} — โหลดหน้าใหม่แล้วลองอีกครั้ง")
+    L.check_overdraw(before, txns, config.DIVIDEND_WITHHOLDING, cause=gone[0], removed=True)
     store_sync.mark_local_edit()
     led["txns"] = txns
     _apply_ledger(s)

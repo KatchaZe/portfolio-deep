@@ -172,15 +172,17 @@ def resolve_growth(ff):
          The pair mixes adjusted and GAAP bases, so it may only pull growth down."""
     if ff.provenance.get("growth_lt") not in (None, HISTORICAL_GROWTH):
         return
-    used = [(g, k) for g, n, k in ((ff.fwd_growth_y1, ff.n_analysts, "fwd_growth_y1"),
-                                   (ff.fwd_growth_near, ff.n_analysts_y2, "fwd_growth_near"))
+    used = [(g, n, k) for g, n, k in ((ff.fwd_growth_y1, ff.n_analysts, "fwd_growth_y1"),
+                                      (ff.fwd_growth_near, ff.n_analysts_y2, "fwd_growth_near"))
             if g is not None and (n or 0) >= MIN_ANALYSTS_FOR_PATH]
     if used:
-        path = [g for g, _ in used]
-        src = " + ".join(dict.fromkeys(_path_source(ff.provenance.get(k)) for _, k in used))
+        path = [g for g, _, _ in used]
+        src = " + ".join(dict.fromkeys(_path_source(ff.provenance.get(k)) for _, _, k in used))
+        # the count behind each year used, in the same order as the growth figures
+        counts = list(dict.fromkeys(f"{n:g}" for _, n, _ in used))
         ff.set("growth_lt", round(sum(path) / len(path), 4),
                f"consensus revenue path ({src}, " + " / ".join(f"{x:+.1%}" for x in path)
-               + f", {ff.n_analysts} analysts)")
+               + f", {' / '.join(counts)} analysts)")
         return
     hist = ff.growth_lt
     fwd, core = ff.forward_eps, _core_eps(ff)

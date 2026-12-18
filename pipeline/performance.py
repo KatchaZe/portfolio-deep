@@ -11,9 +11,20 @@ Benchmark (review B8): "spy" is the close on the day, so it is price return only
 dividend drop on an ex-date reads as a loss. Each entry also carries "spy_tr", a SPY
 total-return level chained from the dividend-adjusted series the daily run fetched:
 spy_tr(d) = spy_tr(anchor) x adj(d) / adj(anchor), both closes from the same fetch.
-Older entries the fetch still covers are back-filled the same way. view() compares
-against total return only when every entry has a level; otherwise it keeps price
-return for the whole log and says so (benchmark="price_return"), never a mix.
+With no level the fetch covers, the chain starts at the oldest entry it does cover
+(its close as the level) and back-fills from there (round 2, C6): a log older than
+the ~2y fetch gets total return from that date on instead of never.
+
+view() compares a period against total return when both its ends have a level, and
+against price return otherwise, only ever split at one date: the start of the last
+unbroken run of levels (benchmark_tr_from). benchmark is "total_return" (every
+period), "mixed" (price return before benchmark_tr_from, total return after) or
+"price_return", and the dashboard says which wherever it shows "vs SPY".
+SPY's dividends are reinvested net of config.DIVIDEND_WITHHOLDING, the rate the
+ledger books the owner's US dividends at (round 2, C7): per period
+r = R_price - 1 + (1 - w) x (R_tr - R_price). When the NAV holds no recorded dividends
+for that span (no ledger, a ledger started later, or no DIVIDEND entry), the note
+says the comparison favours SPY by the dividends it got (dividend_gap_pp).
 
 Flows: once the ledger runs, its deposits and withdrawals (and implied deposits for a
 buy the recorded cash could not pay), at the amounts recorded; buys, sells and
@@ -56,11 +67,16 @@ def _fill_total_return(log, day, spy_adj):
     if anchors:
         a = anchors[-1]
         scale, targets = a["spy_tr"] / adj[a["date"]], [e for e in log if e["date"] > a["date"]]
-    elif not any(e.get("spy_tr") for e in earlier) and all(e["date"] in adj for e in earlier):
-        first = earlier[0]                          # a log from before B8: back-fill it all
-        scale, targets = first["spy"] / adj[first["date"]], log
     else:
-        return
+        # No level inside the fetch (a log from before B8, or one older than the fetch):
+        # start at the oldest entry after the last level that the fetch covers, at its
+        # own close; the entries before it keep price return and view() splices there.
+        last = max((e["date"] for e in log if e.get("spy_tr")), default="")
+        covered = [e for e in log if e["date"] > last and e["date"] in adj and e.get("spy")]
+        if not covered:
+            return
+        first = covered[0]
+        scale, targets = first["spy"] / adj[first["date"]], [e for e in log if e["date"] >= first["date"]]
     for e in targets:
         if e["date"] in adj:
             e["spy_tr"] = round(adj[e["date"]] * scale, 4)
@@ -114,19 +130,78 @@ def record(s, spy_adj=None):
     return entry
 
 
+def _benchmark_levels(rows, tr_start, withholding):
+    """SPY levels for `rows` (usable NAV entries): price return up to index `tr_start`,
+    total return net of `withholding` on SPY's dividends from there. Returns (levels,
+    the dividends' share of SPY's return over the total-return span, in pp)."""
+    levels, g_net, g_price = [], 1.0, 1.0
+    for i, e in enumerate(rows):
+        prev = rows[i - 1] if i else None
+        if not e.get("spy") or not prev or not prev.get("spy") or levels[-1] is None:
+            levels.append(e.get("spy"))
+            continue
+        r_price = e["spy"] / prev["spy"]
+        r = r_price
+        if i > tr_start and tr_start >= 0:
+            r = r_price + (1 - withholding) * (e["spy_tr"] / prev["spy_tr"] - r_price)
+            g_net, g_price = g_net * r, g_price * r_price
+        levels.append(levels[-1] * r)
+    return levels, round((g_net - g_price) * 100, 2)
+
+
+def _dividends_unlogged(s, start, end):
+    """Why the NAV holds none of the owner's dividends from `start` to `end`, or None
+    when the ledger records at least one in that span."""
+    import store as store_mod
+    if not store_mod.ledger_active(s):
+        return "ยังไม่ได้เริ่ม ledger จึงไม่มีปันผลของพอร์ตใน NAV"
+    led = s["ledger"]
+    started = led.get("started") or min(t["date"] for t in led["txns"])
+    if started > start:
+        return f"ledger เริ่ม {started} หลังวันเริ่มเทียบ {start} — ปันผลก่อนนั้นไม่อยู่ใน NAV"
+    if not any(t["type"] == "DIVIDEND" and start < t["date"] <= end for t in led["txns"]):
+        return "ไม่มีรายการ DIVIDEND ใน ledger ช่วงนี้"
+    return None
+
+
 def view(s):
+    import config
     log = ((s.get("performance") or {}).get("nav")) or []
     rows = [e for e in log if e.get("nav") and e["nav"] > 0]
-    missing = sum(1 for e in rows if not e.get("spy_tr"))
-    if rows and not missing:
-        out = perf_mod.summary([dict(e, spy=e["spy_tr"]) for e in log])
-        out["benchmark"] = "total_return"
-    else:
+    w = config.DIVIDEND_WITHHOLDING
+    run = 0                                     # the last unbroken run of SPY levels
+    while run < len(rows) and rows[len(rows) - 1 - run].get("spy_tr"):
+        run += 1
+    tr_start = len(rows) - run if run else -1
+    if not rows:
         out = perf_mod.summary(log)
         out["benchmark"] = "price_return"
-        if rows:
-            out["benchmark_note"] = (f"SPY แบบราคาอย่างเดียว (ไม่รวมปันผล): {missing} จาก {len(rows)} วัน"
-                                     " ยังไม่มีระดับ total return")
+    else:
+        levels, gap = _benchmark_levels(rows, tr_start, w)
+        out = perf_mod.summary([dict(e, spy=lv) for e, lv in zip(rows, levels)])
+        out["benchmark_withholding"] = w
+        if run == len(rows):
+            out["benchmark"] = "total_return"
+        elif run >= 2:
+            out["benchmark"] = "mixed"
+            out["benchmark_note"] = (f"ข้อมูล SPY ที่ดึงมาย้อนได้ถึง {rows[tr_start]['date']} — ช่วงก่อนนั้น "
+                                     "(ตั้งแต่ " + rows[0]["date"] + ") เทียบแบบราคาอย่างเดียว ไม่รวมปันผล")
+        else:
+            out["benchmark"] = "price_return"
+            out["benchmark_note"] = (
+                f"SPY แบบราคาอย่างเดียว (ไม่รวมปันผล): ระดับ total return เริ่มที่ {rows[tr_start]['date']}"
+                " — ช่วงหลังจากนั้นจะรวมปันผล" if run else
+                f"SPY แบบราคาอย่างเดียว (ไม่รวมปันผล): {len(rows)} จาก {len(rows)} วัน ยังไม่มีระดับ total return")
+        if run:
+            out["benchmark_tr_from"] = rows[tr_start]["date"]
+        if run >= 2:
+            out["dividend_gap_pp"] = gap
+            why = _dividends_unlogged(s, rows[tr_start]["date"], rows[-1]["date"])
+            if why:
+                tilt = (f"การเทียบเอียงข้าง SPY ราว {gap:.2f}% ในช่วงนี้" if gap >= 0.05 else
+                        "เมื่อ SPY จ่ายปันผล การเทียบจะเอียงข้าง SPY")
+                out["dividend_note"] = (f"{why}: {tilt} (ปันผล SPY หลังหักภาษี {w * 100:.0f}%)"
+                                        " — บันทึก DIVIDEND ที่ได้รับเพื่อให้เทียบกันตรง")
     out["max_drawdown_pct"] = ledger_mod.max_drawdown(log)
     return out
 
