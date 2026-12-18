@@ -23,8 +23,12 @@ Target weights from a risk budget, and the band rebalance around them.
    traded back to its destination, trigger x BAND_DEST_RATIO from the target on the side
    it drifted (Vanguard's 200 / 175 ratio, so a 2pp trigger still returns to 1.75pp).
    A fixed 2pp band let a 4% holding drift to 6%, half again its size, untouched.
-   Inside the band, no trade; a band trade smaller than MIN_TRADE of the portfolio is
-   not proposed either. A SELL-rated exit is exempt from both: it sells the whole name.
+   Inside the band, no trade. When the trade back to the destination is smaller than
+   MIN_TRADE of the portfolio, the holding is traded back to its target instead (review
+   C4: otherwise the minimum trade widened every band, a 4% target traded only past
+   5.375%); only when even the trade to the target is under MIN_TRADE does it hold, and
+   that row still counts as out of its band (`below_min_trade`). A SELL-rated exit is
+   exempt from both: it sells the whole name.
 
 Every input past the covariance is [JUDG]. These rows are the Risk Desk's one
 recommendation set: the Rebalance table is these rows in dollars and shares
@@ -169,9 +173,14 @@ def targets(tickers, cov, weights, value, sizing_rows, cash_frac=0.0, total_valu
         if exit_:
             new, act = 0.0, "SELL"                # a SELL exits whole, band or not
         elif abs(drift) > trigger:
-            new = tgt[t] + math.copysign(dest, drift)
             act = "SELL" if drift > 0 else "BUY"
-            if abs(new - cur[t]) < MIN_TRADE:
+            new = tgt[t] + math.copysign(dest, drift)
+            if abs(new - cur[t]) < MIN_TRADE <= abs(drift):
+                # back to the band's edge is under the minimum trade: go to the target
+                # itself, so the minimum trade cannot widen the band (review C4)
+                new = tgt[t]
+                notes[t] += f" · กลับที่ target (เทรดกลับขอบ band ไม่ถึงขั้นต่ำ {MIN_TRADE * 100:g}%)"
+            elif abs(new - cur[t]) < MIN_TRADE:
                 new, act = cur[t], "HOLD"
                 below_min = True
                 notes[t] += f" · หลุด band แต่เทรดไม่ถึงขั้นต่ำ {MIN_TRADE * 100:g}% ของพอร์ต"
@@ -186,7 +195,12 @@ def targets(tickers, cov, weights, value, sizing_rows, cash_frac=0.0, total_valu
                      "trade_usd": round(trade * total_value, 0) if total_value else None,
                      "basis": notes[t]})
     rows.sort(key=lambda r: -abs(r["drift_pp"]))
+    n_trade = sum(1 for r in rows if r["action"] != "HOLD")
+    n_below = sum(1 for r in rows if r["below_min_trade"])
     return {"rows": rows,
+            # what every summary and banner counts, from the rows themselves (C5 / U1)
+            "counts": {"trade": n_trade, "below_min": n_below, "out_of_band": n_trade + n_below},
+            "min_trade_pct": round(MIN_TRADE * 100, 2),
             "target_cash_pct": round((1 - sum(tgt.values())) * 100, 1),
             "band_label": BAND_LABEL,
             "tag": "[JUDG] risk budget = equal risk × tilt(MoS − MoS ที่ต้องการ) × uncertainty; "

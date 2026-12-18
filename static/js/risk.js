@@ -80,7 +80,7 @@ function riskStory(d){
   const finding=suit.within_tolerance===false
     ?`<p style="margin:6px 0 10px;font-size:var(--t-md)"><b>FINDING หลัก:</b> stress drawdown <b class="down num">${pctFixed(suit.binding_drawdown_pct)}</b> เกินขีดรับได้ <b class="num">${pctFixed(-(suit.tolerance_pct||0))}</b>${firstAct?` &rarr; Action แรก: <b>${esc(firstAct.action)} ${esc(firstAct.ticker)} ${pctFixed(firstAct.from_pct)} &rarr; ${pctFixed(firstAct.to_pct)}</b>`:''} <span class="note">(รายละเอียด: ส่วน 6+7)</span></p>`
     :`<p style="margin:6px 0 10px;font-size:var(--t-md)">&#10003; Drawdown ผูกพัน ${pctFixed(suit.binding_drawdown_pct)} ยังอยู่ในขีดรับได้ ${pctFixed(-(suit.tolerance_pct||0))}</p>`;
-  const rws=[storyPhilosophy(p,sleeve,top),storyDownside(s,dn,worst,vr),storyBenchmark(b),storyTiming(v,dv),storyCosts(reb)];
+  const rws=[storyPhilosophy(p,sleeve,top),storyDownside(s,dn,worst,vr),storyBenchmark(b),storyTiming(v,dv),storyCosts(reb,d.targets)];
   return finding+`<div class="story">${rws.join('')}</div>
     <p class="note" style="margin:6px 0 0">อ่าน 5 บรรทัดนี้ก่อน — ส่วน 1–7 ด้านล่างคือห้องเครื่อง (หลักฐาน/รายละเอียด) ของแต่ละบรรทัด</p>`;
 }
@@ -110,15 +110,15 @@ function storyTiming(v,dv){
   if(noBallast)bits.push(`<b>ไม่มี ballast</b> (bond/gold/cash 0%) · DR crisis ${dv.dr_crisis??'—'} — การกระจายแทบไม่ช่วยตอนวิกฤต`);
   return storyRow('&#9315; Timing = tilt เท่านั้น','S32-34 · S3/S38-41',bits.join(' · '),noBallast);
 }
-function storyCosts(reb){
-  let t;
+function storyCosts(reb,tg){
+  let t; const below=belowMinCount(tg);
   if(reb.status==='unavailable')t='Targets คำนวณไม่ได้ — ไม่มีรายการ rebalance ให้ประเมินต้นทุน/ภาษี';
-  else if(reb.no_trade)t='NO TRADE — ไม่มีต้นทุน/ภาษีต้องจ่าย ทุกตัวอยู่ใน band ของ Targets';
+  else if(reb.no_trade)t=below?`NO TRADE — ไม่มีต้นทุน/ภาษีต้องจ่าย · ${belowMinText(tg)}`:'NO TRADE — ไม่มีต้นทุน/ภาษีต้องจ่าย ทุกตัวอยู่ใน band ของ Targets';
   else{
     const c=reb.costs||{}, turn=c.turnover_pct??(reb.trades||[]).reduce((a2,x2)=>a2+Math.abs(x2.amount_pct||0),0)/2;
     t=`แผน rebalance ขยับ ~<b>${Number(turn).toFixed(1)}%</b> ของพอร์ต — ภาษีกำไร <b>${money(c.tax_usd)}</b> + ค่าเทรด ${money(c.trading_usd)} &rarr; <b>ทำเป็นขั้น</b> เริ่มจาก Must ก่อน อย่ารวดเดียว`;
   }
-  return storyRow('&#9316; หัก cost/tax ก่อนเชื่อ','S6 · ส่วน 7',t,reb.status==='unavailable'||!reb.no_trade);
+  return storyRow('&#9316; หัก cost/tax ก่อนเชื่อ','S6 · ส่วน 7',t,reb.status==='unavailable'||!reb.no_trade||below>0);
 }
 function renderRisk(d){
   const body=document.getElementById('riskBody');
@@ -182,23 +182,58 @@ function concentrationHTML(d,cv){
 }
 function stressHTML(d){
   const st=d.stress||{},vr=st.var||{},vp=st.var_param||{},sc=scenariosWorstFirst(st);
-  const boot=String(vr.method||'').startsWith('block bootstrap');   // the headline (B10)
+  // the headline (B10; C1/C2): the backend says which method leads and why
+  const h=st.headline||{method:String(vr.method||'').startsWith('block bootstrap')?'bootstrap':'parametric'};
+  const boot=h.method==='bootstrap';
   return hbarsHTML(sc.map(x=>({l:x.label,v:x.loss_pct,tok:lossTok(x.loss_pct),cls:x.loss_pct<0?'down':'',title:scenarioTitle(x)})),{fmt:v=>pctFixed(v),label:'ขาดทุนตาม scenario'})
-    +(boot?bootVarHTML(vr):'<p class="note" style="margin:6px 0 0">Bootstrap VaR ต้องมี returns อย่างน้อย 120 วัน — ตัวเลขหลักจึงเป็น parametric</p>')
-    +kpisHTML([['Parametric VaR 95%',pctFixed(vp.var95_pct),'down'],['Parametric VaR 99%',pctFixed(vp.var99_pct),'down'],['Parametric CVaR 95%',pctFixed(vp.cvar95_pct),'down'],
-      ...(st.var_hist&&st.var_hist.var95_pct!=null?[['Hist VaR 95%',pctFixed(st.var_hist.var95_pct),'down'],['Hist VaR 99%',pctFixed(st.var_hist.var99_pct),'down'],['Hist CVaR 95%',pctFixed(st.var_hist.cvar95_pct),'down']]:[])])
-    +`<p class="note" style="margin:6px 0 0">เทียบ: parametric = สมมุติ normal จาก vol${st.var_hist&&st.var_hist.var95_pct!=null?` · Historical VaR (P1-7, S2/S4): จาก returns จริง ${st.var_hist.n} วัน — เห็น fat tail ตามที่เคยเกิด แต่คูณ √252`:''}</p>`
+    +(boot?bootVarHTML(vr):paramLeadHTML(vp,h))
+    +varCompareHTML(st,boot)
     +`<p class="note" style="margin:6px 0 0">${esc(st.tag||'')} · Reverse stress: ${esc((st.reverse&&st.reverse.note)||'—')} · β = ตัวเดียวกับที่ valuation ใช้ (bottom-up; หุ้นระยะเริ่มต้นใช้ regression ที่สูงกว่า) (business risk, S4)</p>`
     +betaTableHTML((d.meta||{}).beta_check);
 }
-// 1-year VaR from blocks of real days, compounded: keeps the clustering that the
+// KPI tiles whose first tile is the headline: marked in words and led by size and border (U10)
+function leadKpisHTML(list){
+  return `<div class="kpis">${list.filter(Boolean).map(([l,v,c,sub],i)=>i?`<div class="kpi"><span class="cap">${l}</span><b class="${c||''}">${v}</b>${sub?`<span class="note">${sub}</span>`:''}</div>`
+    :`<div class="kpi" style="border:2px solid var(--bear)"><span class="cap"><b>ตัวเลขหลัก</b> · ${l}</span><b class="${c||''}" style="font-size:var(--t-xl)">${v}</b>${sub?`<span class="note">${sub}</span>`:''}</div>`).join('')}</div>`;
+}
+// parametric as the headline, with the real reason (U9)
+function paramLeadHTML(vp,h){
+  const why=varReasonText(h);
+  return leadKpisHTML([['Parametric VaR 95%',pctFixed(vp.var95_pct),'down'],['Parametric VaR 99%',pctFixed(vp.var99_pct),'down'],['Parametric CVaR 95%',pctFixed(vp.cvar95_pct),'down']])
+    +`<p class="note" style="margin:6px 0 0">ตัวเลขหลัก = Parametric VaR (สมมุติ normal จาก vol ของแต่ละตัวบนประวัติของมันเอง)${why?' เพราะ '+why:''}</p>`;
+}
+// the methods that are not the headline, in one compact table (U10)
+function varCompareHTML(st,boot){
+  const vp=st.var_param||{},vb=st.var_boot||{},vh=st.var_hist||{},rows=[],notes=[];
+  const row=(lab,v)=>`<tr><th scope="row" class="l">${lab}</th><td class="n">${pctFixed(v.var95_pct)}</td><td class="n">${pctFixed(v.var99_pct)}</td><td class="n">${pctFixed(v.cvar95_pct)}</td></tr>`;
+  if(boot&&vp.var95_pct!=null){rows.push(row('Parametric',vp));notes.push('parametric = สมมุติ normal จาก vol');}
+  if(!boot&&vb.var95_pct!=null){rows.push(row(`Bootstrap (${vb.n} วัน)`,vb));notes.push(`Bootstrap บน ${vb.n} วันที่ทุกตัวมีราคาร่วมกัน (${horizonLabel(vb.horizon_days)})`);}
+  if(vh.var95_pct!=null){rows.push(row(`Historical (${vh.n} วัน)`,vh));notes.push(`Historical VaR (P1-7, S2/S4): จาก returns จริง ${vh.n} วัน — เห็น fat tail ตามที่เคยเกิด แต่คูณ √252`);}
+  if(!rows.length)return '';
+  return `<div class="tw" style="margin-top:8px"><table><caption class="note" style="text-align:left;font-weight:400">เทียบวิธีอื่น (ไม่ใช่ตัวเลขหลัก)</caption><thead><tr><th class="l">วิธี</th><th class="n">VaR 95%</th><th class="n">VaR 99%</th><th class="n">CVaR 95%</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>
+    <p class="note" style="margin:6px 0 0">${notes.join(' · ')}</p>`;
+}
+// why the parametric VaR is the headline (stress.headline, C1/C2): the holding(s) and their
+// day count, never a generic minimum (U9). Shared with the what-if table (allocation.js).
+function varReasonText(h){
+  if(!h||!h.reason)return '';
+  const who=(h.holdings||[]).map(x=>x.days?`${esc(x.ticker)} มีประวัติราคา ${x.days} วัน`:`${esc(x.ticker)} ไม่มีประวัติราคา`).join(', ');
+  if(h.reason==='no_history')return `${who} — ถ้าใช้ Bootstrap / Historical ตัวนั้นจะถูกนับเป็นเงินสด จึงไม่แสดง`;
+  if(h.reason==='short_window')return `ช่วงที่ทุกตัวมีราคาร่วมกันมี ${h.window_days} วัน${who?` (${who})`:''} — Bootstrap เป็นตัวเลขหลักเมื่อมีอย่างน้อย ${h.min_days} วัน`;
+  if(h.reason==='bootstrap_error')return 'Bootstrap คำนวณไม่ได้ (error)';
+  return '';
+}
+// horizon VaR from blocks of real days, compounded: keeps the clustering that the
 // sqrt-of-time scaling of the historical VaR assumes away
+// the horizon the bootstrap compounded over, from its own day count (C3): 252 -> "1 ปี"
+function horizonLabel(days){return days?`${+(days/252).toFixed(1)} ปี`:'1 ปี';}
 function bootVarHTML(b){
   if(!b||b.var95_pct==null)return '';
+  const hz=horizonLabel(b.horizon_days);
   const pl=b.p_loss||{},odds=Object.keys(pl).map(k=>`ขาดทุนเกิน ${k}%: <b>${pl[k]}%</b>`).join(' · ');
-  return kpisHTML([['Bootstrap VaR 95% (1 ปี)',pctFixed(b.var95_pct),'down'],['Bootstrap VaR 99%',pctFixed(b.var99_pct),'down'],
+  return leadKpisHTML([[`Bootstrap VaR 95% (${hz})`,pctFixed(b.var95_pct),'down'],['Bootstrap VaR 99%',pctFixed(b.var99_pct),'down'],
       ['Bootstrap CVaR 95%',pctFixed(b.cvar95_pct),'down'],['ผลกลาง (median)',pctFixed(b.median_pct),b.median_pct<0?'down':'up']])
-    +`<p class="note" style="margin:6px 0 0">Bootstrap VaR: สุ่มต่อช่วงละ ${b.block_days} วันทำการจริงจาก ${b.n} วัน จนครบ ${b.horizon_days} วัน ทบต้น ${b.sims.toLocaleString()} รอบ (ตัด drift ของช่วงข้อมูลออก) — เก็บช่วงที่ตลาดผันผวนต่อเนื่องไว้ (Hist VaR คูณ √252 ซึ่งสมมุติแต่ละวันอิสระกัน) · โอกาสใน 1 ปี: ${odds}</p>`;
+    +`<p class="note" style="margin:6px 0 0">Bootstrap VaR: สุ่มต่อช่วงละ ${b.block_days} วันทำการจริงจาก ${b.n} วัน จนครบ ${b.horizon_days} วัน ทบต้น ${b.sims.toLocaleString()} รอบ (ตัด drift ของช่วงข้อมูลออก) — เก็บช่วงที่ตลาดผันผวนต่อเนื่องไว้ (Hist VaR คูณ √252 ซึ่งสมมุติแต่ละวันอิสระกัน) · โอกาสใน ${hz}: ${odds}</p>`;
 }
 // the beta each stress runs on, beside the measured ones: information, not a warning
 function betaTableHTML(bc){
@@ -226,7 +261,7 @@ function thbViewHTML(v){
   const c=v.corr_port_fx, cush=c!=null&&c<0;
   return `<div class="tw"><table><thead><tr><th class="l"></th><th class="n">USD</th><th class="n">THB</th></tr></thead><tbody>
     ${row('ผลตอบแทนช่วงนี้',v.return_usd_pct,v.return_thb_pct)}${row('Vol (ต่อปี)',v.vol_usd_pct,v.vol_thb_pct)}${row('Hist VaR 95%',v.var95_usd_pct,v.var95_thb_pct)}${row('Max drawdown',v.max_dd_usd_pct,v.max_dd_thb_pct)}</tbody></table></div>
-    <p class="note" style="margin:6px 0 0">corr(พอร์ต, USD/THB) = ${c??'—'}${c==null?'':cush?' — บาทมักอ่อนตอนหุ้นสหรัฐลง ช่วยรองรับขาดทุน':' — ค่าเงินไม่ได้ช่วยรองรับขาลง'} · ${v.n} วัน</p>`;
+    ${(v.var_withheld||[]).length?`<p class="note" style="margin:6px 0 0">Hist VaR ไม่แสดง: ${esc(v.var_withheld.join(', '))} ไม่มีประวัติราคาพอ (ถ้าคิดจะถูกนับเป็นเงินสด)</p>`:''}<p class="note" style="margin:6px 0 0">corr(พอร์ต, USD/THB) = ${c??'—'}${c==null?'':cush?' — บาทมักอ่อนตอนหุ้นสหรัฐลง ช่วยรองรับขาดทุน':' — ค่าเงินไม่ได้ช่วยรองรับขาลง'} · ${v.n} วัน</p>`;
 }
 // S2/S4: total risk paired with its downside, next to the portfolio margin of safety
 function downsideHTML(d){
@@ -257,7 +292,9 @@ function rebalanceHTML(d,cv){
     ${ps.map(x=>`<tr><th scope="row" class="l num" style="color:var(--ink)">${esc(x.ticker)}</th><td class="n">${pctFixed(x.current_pct)}</td><td class="n">${pctFixed(x.soft_max_pct,0)} / ${pctFixed(x.hard_max_pct,0)}</td><td class="n">${pctFixed(x.abs_risk_share_pct)}</td><td class="l">${tag(esc(String(x.action||'').split(' (')[0]),ACT_COLOR[String(x.action||'').split(' ')[0]])}</td><td class="l note">${esc(pp2pct(x.add_blocker||x.binding_cap||'–'))}</td></tr>`).join('')}</tbody></table></div></details>`:'';
   const plan=targetsHTML(d.targets);
   if(reb.status==='unavailable')return `<div class="banner tone t-warn" role="alert" style="font-weight:700">&#9888; Targets คำนวณไม่ได้ — ไม่มีรายการ rebalance${reb.note?` <span class="note">(${esc(reb.note)})</span>`:''}</div>${sizing}`;
-  if(reb.no_trade)return `<div class="banner tone t-bull" style="font-weight:700">NO TRADE — ทุกตัวอยู่ใน band ของ Targets</div>${rule}${sizing}${plan}`;
+  if(reb.no_trade)return (belowMinCount(d.targets)
+    ?`<div class="banner tone t-warn" style="font-weight:700">NO TRADE — ไม่มีรายการที่ถึงขั้นต่ำ ${pctFixed(d.targets.min_trade_pct)} ของพอร์ต (${belowMinText(d.targets)})</div>`
+    :`<div class="banner tone t-bull" style="font-weight:700">NO TRADE — ทุกตัวอยู่ใน band ของ Targets</div>`)+`${rule}${sizing}${plan}`;
   const af=reb.after||{}, c=reb.costs||{};
   return kpisHTML([['Vol now',pctFixed(reb.vol_now_pct??cv.port_vol_pct)],['Vol after',pctFixed(af.port_vol_pct),'up'],['Cash after',pctFixed(reb.cash_pct_after)],['ภาษี + ค่าเทรด',money(c.total_usd)],
       ['Top risk now',(capRiskRows(cv)[0]||{}).ticker||'—'],['Top risk after',af.top_risk||'—'],['Stress worst after',pctFixed(af.stress_worst_pct),af.stress_worst_pct<0?'down':'']])
@@ -266,13 +303,32 @@ function rebalanceHTML(d,cv){
       </tbody></table></div>
       <p class="note" style="margin:6px 0 0">ส่วนที่ Targets ไม่จัดสรร → cash เพิ่ม ${pctFixed(reb.to_cash_pct)} · turnover ${pctFixed(c.turnover_pct)} · ภาษีกำไร ${money(c.tax_usd)} + ค่าเทรด ${money(c.trading_usd)} (S6)</p>${rule}${sizing}${plan}`;
 }
+// what the Targets rows say, counted from the rows: trades, and out-of-band holdings whose
+// trade is under the minimum (they hold, but they are not "in band", C5 / U1)
+function targetsCounts(tg){
+  const rows=(tg&&tg.rows)||[];
+  return {trade:rows.filter(r=>r.action!=='HOLD').length,below_min:rows.filter(r=>r.below_min_trade).length};
+}
+function belowMinCount(tg){return tg&&tg.status==='ok'?targetsCounts(tg).below_min:0;}
+function belowMinText(tg){return `${belowMinCount(tg)} ตัวหลุด band แต่เทรดน้อยกว่าขั้นต่ำ ${pctFixed(tg.min_trade_pct??0.5)}`;}
+function targetsCountText(tg){
+  const c=targetsCounts(tg), bits=[];
+  if(c.trade)bits.push(`${c.trade} ตัวต้องเทรด`);
+  if(c.below_min)bits.push(belowMinText(tg));
+  return bits.length?bits.join(' · '):'ทุกตัวอยู่ใน band';
+}
+// a distance from the target, never a weight: "±1.0% → ±0.9%" (U3); an exit has no band (U12)
+function bandCell(r){
+  if(!r.band_pp||r.exit||!r.target_pct)return '—';
+  return `±${pctFixed(r.band_pp[0])} → ±${pctFixed(r.band_pp[1])}`;
+}
 // the targets the Rebalance table above is built from (B6): risk budget, band per holding (B9)
 function targetsHTML(tg){
   if(!tg||tg.status!=='ok'||!(tg.rows||[]).length)return '';
-  const moves=tg.rows.filter(r=>r.action!=='HOLD');
-  return `<details style="margin-top:10px"${moves.length?' open':''}><summary class="note" style="cursor:pointer">Targets ตาม risk budget (ที่มาของรายการ rebalance) · ${esc(tg.band_label||'')} — ${moves.length?moves.length+' ตัวหลุด band':'ทุกตัวอยู่ใน band'}</summary>
-    <div class="tw" tabindex="0" role="region" aria-label="target ตาม risk budget"><table><thead><tr><th class="l">Ticker</th><th class="n">ตอนนี้</th><th class="n">Target</th><th class="n">ห่าง</th><th class="n" title="หลุด band เมื่อห่างเกินค่านี้ แล้วเทรดกลับมาที่ระยะหลัง">band</th><th class="l">Action</th><th class="n">$</th><th class="l">ที่มา target</th></tr></thead><tbody>
-    ${tg.rows.map(r=>`<tr><th scope="row" class="l num" style="color:var(--ink)">${esc(r.ticker)}</th><td class="n">${pctFixed(r.current_pct)}</td><td class="n">${pctFixed(r.target_pct)}</td><td class="n">${pctFixed(r.drift_pp)}</td><td class="n">${r.band_pp?`±${r.band_pp[0]} → ${r.band_pp[1]}`:'—'}</td><td class="l">${r.action==='HOLD'?(r.below_min_trade?'หลุด band · เทรดน้อยกว่าขั้นต่ำ':'อยู่ใน band'):tag(esc(r.action),ACT_COLOR[r.action==='SELL'?'TRIM':'ADD'])}</td><td class="n">${r.action==='HOLD'?'—':money(r.trade_usd)}</td><td class="l note">${esc(r.basis||'')}</td></tr>`).join('')}
+  const c=targetsCounts(tg);
+  return `<details style="margin-top:10px"${c.trade||c.below_min?' open':''}><summary class="note" style="cursor:pointer">Targets ตาม risk budget (ที่มาของรายการ rebalance) — ${targetsCountText(tg)}</summary>
+    <div class="tw" tabindex="0" role="region" aria-label="target ตาม risk budget"><table><caption class="note" style="text-align:left;font-weight:400">ช่อง band = ระยะห่างจาก target: ห่างเกินค่าแรกจึงเทรด แล้วกลับมาห่างเท่าค่าหลัง (ไม่ใช่น้ำหนักเป้าหมาย)</caption><thead><tr><th class="l">Ticker</th><th class="n">ตอนนี้</th><th class="n">Target</th><th class="n">ห่าง</th><th class="n" title="หลุด band เมื่อห่างจาก target เกินค่าแรก แล้วเทรดกลับมาที่ระยะห่างค่าหลัง">band (หลุด → กลับ)</th><th class="l">Action</th><th class="n">$</th><th class="l">ที่มา target</th></tr></thead><tbody>
+    ${tg.rows.map(r=>`<tr><th scope="row" class="l num" style="color:var(--ink)">${esc(r.ticker)}</th><td class="n">${pctFixed(r.current_pct)}</td><td class="n">${pctFixed(r.target_pct)}</td><td class="n">${pctFixed(r.drift_pp)}</td><td class="n">${bandCell(r)}</td><td class="l">${r.action==='HOLD'?(r.below_min_trade?'หลุด band · เทรดน้อยกว่าขั้นต่ำ':'อยู่ใน band'):tag(esc(r.action),ACT_COLOR[r.action==='SELL'?'TRIM':'ADD'])}</td><td class="n">${r.action==='HOLD'?'—':money(r.trade_usd)}</td><td class="l note">${esc(r.basis||'')}</td></tr>`).join('')}
     </tbody></table></div><p class="note" style="margin:6px 0 0">Target cash ${pctFixed(tg.target_cash_pct)} · ${esc(tg.tag||'')} · ไม่จัดอันดับ / ไม่มี fair value = ไม่ซื้อขายตามมูลค่า (cap ยังตัดได้)</p></details>`;
 }
 function capRiskHint(cv){const r=capRiskRows(cv);const big=r.filter(x=>x.diff!=null&&x.diff>=3).sort((a,b)=>b.diff-a.diff)[0];return big?`${big.ticker} ถือเงิน ${pctFixed(big.cap)} แต่สร้างความเสี่ยง ${pctFixed(big.risk)} (มากกว่าน้ำหนักเงิน +${big.diff}%).`:'';}
@@ -295,12 +351,17 @@ function panelExplain(d){
   li.push(`Diversification ${d.snapshot.diversification_score}/100 — DR crisis ${dv.dr_crisis??'—'} (ใกล้ 1 = แทบไม่ช่วยตอนวิกฤต)`);
   if((dv.score&&dv.score.sub&&dv.score.sub.gap_coverage)===0)li.push(`ขาด ballast: ไม่มี bond / gold / cash ถ่วงพอร์ต`);
   li.push(suit.within_tolerance?`Drawdown ยังอยู่ในขีดที่รับได้`:`&#9888; Drawdown อาจเกินที่รับได้ — เรื่องนี้สำคัญสุด`);
-  li.push(reb.status==='unavailable'?`&#9888; Targets คำนวณไม่ได้ — ไม่มีรายการ rebalance`:reb.no_trade?`Action: NO TRADE`:(firstAct?`Action แรก: ${esc(firstAct.action)} ${esc(firstAct.ticker)} ${pctFixed(firstAct.amount_pct)}`:'Action: review'));
+  li.push(reb.status==='unavailable'?`&#9888; Targets คำนวณไม่ได้ — ไม่มีรายการ rebalance`:reb.no_trade?`Action: NO TRADE${belowMinCount(d.targets)?` (${belowMinText(d.targets)})`:''}`:(firstAct?`Action แรก: ${esc(firstAct.action)} ${esc(firstAct.ticker)} ${pctFixed(firstAct.amount_pct)}`:'Action: review'));
   return `<ul style="margin:0;padding-left:18px;font-size:var(--t-sm);line-height:1.7">`+li.map(x=>`<li>${x}</li>`).join('')+`</ul>`;
+}
+// pairs touching a short history are shrunk with the intensity of the window they share (C16, U14)
+function shrinkShortText(ss){
+  if(!ss||ss.delta==null||!(ss.tickers||[]).length)return '';
+  return ` · คู่ที่มี ${ss.tickers.map(esc).join(', ')} ${(ss.delta*100).toFixed(0)}%`;
 }
 function panelLegend(m){
   const src=m.sources||{}; const srcTxt=Object.keys(src).map(t=>`${t}:${src[t]}`).join(' · ');
   return `<p class="note" style="margin:10px 0 0;border-top:1px dashed var(--line);padding-top:8px">
     Tags: [STORED]=จาก data model · [CALC]=คำนวณ · [JUDG-PROXY]=ค่าสมมติ asset-class · [JUDG-SCENARIO]=stress illustrative.
-    Covariance: <b>${esc(m.cov_mode||'?')}</b> ${esc(m.cov_tag||'')}${m.shrinkage!=null?` (Ledoit-Wolf: ดึงเข้าหา correlation เฉลี่ย ${(m.shrinkage*100).toFixed(0)}% — ใช้กับ vol / risk contribution / Targets; แท็บ Correlation แสดงค่าวัดจริง)`:''}${m.quota_degraded?' · &#9888; degraded to free source (quota)':''}<br>price source — ${esc(srcTxt)}</p>`;
+    Covariance: <b>${esc(m.cov_mode||'?')}</b> ${esc(m.cov_tag||'')}${m.shrinkage!=null?` (Ledoit-Wolf: ดึงเข้าหา correlation เฉลี่ย ${(m.shrinkage*100).toFixed(0)}%${shrinkShortText(m.shrinkage_short)} — ใช้กับ vol / risk contribution / Targets; แท็บ Correlation แสดงค่าวัดจริง)`:''}${m.quota_degraded?' · &#9888; degraded to free source (quota)':''}<br>price source — ${esc(srcTxt)}</p>`;
 }

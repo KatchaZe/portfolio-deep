@@ -30,6 +30,9 @@ MIN_REALIZED = 60           # returns per name before its realized history is tr
 # [JUDG] below this share of the longest history, the common window is a short listing's
 # window and the matrix is built pairwise (review C3); above it, one common window
 SHORT_HISTORY_FRAC = 0.9
+# [JUDG] the bootstrap is the headline VaR only on a year of trading days that every
+# holding shares (review C2): a shorter shared window is one new listing's window
+BOOT_HEADLINE_MIN_DAYS = riskeng.TRADING_DAYS
 
 
 # (substrings of the lower-cased sector, sleeve) in priority order; "tech" also
@@ -170,6 +173,50 @@ def _series(rdata, sym):
     return (e.get("returns") or []), (e.get("dates") or [])
 
 
+def _spans(series):
+    """{ticker: calendar days from its first date to the book's last date}; how far back
+    each history reaches, whatever calendar it trades on (0 without dates)."""
+    import datetime as _dt
+    try:
+        firsts = {t: _dt.date.fromisoformat(d[0][:10]) for t, (_r, d) in series.items() if d}
+        end = max(_dt.date.fromisoformat(d[-1][:10]) for _r, d in series.values() if d)
+    except ValueError:
+        return {t: 0 for t in series}
+    return {t: (end - firsts[t]).days if t in firsts else 0 for t in series}
+
+
+def _trading_calendar(rdata, tickers):
+    """Each holding's (returns, dates) on the book's trading days: a 7-day asset
+    (BTC-USD, ETH-USD) keeps only the dates some 5-day holding trades, so its weekend
+    days neither lengthen its history nor count as extra observations in a vol scaled
+    by sqrt(252) (review C16). With no 5-day holding, every series is kept whole."""
+    def weekend(ds):
+        import datetime as _dt
+        return any(_dt.date.fromisoformat(d[:10]).weekday() >= 5 for d in ds)
+    out = {t: _series(rdata, t) for t in tickers}
+    try:
+        seven = {t for t, (_r, d) in out.items() if d and weekend(d)}
+    except ValueError:
+        return out
+    cal = set()
+    for t, (_r, d) in out.items():
+        if t not in seven:
+            cal.update(d or [])
+    if not seven or not cal:
+        return out
+    for t in seven:
+        r, d = out[t]
+        if len(r) == len(d):
+            keep = [(x, y) for x, y in zip(r, d) if y in cal]
+            out[t] = ([x for x, _y in keep], [y for _x, y in keep])
+    return out
+
+
+def _days_text(days):
+    lo, hi = min(days), max(days)
+    return f"{lo} วัน" if lo == hi else f"{lo}-{hi} วัน"
+
+
 def _covariance(rdata, tickers, book):
     """Covariance on DATE-aligned returns when every name has enough history;
     otherwise a per-pair hybrid where only thin-history pairs use the assumed
@@ -181,24 +228,45 @@ def _covariance(rdata, tickers, book):
     When one name's history is much shorter than the rest (a new listing), the dates all
     names share would cut every vol and correlation to it, so `raw` is pairwise instead:
     each vol on its own history, each correlation on the pair's shared dates, repaired to
-    PSD, and `cov` shrinks it with the Ledoit-Wolf intensity of the common window."""
+    PSD. "Shorter" is the calendar span, not the count of returns (review C16): a 7-day
+    asset over the same months has ~40% more returns than a stock and is not long.
+    `cov` then shrinks each pair with the Ledoit-Wolf intensity of the window that pair
+    uses: pairs between long names with the long names' common window, pairs touching a
+    short name with the window all names share. `shrinkage` is then
+    {"delta": long, "short": {"delta": common, "tickers": short names}} (build() puts the
+    first in meta.shrinkage and the second in meta.shrinkage_short)."""
     have_realized = all((rdata.get(t, {}).get("n") or 0) >= MIN_REALIZED for t in tickers)
     aligned, align_mode = riskeng.align_on_dates(rdata, tickers)
     n_window = min((len(aligned[t]) for t in tickers if aligned[t]), default=0)
     if have_realized and n_window >= MIN_REALIZED:
         lw, delta = riskeng.ledoit_wolf(aligned, tickers)
-        longest = max(len(_series(rdata, t)[0]) for t in tickers)
-        if align_mode == "dates" and n_window < SHORT_HISTORY_FRAC * longest:
-            raw, repaired = riskeng.pairwise_cov({t: _series(rdata, t) for t in tickers}, tickers)
-            tag = f"[CALC, pairwise {n_window}-{longest} วัน{' + PSD repair' if repaired else ''}"
+        series = _trading_calendar(rdata, tickers)
+        spans = _spans(series)
+        longest = max(spans.values()) if spans else 0
+        short = [t for t in tickers if spans[t] < SHORT_HISTORY_FRAC * longest]
+        if align_mode == "dates" and short:
+            raw, repaired = riskeng.pairwise_cov(series, tickers)
+            long_ = [t for t in tickers if t not in short]
+            days = {t: len(series[t][0]) for t in tickers}
+            tag = (f"[CALC, pairwise: {', '.join(f'{t} {days[t]} วัน' for t in short)} · "
+                   f"ตัวอื่น {_days_text([days[t] for t in long_])}"
+                   f"{' + PSD repair' if repaired else ''}")
             if lw is None:
                 return raw, "realized", tag + "]", [], n_window, raw, None
-            return (riskeng.shrink_to_constant_corr(raw, delta), "realized",
-                    f"{tag}, Ledoit-Wolf δ={delta:.2f}]", [], n_window, raw, round(delta, 3))
+            d_long = delta
+            if len(long_) >= 2:
+                al_long, _m = riskeng.align_on_dates(rdata, long_)
+                d_long = riskeng.ledoit_wolf(al_long, long_)[1]
+                d_long = delta if d_long is None else d_long
+            dm = [[d_long if (a in long_ and b in long_) else delta for b in tickers]
+                  for a in tickers]
+            return (riskeng.shrink_to_constant_corr(raw, dm), "realized", f"{tag}, Ledoit-Wolf]",
+                    [], n_window, raw,
+                    {"delta": round(d_long, 3), "short": {"delta": round(delta, 3), "tickers": short}})
         raw = riskeng.cov_matrix(aligned, tickers)
         if lw is None:
             return raw, "realized", "[CALC]", [], n_window, raw, None
-        return lw, "realized", f"[CALC, Ledoit-Wolf δ={delta:.2f}]", [], n_window, raw, round(delta, 3)
+        return lw, "realized", "[CALC, Ledoit-Wolf]", [], n_window, raw, round(delta, 3)
     ac = book.asset_class
     pvols = [config.CLASS_PROXY_VOL.get(ac[t], _proxy_vol(book.sectors[t]))
              if ac[t] != "equity" else _proxy_vol(book.sectors[t]) for t in tickers]
@@ -312,6 +380,75 @@ def _bootstrap_var(rdata, tickers, weights, horizon_years, invested=1.0):
     except Exception:
         return {"var95_pct": None, "var99_pct": None, "cvar95_pct": None, "median_pct": None,
                 "p_loss": {}, "n": 0, "method": "bootstrap (error)"}
+
+
+def _on_dates(rdata, tickers, dates):
+    """rdata restricted to `dates` (the what-if's shared window), holdings only."""
+    keep = set(dates)
+    out = {}
+    for t in tickers:
+        r, d = _series(rdata, t)
+        pairs = [(x, y) for x, y in zip(r, d) if y in keep] if len(r) == len(d) else []
+        out[t] = {"returns": [x for x, _y in pairs], "dates": [y for _x, y in pairs],
+                  "n": len(pairs)}
+    return out
+
+
+def _history_days(rdata, t):
+    return len(_series(rdata, t)[0])
+
+
+def _window_setters(rdata, tickers):
+    """The holding(s) whose history starts the window every holding shares: the latest
+    first date (by count when a series carries no dates)."""
+    firsts = {t: (_series(rdata, t)[1] or [None])[0] for t in tickers}
+    if all(firsts.values()):
+        last = max(firsts.values())
+        names = [t for t in tickers if firsts[t] == last]
+    else:
+        fewest = min(_history_days(rdata, t) for t in tickers)
+        names = [t for t in tickers if _history_days(rdata, t) == fewest]
+    return [{"ticker": t, "days": _history_days(rdata, t)} for t in names]
+
+
+_WITHHELD = {"var95_pct": None, "var99_pct": None, "cvar95_pct": None}
+
+
+def _var_blocks(rdata, tickers, weights, w_total, cash_frac, horizon_years, cov_mode,
+                var_param):
+    """(headline, bootstrap, historical, headline info) for the Stress section.
+
+    The block bootstrap leads only when every holding has its own history (cov_mode
+    "realized") AND the window they all share is at least BOOT_HEADLINE_MIN_DAYS
+    (review C1, C2); otherwise the parametric VaR is the headline and `info` names why:
+    the holding(s) with no history, the holding(s) that cut the shared window and their
+    day count, or a bootstrap that failed. A holding with no history would add 0 to every
+    simulated day, i.e. count as cash, so neither the bootstrap nor the historical VaR is
+    shown then."""
+    info = {"method": "parametric", "reason": None, "holdings": [], "window_days": 0,
+            "min_days": BOOT_HEADLINE_MIN_DAYS}
+    if cov_mode != "realized":
+        thin = [t for t in tickers if _history_days(rdata, t) < MIN_REALIZED]
+        info.update(reason="no_history",
+                    holdings=[{"ticker": t, "days": _history_days(rdata, t)} for t in thin])
+        note = "withheld: holding without history"
+        return (var_param, {**_WITHHELD, "n": 0, "p_loss": {}, "method": f"bootstrap ({note})"},
+                {**_WITHHELD, "n": 0, "method": f"historical ({note})"}, info)
+    try:
+        prets, _d = riskeng.portfolio_returns_dated(rdata, tickers, weights)
+    except Exception:
+        prets = []
+    info["window_days"] = len(prets)
+    var_hist = _historical_var(rdata, tickers, w_total, horizon_years)
+    var_boot = _bootstrap_var(rdata, tickers, weights, horizon_years, invested=1 - cash_frac)
+    if len(prets) < BOOT_HEADLINE_MIN_DAYS:
+        info.update(reason="short_window", holdings=_window_setters(rdata, tickers))
+        return var_param, var_boot, var_hist, info
+    if var_boot.get("var95_pct") is None:
+        info["reason"] = "bootstrap_error"
+        return var_param, var_boot, var_hist, info
+    info["method"] = "bootstrap"
+    return var_boot, var_boot, var_hist, info
 
 
 def _value_inputs(s, tickers, book):
@@ -619,6 +756,8 @@ def build(s, fmp_key, quota_used, quota_cap, tolerance_pct, horizon_years,
     _downside_betas(rdata, tickers, book.beta_check)
     cov, cov_mode, cov_tag, proxy_tickers, n_window, cov_raw, shrinkage = _covariance(
         rdata, tickers, book)
+    shrinkage_short = shrinkage.get("short") if isinstance(shrinkage, dict) else None
+    shrinkage = shrinkage["delta"] if isinstance(shrinkage, dict) else shrinkage
     port_vol, dr_normal = _vol_and_dr(wvec, cov)
     (cov_c, crisis_info), long_series, crisis_set = _crisis(cov_raw, tickers, asset_class, fetch_long)
     _port_vol_c, dr_crisis = _vol_and_dr(wvec, cov_c)
@@ -651,11 +790,10 @@ def build(s, fmp_key, quota_used, quota_cap, tolerance_pct, horizon_years,
     historical = _replay(w_total, betas, sectors, book.industries or {}, fetch_window)
     port_vol_total = port_vol * (1 - cash_frac)
     var_param = riskeng.var_cvar(port_vol_total, horizon_years)
-    var_hist = _historical_var(rdata, tickers, w_total, horizon_years)
-    var_boot = _bootstrap_var(rdata, tickers, weights, horizon_years, invested=1 - cash_frac)
-    # the headline (review B10): compounded blocks of real days; parametric is the
-    # comparison, and the headline only while the history is under the bootstrap's minimum
-    var = var_boot if var_boot.get("var95_pct") is not None else var_param
+    # the headline (review B10, round 2 C1/C2): compounded blocks of real days when every
+    # holding has a year of shared history, else parametric, with the reason
+    var, var_boot, var_hist, var_head = _var_blocks(rdata, tickers, weights, w_total, cash_frac,
+                                                    horizon_years, cov_mode, var_param)
     reverse = riskeng.reverse_stress(w_total, betas, tolerance_pct)
     severe_dd = min([r["loss_pct"] for r in (stress + historical)], default=None)
 
@@ -689,6 +827,9 @@ def build(s, fmp_key, quota_used, quota_cap, tolerance_pct, horizon_years,
     if fx and correlation.get("status") != "error":
         correlation["fx_usdthb"] = fx
     thb = _thb_view(rdata, tickers, w_total, fx, horizon_years)
+    if var_head["reason"] == "no_history" and thb.get("status") == "ok":
+        thb.update(var95_usd_pct=None, var95_thb_pct=None,
+                   var_withheld=[h["ticker"] for h in var_head["holdings"]])
 
     snapshot = {
         "as_of": s.get("updated", {}).get("_daily") or None,
@@ -739,14 +880,16 @@ def build(s, fmp_key, quota_used, quota_cap, tolerance_pct, horizon_years,
         "thb_view": thb,
         "rate_risk": rate_risk,
         "stress": {"hypothetical": stress, "historical": historical,
-                   "var": var, "var_param": var_param, "var_hist": var_hist, "reverse": reverse,
+                   "var": var, "var_param": var_param, "var_hist": var_hist, "var_boot": var_boot,
+                   "headline": var_head, "reverse": reverse,
                    "tag": "[JUDG-SCENARIO] Illustrative, not a forecast"},
         "suitability": suit,
         "position_sizing": sizing,
         "rebalance": {**reb, "after": after},
         "targets": targets,
         "meta": {
-            "cov_mode": cov_mode, "cov_tag": cov_tag, "shrinkage": shrinkage, "cache": rmeta.get("cache"),
+            "cov_mode": cov_mode, "cov_tag": cov_tag, "shrinkage": shrinkage,
+            "shrinkage_short": shrinkage_short, "cache": rmeta.get("cache"),
             "quota_degraded": rmeta.get("quota_degraded"),
             "sources": {t: rdata.get(t, {}).get("source") for t in tickers},
             "as_of": {t: rdata.get(t, {}).get("as_of") for t in tickers},
@@ -791,6 +934,33 @@ def _headline(p):
             "var95_pct": st["var"].get("var95_pct"), "score": sn["diversification_score"]}
 
 
+def _book_weights(s):
+    """(tickers, invested-book weights, cash share) exactly as build() measures them."""
+    book = _book(s)
+    weights = riskeng.capital_weights(book.positions)
+    invested = sum(book.positions.values())
+    cash = store_mod.cash_usd(s)
+    cash_frac = cash / (invested + cash) if (invested + cash) > 0 else 0.0
+    return sorted(weights, key=lambda t: -weights[t]), weights, cash_frac
+
+
+def _whatif_var(s, s2, seen, seen_after, after, horizon_years):
+    """VaR 95% before and after on ONE method and ONE window (review C2 / U2): the method
+    the 'after' book qualifies for. Bootstrap: both books on the dates every 'after'
+    holding shares (same days, same seeded blocks); else both parametric. Returns
+    (before, after, basis)."""
+    st = after["stress"]
+    head = st.get("headline") or {}
+    if head.get("method") != "bootstrap":
+        return None, st["var_param"].get("var95_pct"), {**head, "method": "parametric"}
+    tk_a, w_a, _c = _book_weights(s2)
+    _r, dates = riskeng.portfolio_returns_dated(seen_after, tk_a, w_a)
+    tk_b, w_b, c_b = _book_weights(s)
+    boot = _bootstrap_var(_on_dates(seen, tk_b, dates), tk_b, w_b, horizon_years, invested=1 - c_b)
+    return (boot.get("var95_pct"), st["var"].get("var95_pct"),
+            {**head, "method": "bootstrap", "window_days": len(dates)})
+
+
 def whatif(s, buys, tolerance_pct=20.0, horizon_years=1.0, fetch_returns=None, fetch_long=None):
     """tolerance and horizon: the Risk Desk's inputs, so 'before' is the desk's own run."""
     """Re-run the Risk Desk with the purchases added at today's price (market value;
@@ -827,16 +997,27 @@ def whatif(s, buys, tolerance_pct=20.0, horizon_years=1.0, fetch_returns=None, f
     if cash:
         s2["cash"] = {"usd": max(0.0, cash - spent)}
 
+    seen_after = {}
+
     def after_provider(tks, *a, **kw):
         have = {t: seen[t] for t in tks if t in seen}
         miss = [t for t in tks if t not in seen]
         extra = prices._fetch_missing(miss, "", 0, 0, prices.DEFAULT_DAYS, False)[0] if miss else {}
+        seen_after.update({**have, **extra})
         return {**have, **extra}, 0, {"cache": "whatif"}
 
     after, _ = build(s2, "", 0, 0, tolerance_pct, horizon_years, False,
                      fetch_returns=after_provider, fetch_long=fetch_long)
     hb, ha = _headline(before), _headline(after)
-    delta = ({k: (round(ha[k] - hb[k], 2) if (ha.get(k) is not None and hb.get(k) is not None) else None)
+    var_basis = None
+    if hb and ha:
+        vb, va, var_basis = _whatif_var(s, s2, seen, seen_after, after, horizon_years)
+        hb["var95_pct"] = vb if var_basis["method"] == "bootstrap" else (
+            before["stress"]["var_param"].get("var95_pct"))
+        ha["var95_pct"] = va
+        hb["var_method"] = ha["var_method"] = var_basis["method"]
+    delta = ({k: (round(ha[k] - hb[k], 2) if (isinstance(ha.get(k), (int, float))
+                                               and isinstance(hb.get(k), (int, float))) else None)
               for k in ha} if (hb and ha) else None)
     names = []
     if after and after.get("status") == "ok":
@@ -858,5 +1039,6 @@ def whatif(s, buys, tolerance_pct=20.0, horizon_years=1.0, fetch_returns=None, f
                 "hard_max_pct": (size.get(t) or {}).get("hard_max_pct"),
             })
     return {"before": hb, "after": ha, "delta": delta, "names": names, "unpriced": unpriced,
+            "var_basis": var_basis,
             "spent_usd": round(spent, 2),
             "basis": "market value (today's price), the Risk Desk's own engine; cash spent first"}
