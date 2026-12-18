@@ -18,8 +18,9 @@ Average cost: a buy's cost and fee go into the position's cost; a sell realizes
 proceeds - fee - average cost x shares and leaves the average unchanged. A buy the
 cash on the ledger cannot pay for is funded by an implied deposit of the shortfall,
 listed so the owner can record the real one. A withdrawal of more than the cash on
-the ledger is refused when it is the entry being saved (`refuse_overdraw`); one already
-in the history is listed in `warnings`, so an old book still opens.
+the ledger is listed in `warnings`, so an old book still opens; check_overdraw()
+refuses a save or delete that would overdraw any withdrawal, before or after the
+entry, more than it already was.
 
 A price jump between two trades of one name by a split-like ratio, at most
 SPLIT_MAX_GAP_DAYS apart and with no SPLIT between them, is listed in `warnings` (not
@@ -237,7 +238,8 @@ def replay(txns, withholding=0.0, refuse_overdraw=()):
                 if refuse_overdraw is True or t.get("id") in (refuse_overdraw or ()):
                     raise LedgerError(msg)
                 warnings.append({"date": day, "ticker": "", "kind": "overdrawn", "id": t.get("id"),
-                                 "amount": amt, "cash": round(max(cash, 0.0), 2), "message": msg})
+                                 "amount": amt, "cash": round(max(cash, 0.0), 2),
+                                 "short": round(amt - cash, 2), "message": msg})
             cash += sign * amt
             principal_usd += sign * amt
             if t.get("thb"):
@@ -310,6 +312,40 @@ def replay(txns, withholding=0.0, refuse_overdraw=()):
             "implied_deposits": implied, "start": start, "open_value": open_value,
             "principal_usd": principal_usd, "principal_thb": principal_thb,
             "thb_missing_usd": thb_missing}
+
+
+def _txn_words(t):
+    """'BUY BBB วันที่ 2026-01-20 (#4)': an entry as a refusal names it."""
+    tk = f" {t['ticker']}" if t.get("ticker") else ""
+    ref = f" (#{t['id']})" if t.get("id") is not None else ""
+    return f"{t.get('type')}{tk} วันที่ {t.get('date')}{ref}"
+
+
+def check_overdraw(before, after, withholding=0.0, cause=None, removed=False):
+    """Replay `after` (the ledger with one entry added, edited or, when `removed`,
+    deleted) and return its book. Raises LedgerError, as for an oversell, when it
+    leaves cash below zero after any withdrawal by more than `before` did (review
+    C13): a back-dated buy, a deleted deposit or a bigger withdrawal that overdraws a
+    LATER withdrawal is refused, naming that withdrawal's date and the entry. An edit
+    that leaves every withdrawal no worse (adding the baht to an already-overdrawn
+    one) is accepted. `cause` is the entry saved or deleted."""
+    try:
+        old = {w.get("id"): w["short"] for w in replay(before, withholding)["warnings"]
+               if w["kind"] == "overdrawn"}
+    except LedgerError:
+        old = {}                        # a stored ledger that no longer replays: judge `after` alone
+    book = replay(after, withholding)
+    for w in book["warnings"]:
+        if w["kind"] != "overdrawn" or w["short"] <= old.get(w.get("id"), 0.0) + CASH_TOLERANCE:
+            continue
+        line = (f"ถอน {money(w['amount'])} วันที่ {w['date']}" + (f" (#{w['id']})" if w.get("id") is not None else "")
+                + f" จะเกินเงินสดในบัญชี {money(w['cash'])}")
+        if cause is None or (not removed and cause.get("id") == w.get("id")):
+            raise LedgerError(f"บันทึกไม่ได้: {line} — ลดยอดถอน หรือเพิ่ม DEPOSIT ก่อนวันที่ {w['date']}")
+        what = ("การลบ" if removed else "รายการ") + " " + _txn_words(cause)
+        raise LedgerError(f"{'ลบไม่ได้' if removed else 'บันทึกไม่ได้'}: {what} ทำให้{line} — "
+                          f"เพิ่ม DEPOSIT ก่อนวันที่ {w['date']} ลดยอดถอนนั้น หรือแก้รายการนี้")
+    return book
 
 
 def holdings(book):
