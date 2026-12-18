@@ -730,6 +730,7 @@ class _Anchor:
         self.prior_fallbacks = set()  # tags whose prior-year value is the prior FY end
         self.notes = []               # flags raised while a field was read
         self.quarter_calendar = {}    # {quarter end: revenue}, set by _extract (E137)
+        self.nonop_source = None      # what _share_of_assets read (C10 provenance)
 
 
 def _live_tags(x, ladder, at):
@@ -965,31 +966,139 @@ def _fresh(x, ladder, at):
 
 # Damodaran's equity bridge adds non-operating assets the operating cash flows do not
 # value: cross holdings in other companies (equity-method stakes, non-marketable equity,
-# noncurrent marketable securities). The aggregate balance-sheet line first, then the
-# equity-method line alone; both are book values (market value is not filed). Read as a
-# share of total assets on the SAME balance sheet, so the number carries no currency and
-# needs no FX step: the engine multiplies it by the (converted) total assets.
-NONOP_INVESTMENT_TAGS = ("LongTermInvestments",
-                         "InvestmentsInAffiliatesSubsidiariesAssociatesAndJointVentures",
-                         "EquityMethodInvestments",
-                         "InvestmentsAccountedForUsingEquityMethod")
+# noncurrent marketable securities), at book (market value is not filed). Read as a share
+# of total assets on the SAME balance sheet, so the number carries no currency and needs no
+# FX step: the engine multiplies it by the (converted) total assets.
+#
+# Round 2 (review C8/C9). Filers tag these holdings very differently: MSFT files the
+# aggregate LongTermInvestments (33.7B) with its equity-method (11.1B) and non-marketable
+# (9.3B) parts beside it; ORCL files only the non-marketable equity (417M); NVDA its equity
+# stakes as EquitySecuritiesFvNi; AAPL its noncurrent securities as
+# MarketableSecuritiesNoncurrent. The rule, on ONE balance-sheet date:
+#   * components = the sum of the disjoint groups below (inside a group the tags overlap,
+#     so a group takes its largest value, never the sum);
+#   * the aggregate line, when filed on that date and at least the components' sum, is the
+#     reading (it already holds them); otherwise the components' sum is.
+# The date: the newest balance sheet any of these tags is filed for, EXCEPT that a newer
+# date never replaces the newest aggregate reading (within a year) with a smaller partial
+# one. A filer that tags LongTermInvestments only in its 10-K and the equity-method line in
+# every 10-Q would otherwise swing from the full line to a third of it each quarter (MSFT
+# with its 2026-03-31 aggregate removed: 33.7B -> 11.1B). Every value in a reading is from
+# that one date; dates are never mixed.
+NONOP_AGGREGATE_TAGS = ("LongTermInvestments",)
+NONOP_EQUITY_METHOD = ("EquityMethodInvestments",
+                       "InvestmentsInAffiliatesSubsidiariesAssociatesAndJointVentures",
+                       "InvestmentsAccountedForUsingEquityMethod")      # ifrs-full
+NONOP_NONMARKETABLE = ("EquitySecuritiesWithoutReadilyDeterminableFairValueAmount",)
+# Equity securities at fair value: the noncurrent leg when filed; the undivided total only
+# when no current leg is filed (a current leg is subtracted, since current securities are
+# cash, E81). Caveat: an undivided total that sits in current assets would also be in cash.
+NONOP_EQUITY_FV_NONCURRENT = "EquitySecuritiesFvNiNoncurrent"
+NONOP_EQUITY_FV_TOTAL = "EquitySecuritiesFvNi"
+NONOP_EQUITY_FV_CURRENT = "EquitySecuritiesFvNiCurrent"
+NONOP_DEBT_NONCURRENT = ("AvailableForSaleSecuritiesDebtSecuritiesNoncurrent",)
+# MarketableSecuritiesNoncurrent can hold the noncurrent debt AND equity securities above,
+# so the securities part is the larger of it and (debt + equity at fair value), never both.
+NONOP_MARKETABLE_NONCURRENT = ("MarketableSecuritiesNoncurrent",)
+NONOP_INVESTMENT_TAGS = (NONOP_AGGREGATE_TAGS + NONOP_EQUITY_METHOD + NONOP_NONMARKETABLE
+                         + (NONOP_EQUITY_FV_NONCURRENT, NONOP_EQUITY_FV_TOTAL,
+                            NONOP_EQUITY_FV_CURRENT)
+                         + NONOP_DEBT_NONCURRENT + NONOP_MARKETABLE_NONCURRENT)
+NONOP_AGGREGATE_WINDOW_DAYS = 370     # a 52/53-week fiscal year back from the newest date
+# The provenance written when the filer has a recent balance sheet but none of these lines:
+# the only case the card may say SEC data has no such line (domain.facts.NONOP_NONE_FILED,
+# the same literal; sources may not import domain).
+NONOP_NONE_FILED = "sec: no investment line filed"
+
+
+def _nonop_reading(vals, date):
+    """(value, has aggregate, tags used) of the cross holdings filed on `date`.
+    `vals` is {tag: {date: value}}, values already matched to `date`."""
+    def at(tag):
+        v = vals.get(tag, {}).get(date)
+        return v if isinstance(v, (int, float)) and v >= 0 else None
+
+    def group(tags):
+        hits = [(at(t), t) for t in tags if at(t) is not None]
+        return max(hits) if hits else (None, None)
+
+    used, parts = [], []
+    for tags in (NONOP_EQUITY_METHOD, NONOP_NONMARKETABLE):
+        v, t = group(tags)
+        if v is not None:
+            parts.append(v)
+            used.append(t)
+    eq_fv, eq_tag = at(NONOP_EQUITY_FV_NONCURRENT), NONOP_EQUITY_FV_NONCURRENT
+    if eq_fv is None and at(NONOP_EQUITY_FV_TOTAL) is not None:
+        cur = at(NONOP_EQUITY_FV_CURRENT)
+        eq_fv = max(0, at(NONOP_EQUITY_FV_TOTAL) - (cur or 0))
+        eq_tag = NONOP_EQUITY_FV_TOTAL + (" - " + NONOP_EQUITY_FV_CURRENT if cur else "")
+    debt, debt_tag = group(NONOP_DEBT_NONCURRENT)
+    mkt, mkt_tag = group(NONOP_MARKETABLE_NONCURRENT)
+    split = [(v, t) for v, t in ((debt, debt_tag), (eq_fv, eq_tag)) if v is not None]
+    split_sum = sum(v for v, _ in split)
+    if mkt is not None and mkt >= split_sum:
+        parts.append(mkt)
+        used.append(mkt_tag)
+    elif split:
+        parts.append(split_sum)
+        used += [t for _, t in split]
+    comp = sum(parts) if parts else None
+    agg, agg_tag = group(NONOP_AGGREGATE_TAGS)
+    if agg is not None and (comp is None or agg >= comp):
+        return agg, True, [agg_tag]
+    return comp, agg is not None, used
 
 
 def _share_of_assets(x, ladder, at):
-    """The freshest ladder value (as _fresh picks it) over total assets at the same
-    balance-sheet date (+-6 days), or None when either side is missing."""
-    best = None
+    """Cross holdings over total assets on one balance-sheet date (rule above), or None.
+
+    Sets at.nonop_source to what was read ("<tags> at <date>"), or to NONOP_NONE_FILED when
+    the filer has a recent balance sheet but none of the tags at all (review C10)."""
+    vals = {}
     for t, p in _tag_units(ladder):
-        e = x.latest(t, p)
-        if not e or e.get("val") is None or not _recent(e.get("end"), at.ref_end):
-            continue
-        if best is None or (e.get("end") or "") > (best.get("end") or ""):
-            best = e
-    if best is None:
+        got = {d: v for d, v in x.instants(t, p).items()
+               if v is not None and _recent(d, at.ref_end)}
+        if got:
+            vals[t] = got
+    dates = sorted({d for got in vals.values() for d in got}, reverse=True)
+    if not dates:
+        assets_now = x.latest("Assets")
+        if assets_now and _recent(assets_now.get("end"), at.ref_end):
+            at.nonop_source = NONOP_NONE_FILED
         return None
-    assets, _ = x.instant_at_dates(("Assets",), [best["end"]])
-    a = assets.get(best["end"])
-    return round(best["val"] / a, 6) if a and a > 0 and best["val"] >= 0 else None
+
+    def matched(date):
+        out = {}
+        for t, got in vals.items():
+            if date in got:
+                out[t] = {date: got[date]}
+            else:
+                near = [(abs(_days(date, d)), d) for d in got if abs(_days(date, d)) <= 6]
+                if near:
+                    out[t] = {date: got[min(near)[1]]}
+        return out
+
+    readings = {d: _nonop_reading(matched(d), d) for d in dates}
+    pick = dates[0]
+    agg_dates = [d for d in dates if readings[d][1] and readings[d][0] is not None]
+    if agg_dates:
+        a = agg_dates[0]
+        if (a != pick and _days(a, pick) <= NONOP_AGGREGATE_WINDOW_DAYS
+                and (readings[pick][0] or 0) < readings[a][0]):
+            pick = a
+    value, _, used = readings[pick]
+    if value is None:
+        return None
+    # The denominator only carries the currency: it is the total_assets field itself (the
+    # freshest Assets), which the engine multiplies back, so the bridge adds exactly the
+    # filed book value. Dividing an older reading by that date's assets would scale it by
+    # the asset growth since (ORCL's 417M of 2025-05-31 read as 0.61B).
+    a = _fresh(x, ("Assets",), at)
+    if not a or a <= 0:
+        return None
+    at.nonop_source = "%s at %s" % (" + ".join(used), pick)
+    return round(value / a, 6)
 
 
 PRIOR_TOLERANCE_DAYS = 45
@@ -1880,6 +1989,7 @@ def _extract(x, splits, cash_excludes_securities):
     out["gain_annuals_dated"] = _gain_annuals(x, at, out.get("operating_income_annuals_dated"),
                                               out.get("revenue_annuals_dated"))
     out["prior_fallbacks"] = sorted(at.prior_fallbacks)
+    out["nonop_source"] = at.nonop_source
     out["xbrl_flags"] += _check_share_scale(x, out)
     _window_charge_ttm(out)
     return out
@@ -2138,6 +2248,11 @@ def populate(ff, companyfacts, splits=None, cash_excludes_securities=False):
         if derived:
             ff.provenance[k] = (ff.provenance.get(k, "sec") + " + derived Q4 (FY - 9M YTD) for "
                                 + ", ".join(derived))
+    src = d.get("nonop_source")
+    if src == NONOP_NONE_FILED:
+        ff.provenance["nonop_investments_to_assets"] = src
+    elif src and d.get("nonop_investments_to_assets") is not None:
+        ff.provenance["nonop_investments_to_assets"] = "sec (%s)" % src
     for c in d.get("concept_conflicts") or []:
         ff.flags.append("SEC tag conflict - " + c)
     for f in d.get("xbrl_flags") or []:

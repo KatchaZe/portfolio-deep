@@ -107,7 +107,7 @@ def test_card_renders_the_table():
         os.unlink(path)
     check(r.returncode == 0, "youngPanel renders in node", r.stderr[-800:])
     html = json.loads(r.stdout) if r.returncode == 0 else ""
-    check("margin ถึงเป้าในปีที่" in html and "ปี 3" in html and "ปี 10" in html,
+    check("ตามปีที่ margin ถึงเป้า" in html and "ปี 3" in html and "ปี 10" in html,
           "the card shows the margin-year sensitivity table", html[-600:])
     check("undefined" not in html and "NaN" not in html, "no undefined/NaN in the panel")
     check("ภายในปีที่ 10" in html, "the inputs hover names the margin year")

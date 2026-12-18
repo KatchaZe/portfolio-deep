@@ -18,6 +18,7 @@ from . import scenarios as scenarios_mod
 from . import financial as financial_mod
 from . import uncertainty as uncertainty_mod
 from .contract import DeepEngine, Valuation
+from domain.facts import NONOP_NONE_FILED
 from sources.damodaran import MARGINAL_TAX_US as _MARGINAL_TAX  # noqa: E402
 
 # Functions read config.ERP / config.ERP_AS_OF at call time so the dashboard's
@@ -47,7 +48,11 @@ SYNTH_SPREAD_AS_OF = "2026-01"
 RATING_SPREAD = {"AAA": 0.0040, "AA": 0.0055, "A+": 0.0070, "A": 0.0078, "A-": 0.0089,
                  "BBB": 0.0111, "BB+": 0.0138, "BB": 0.0184, "B+": 0.0275, "B": 0.0321,
                  "B-": 0.0509, "CCC": 0.0885, "CC": 0.1261, "C": 0.1600, "D": 0.1900}
-SMALL_FIRM_MCAP = 5e9
+# Round 2 (review C12): a hard switch at $5B made the spread, WACC and fair value jump as
+# the PRICE crossed it (AMCX -9.0%, LOAR -18.8% from the table alone). Between $4B and $6B
+# the spread is a straight-line blend of the two tables' spreads: the small table's at or
+# below $4B, the large table's at or above $6B, half each at $5B.
+SMALL_FIRM_BLEND = (4e9, 6e9)
 SYNTH_RATING_LARGE = [
     (8.50, "AAA"), (6.50, "AA"), (5.50, "A+"), (4.25, "A"), (3.00, "A-"), (2.50, "BBB"),
     (2.25, "BB+"), (2.00, "BB"), (1.75, "B+"), (1.50, "B"), (1.25, "B-"), (0.80, "CCC"),
@@ -165,9 +170,9 @@ def _nci(f):
     return getattr(f, "minority_interest", None) or 0.0
 
 
-NONOP_UNAVAILABLE = ("non-operating investments: SEC data has no long-term / equity-method "
-                     "investment line - the equity bridge adds none (any cross holdings are "
-                     "left unvalued)")
+NONOP_UNAVAILABLE = ("non-operating investments: SEC data has no investment line the app reads "
+                     "(long-term, equity-method, non-marketable equity or noncurrent "
+                     "securities) - the equity bridge adds none")
 
 
 # Damodaran adds cross holdings to the equity bridge only when their income is NOT in the
@@ -211,7 +216,11 @@ def _enterprise_value(f, cap):
 def _nonop_note(f, ctype):
     """Say what the equity bridge did with cross holdings: the amount it added, or that
     SEC data had no line for them. A financial is valued on its book equity, which
-    already holds its investments, so it gets neither."""
+    already holds its investments, so it gets neither.
+
+    "No line" only when SEC data was read for this field and had none (provenance
+    NONOP_NONE_FILED, review C10 / U5). Stored facts from before the field existed and
+    facts not from SEC get no note: nothing looked, so nothing is known to be missing."""
     if ctype is CompanyType.FINANCIAL:
         return
     if nonop_is_operating(f):
@@ -219,11 +228,12 @@ def _nonop_note(f, ctype):
             _add_flag(f, NONOP_OPERATING)
         return
     if getattr(f, "nonop_investments_to_assets", None) is None:
-        _add_flag(f, NONOP_UNAVAILABLE)
+        if (getattr(f, "provenance", None) or {}).get("nonop_investments_to_assets") == NONOP_NONE_FILED:
+            _add_flag(f, NONOP_UNAVAILABLE)
     elif _nonop(f) > 0:
         _add_flag(f, (f"non-operating investments ${_nonop(f)/1e9:.2f}B (book, "
                       f"{f.nonop_investments_to_assets*100:.1f}% of total assets) added to "
-                      f"equity value, taken out of enterprise value"))
+                      f"equity value, taken out of enterprise value and invested capital"))
 
 
 def _add_flag(f, note):
@@ -247,13 +257,23 @@ def cost_of_equity(rf, beta, crp=0.0):
 
 
 def synthetic_rating(cov, market_cap=None):
-    """(rating, spread, table) from interest coverage: the small-firm table below
-    SMALL_FIRM_MCAP of market cap, the large-firm table otherwise (and when the market
-    cap is unknown)."""
-    small = market_cap is not None and 0 < market_cap < SMALL_FIRM_MCAP
-    table = SYNTH_RATING_SMALL if small else SYNTH_RATING_LARGE
-    rating = next((r for lb, r in table if cov >= lb), table[-1][1])
-    return rating, RATING_SPREAD[rating], ("small-firm" if small else "large-firm")
+    """(rating, spread, table) from interest coverage: the small-firm table at or below
+    $4B of market cap, the large-firm table at or above $6B (and when the market cap is
+    unknown), and between them the two spreads blended by where the market cap sits
+    (SMALL_FIRM_BLEND). In the blend the rating reads "small/large" when they differ."""
+    def read(table):
+        r = next((r for lb, r in table if cov >= lb), table[-1][1])
+        return r, RATING_SPREAD[r]
+    lo, hi = SMALL_FIRM_BLEND
+    if market_cap is None or market_cap <= 0 or market_cap >= hi:
+        return (*read(SYNTH_RATING_LARGE), "large-firm")
+    if market_cap <= lo:
+        return (*read(SYNTH_RATING_SMALL), "small-firm")
+    w = (hi - market_cap) / (hi - lo)              # weight of the small-firm table
+    (rs, ss), (rl, sl) = read(SYNTH_RATING_SMALL), read(SYNTH_RATING_LARGE)
+    spread = round(w * ss + (1 - w) * sl, 6)
+    rating = rs if rs == rl else f"{rs}/{rl}"
+    return rating, spread, f"{w * 100:.0f}% small-firm / {(1 - w) * 100:.0f}% large-firm"
 
 
 TERMINAL_BETA_LO, TERMINAL_BETA_HI = 0.8, 1.2
@@ -1673,7 +1693,12 @@ def _capital(f, rf, notes, ctype=CompanyType.STANDARD):
     # A charge added back to EBIT as one-time already cut book equity when it was
     # expensed; capital gets it back too (Damodaran on write-offs), or ROIC counts the
     # earnings without the capital that earns them. CELH: 41.5% -> 27.1%.
-    ic = debt_eff + (f.equity or 0) - (f.cash or 0) + f.one_time_addback
+    # Round 2 (review C11): cross holdings are in book equity but earn nothing in EBIT;
+    # Damodaran takes them out of invested capital when the bridge adds them back at
+    # book, or they would both lower sales-to-capital and ROIC and be valued again
+    # (MSFT: s2c 0.690 -> 0.744). Zero for an exempt firm (_nonop), as in the bridge.
+    # The yearly ROIC history (ic_components_dated) has no dated holdings and is as filed.
+    ic = debt_eff + (f.equity or 0) - (f.cash or 0) + f.one_time_addback - _nonop(f)
     if f.one_time_addback:
         _add_flag(f, f"one-time add-back ${f.one_time_addback/1e9:.2f}B added to invested "
                      f"capital as well as EBIT")
@@ -3190,6 +3215,20 @@ def _fallback_target(f):
     return own, f"own normal margin {own*100:.1f}% (the FCFF DCF had no equity value)"
 
 
+def _young_margin_year(f):
+    """The young DCF's margin-target year from the facts (review C17), else 10. A value
+    the model cannot use (not a whole number of years 1-10) falls back to 10 with a note;
+    young_dcf clamps the range again."""
+    y = getattr(f, "young_margin_year", None)
+    if y is None:
+        return young_dcf.MARGIN_YEAR_DEFAULT
+    if isinstance(y, bool) or not isinstance(y, (int, float)) or y != int(y) or not 1 <= y <= 10:
+        _add_flag(f, (f"young DCF: margin-target year {y!r} is not a year 1-10 - "
+                      f"year {young_dcf.MARGIN_YEAR_DEFAULT} used"))
+        return young_dcf.MARGIN_YEAR_DEFAULT
+    return int(y)
+
+
 def _young_company_anchor(f, cap, fcff, gr, dil_rate, pi, own_target=None):
     """Pre-profit: the young-company DCF anchors only when its band qualifies;
     otherwise the reverse DCF stands alone. Returns (method, value, ydcf).
@@ -3220,7 +3259,8 @@ def _young_company_anchor(f, cap, fcff, gr, dil_rate, pi, own_target=None):
             wacc_stable=max(cap.wacc_term, gr.g_stable + 0.01), tax_terminal=_MARGINAL_TAX,
             industry_s2c=getattr(f, "industry_sales_to_capital", None),
             growth_rows=ntm_rebase(f, f.rev_growth_path or []),
-            margin_cap=peak_line(cyc) if cyc is not None else None)
+            margin_cap=peak_line(cyc) if cyc is not None else None,
+            margin_year=_young_margin_year(f))
     except Exception as e:          # a young-company model must never kill a row
         _add_flag(f, f"young-company DCF unavailable ({type(e).__name__})")
     if (ydcf and own_target is not None and ydcf.get("model")
