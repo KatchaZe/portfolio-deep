@@ -996,8 +996,10 @@ def _fresh(x, ladder, at):
 # tags the line only for its comparative date (a sold only stake reads 0). Only the
 # lines that make up a reading count (review P1: a debt leg that
 # MarketableSecuritiesNoncurrent subsumes is not missing when only the 10-K tags it). The
-# provenance names every carried or ended line and every skipped date, and a card flag
-# names each carried line with its date and amount (in the filer's currency).
+# provenance names every carried or ended line and every skipped date, and a Thai card
+# flag names each carried or ended line (a short name, its amount with the filer's currency
+# code, both dates; round 5, review Q6/Q7). An ended aggregate is not "sold": its flag says
+# the newest filing no longer reports the total and which lines stand in for it.
 NONOP_AGGREGATE_TAGS = ("LongTermInvestments",)
 NONOP_EQUITY_METHOD = ("EquityMethodInvestments",
                        "InvestmentsInAffiliatesSubsidiariesAssociatesAndJointVentures",
@@ -1102,9 +1104,10 @@ def _nonop_combine(filed):
     return comp, used, (agg, comp)
 
 
-def _nonop_reading(vals, date):
+def _nonop_reading(vals, date, ccy=None):
     """The cross holdings filed on `date` (a _NonopReading).
-    `vals` is {tag: {date: value}}, values already matched to `date`."""
+    `vals` is {tag: {date: value}}, values already matched to `date`; `ccy` (the filer's
+    currency) labels the amounts in the card note."""
     def at(tag):
         v = vals.get(tag, {}).get(date)
         return v if isinstance(v, (int, float)) and v >= 0 else None
@@ -1142,17 +1145,49 @@ def _nonop_reading(vals, date):
         # larger (the components) is read, and the card says the reading may be a lower bound.
         note = ("non-operating investments: %s %s is smaller than its components' sum %s on %s - "
                 "the larger (the components) is used; the aggregate may be a separate line, so "
-                "cross holdings may be understated" % (filed["aggregate"][1], _fmt_amount(small[0]),
-                                                       _fmt_amount(small[1]), date))
+                "cross holdings may be understated" % (filed["aggregate"][1], _fmt_amount(small[0], ccy),
+                                                       _fmt_amount(small[1], ccy), date))
     return _NonopReading(value, filed, used, note)
 
 
-def _fmt_amount(v):
+def _fmt_amount(v, ccy=None):
     """A filed amount in the filer's own currency, short: 33.68B, 417M (an amount below
-    one million, as in a hand-built test, in units: 417)."""
+    one million, as in a hand-built test, in units: 417), followed by the currency code
+    when given (round 5, review Q7: "2.00B DKK", not a bare figure on a card whose other
+    numbers are dollars)."""
     if abs(v) >= 1e9:
-        return "%.2fB" % (v / 1e9)
-    return "%.0fM" % (v / 1e6) if abs(v) >= 1e6 else "%.0f" % v
+        s = "%.2fB" % (v / 1e9)
+    else:
+        s = "%.0fM" % (v / 1e6) if abs(v) >= 1e6 else "%.0f" % v
+    return "%s %s" % (s, ccy) if ccy else s
+
+
+_TH_MONTHS = ("ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.",
+              "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค.")
+
+
+def _th_date(d):
+    """"2025-05-31" -> "31 พ.ค. 2025", the dashboard's date style (static/js/strip.js
+    thDay) with the year always shown: the two dates of a cross-holdings flag can be in
+    different years."""
+    try:
+        y, m, day = (int(p) for p in str(d)[:10].split("-"))
+        return "%d %s %d" % (day, _TH_MONTHS[m - 1], y)
+    except (ValueError, IndexError):
+        return str(d)
+
+
+# The card's Data-tab flags about cross holdings (round 5, review Q6/Q7/X5): Thai, a short
+# name for each line kind instead of the raw XBRL tag, the amount with its currency code.
+NONOP_TH = "เงินลงทุนนอกธุรกิจหลัก: "
+_NONOP_KIND_TH = {
+    "equity-method": "เงินลงทุนในบริษัทร่วม",
+    "non-marketable": "หุ้นที่ไม่มีราคาตลาด",
+    "debt": "หลักทรัพย์หนี้ AFS ส่วนไม่หมุนเวียน",
+    "equity-fv": "หุ้นมูลค่ายุติธรรมส่วนไม่หมุนเวียน",
+    "marketable": "หลักทรัพย์ส่วนไม่หมุนเวียน",
+    "aggregate": "ยอดรวมเงินลงทุนระยะยาว",
+}
 
 
 def _nonop_facts(x, unit, tags):
@@ -1205,8 +1240,9 @@ def _share_of_assets(x, ladder, at):
     older date, any line counted as ended, and any newer date skipped and why), to
     NONOP_NONE_FILED when the filer has a recent balance sheet but none of the tags in its
     own currency (review C10), or to NONOP_CURRENT_ONLY when the only line filed is the
-    current equity-securities leg (review N1). A line carried from an older date also
-    raises a card flag that names it and that date (round 4, review P2)."""
+    current equity-securities leg (review N1). A line carried from an older date, or
+    counted as 0 because it ended, also raises a card flag (Thai) that names it, its amount
+    and both dates (round 4, review P2; round 5, review Q6/Q7)."""
     assets_ccy = x.currency("Assets")
     vals = {}
     for t, p in _tag_units(ladder):
@@ -1240,7 +1276,7 @@ def _share_of_assets(x, ladder, at):
                     out[t] = {date: got[min(near)[1]]}
         return out
 
-    readings = {d: _nonop_reading(matched(d), d) for d in dates}
+    readings = {d: _nonop_reading(matched(d), d, assets_ccy) for d in dates}
     skipped, pick = [], None
     for d in dates:
         if readings[d].value is None:
@@ -1276,18 +1312,43 @@ def _share_of_assets(x, ladder, at):
                  if bs_accns and (stale or abs(_days(bs_date, pick)) <= 6) else set())
     ended = ended_now | _nonop_ended_lines(
         x, unit, pick, _filing_accns(x, unit, NONOP_INVESTMENT_TAGS, pick))
-    extra, carried = [], []     # provenance parts; card flags for the carried lines
+    extra = []                  # provenance parts
 
-    def end_line(tag):
+    flags = []                  # card flags (Thai) for the carried and ended lines
+    th_new = _th_date(newest)
+
+    def end_line(kind, tag, old, date):
+        """A line the newest filing tags only for its comparative date: 0. An aggregate is
+        not "sold": the filing stopped reporting the total, and the lines it does tag
+        stand in for it (round 5, review Q6)."""
+        name, amt = _NONOP_KIND_TH[kind], _fmt_amount(old, unit)
+        if kind == "aggregate":
+            extra.append("%s tagged for an earlier date but not at %s in the same filing: "
+                         "counted as 0 (the total is no longer reported; the lines filed at "
+                         "%s are used)" % (tag, newest, newest))
+            lines = [] if stale else [k for k in r.used if k != "aggregate"]
+            instead = ("ใช้บรรทัดที่งบนี้แท็กแทน (%s รวม %s) ส่วนอื่นของยอดรวมเดิมนับเป็น 0"
+                       % (" + ".join(_NONOP_KIND_TH[k] for k in lines), _fmt_amount(r.value, unit))
+                       if lines else "งบนี้ไม่แท็กบรรทัดเงินลงทุนอื่นแทน จึงนับเป็น 0")
+            flags.append(NONOP_TH + "งบ %s ไม่รายงาน%sแล้ว (มีเฉพาะงวดเปรียบเทียบ งบ %s: %s) — %s"
+                         % (th_new, name, _th_date(date), amt, instead))
+            return
         extra.append("%s tagged for an earlier date but not at %s in the same filing: "
                      "counted as 0 (sold or written off)" % (tag, newest))
+        flags.append(NONOP_TH + "%s นับเป็น 0 — งบ %s แสดงบรรทัดนี้เฉพาะงวดเปรียบเทียบ "
+                     "(งบ %s: %s) ไม่มีในงวดนี้ จึงถือว่าขายหรือตัดออกแล้ว"
+                     % (name, th_new, _th_date(date), amt))
 
-    def carry(label, part, date):
+    def carry(kind, tag, part, date, whole=True):
+        label = tag if whole else "rest of %s" % tag
         extra.append("+ %s %s carried from %s (not tagged at %s)"
                      % (label, _fmt_amount(part), date, newest))
-        carried.append("non-operating investments: %s %s is carried from the %s balance "
-                       "sheet - the %s filing does not tag that line, so this part may be "
-                       "out of date" % (label, _fmt_amount(part), date, newest))
+        name = _NONOP_KIND_TH[kind]
+        if not whole:
+            name = "ส่วนอื่นของ%s (ส่วนที่บรรทัดในงบ %s ไม่ครอบคลุม)" % (name, th_new)
+        flags.append(NONOP_TH + "%s %s ยกมาจากงบ %s — งบ %s ไม่ได้แท็กบรรทัดนี้ "
+                     "ส่วนนี้อาจไม่เป็นปัจจุบัน" % (name, _fmt_amount(part, unit),
+                                                 _th_date(date), th_new))
 
     if stale:
         # Nothing is filed at the newest date: each line of the older reading is carried,
@@ -1296,11 +1357,11 @@ def _share_of_assets(x, ladder, at):
         for k in r.used:
             old, tag = r.filed[k]
             if k in ended_now:
-                end_line(tag)
+                end_line(k, tag, old, pick)
                 continue
             value += old
             counted.append((_NONOP_COVERS[k], old))
-            carry(tag, old, pick)
+            carry(k, tag, old, pick)
         head = "no investment line at %s" % newest
     else:
         value = r.value
@@ -1317,7 +1378,7 @@ def _share_of_assets(x, ladder, at):
                 continue
             old, tag = re_.filed[k]
             if k in ended:
-                end_line(tag)
+                end_line(k, tag, old, e)
                 covered |= cov
                 continue
             overlap = cov & covered
@@ -1339,11 +1400,11 @@ def _share_of_assets(x, ladder, at):
                 continue
             counted.append((cov - overlap, part))
             value += part
-            carry(tag if whole else "rest of %s" % tag, part, e)
+            carry(k, tag, part, e, whole)
     at.nonop_source = head + "".join("; " + s for s in extra + skipped)
     if r.note:
         at.notes.append(r.note)
-    at.notes.extend(carried)
+    at.notes.extend(flags)
     return round(value / a, 6)
 
 
