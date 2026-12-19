@@ -64,7 +64,7 @@ def test_no_history_note_names_the_proxy_not_own_history():
         return
     html = render_stress(p)
     assert OWN not in html, html
-    assert "NOHIST ใช้ vol สมมติของกลุ่มสินทรัพย์ [JUDG-PROXY] เพราะประวัติราคาไม่พอ · ตัวอื่นใช้ประวัติของมันเอง" in html, html
+    assert "NOHIST ใช้ vol สมมติของกลุ่มสินทรัพย์ [JUDG-PROXY] เพราะประวัติราคาไม่พอ · ตัวอื่นใช้ราคาจริง" in html, html
 
 
 def test_every_holding_on_the_proxy_says_so():
@@ -95,6 +95,23 @@ def test_the_cash_clause_never_starts_without_a_name():
     html = render_stress(p)
     assert "เพราะ  —" not in html and "เพราะ —" not in html, html
     assert "มีตัวที่ไม่มีประวัติราคา — ถ้าใช้ Bootstrap" in html, html
+
+
+COMMON = "สมมุติ normal จาก vol และ correlation บนช่วงที่ทุกตัวมีราคาร่วมกัน"
+
+
+def test_one_shared_window_is_not_called_own_history():
+    """governance follow-up: without a short holding the covariance is one shared window
+    (Ledoit-Wolf), so the note must not say each name uses its own history."""
+    r = _rets()
+    r = {k: v[-200:] for k, v in r.items()}               # every name 200 days: parametric, no pairwise
+    p = _stress(["AAA", "BBB", "CCC"], r)
+    assert p["stress"]["headline"]["method"] == "parametric", p["stress"]["headline"]
+    assert "pairwise" not in (p.get("meta") or {}).get("cov_tag", ""), p.get("meta")
+    if not shutil.which("node"):
+        return
+    html = render_stress(p)
+    assert COMMON in html and OWN not in html, html
 
 
 if __name__ == "__main__":

@@ -133,7 +133,7 @@ function renderRisk(d){
     ${secHTML(5,'Stress Test','[JUDG-SCENARIO] ภาพประกอบ ไม่ใช่การพยากรณ์',stressHTML(d),'s6')}
     ${secHTML('5b','Downside Risk (S2/S4)','[CALC]',downsideHTML(d),'s8')}
     ${secHTML('5c','Factor Exposure (Fama-French 5 + Momentum)',esc((d.factors||{}).tag||''),factorsHTML(d.factors),'s8')}
-    ${secHTML('5d','ความเสี่ยงในมุมเงินบาท (USD → THB)',esc((d.thb_view||{}).tag||''),thbViewHTML(d.thb_view),'s4')}
+    ${secHTML('5d','ความเสี่ยงในมุมเงินบาท (USD → THB)',esc((d.thb_view||{}).tag||''),thbViewHTML(d.thb_view,((d.stress||{}).var_param||{}).horizon_days),'s4')}
     ${secHTML(6,'Suitability (headline finding)','',suitabilityHTML(d),'s4')}
     ${secHTML(7,'Rebalancing Plan','[CALC]',rebalanceHTML(d,cv))}
     ${secHTML(null,'Bottom line','',panelExplain(d)+panelLegend(m))}</div>`;
@@ -186,7 +186,7 @@ function stressHTML(d){
   const h=st.headline||{method:String(vr.method||'').startsWith('block bootstrap')?'bootstrap':'parametric'};
   const boot=h.method==='bootstrap';
   return hbarsHTML(sc.map(x=>({l:x.label,v:x.loss_pct,tok:lossTok(x.loss_pct),cls:x.loss_pct<0?'down':'',title:scenarioTitle(x)})),{fmt:v=>pctFixed(v),label:'ขาดทุนตาม scenario'})
-    +(boot?bootVarHTML(vr):paramLeadHTML(vp,h,(d.meta||{}).cov_mode))
+    +(boot?bootVarHTML(vr):paramLeadHTML(vp,h,(d.meta||{}).cov_mode,(d.meta||{}).cov_tag))
     +varCompareHTML(st,boot)
     +`<p class="note" style="margin:6px 0 0">${esc(st.tag||'')} · Reverse stress: ${esc((st.reverse&&st.reverse.note)||'—')} · β = ตัวเดียวกับที่ valuation ใช้ (bottom-up; หุ้นระยะเริ่มต้นใช้ regression ที่สูงกว่า) (business risk, S4)</p>`
     +betaTableHTML((d.meta||{}).beta_check);
@@ -197,18 +197,19 @@ function leadKpisHTML(list){
     :`<div class="kpi" style="border:2px solid var(--bear)"><span class="cap"><b>ตัวเลขหลัก</b> · ${l}</span><b class="${c||''}" style="font-size:var(--t-xl)">${v}</b>${sub?`<span class="note">${sub}</span>`:''}</div>`).join('')}</div>`;
 }
 // parametric as the headline, with the real reason (U9)
-function paramLeadHTML(vp,h,covMode){
+function paramLeadHTML(vp,h,covMode,covTag){
   const why=varReasonText(h), hz=hzSuffix(vp.horizon_days);
   return leadKpisHTML([[`Parametric VaR 95%${hz}`,pctFixed(vp.var95_pct),'down'],[`Parametric VaR 99%${hz}`,pctFixed(vp.var99_pct),'down'],[`Parametric CVaR 95%${hz}`,pctFixed(vp.cvar95_pct),'down']])
-    +`<p class="note" style="margin:6px 0 0">ตัวเลขหลัก = Parametric VaR (${paramVolBasis(h,covMode)})${why?' เพราะ '+why:''}</p>`;
+    +`<p class="note" style="margin:6px 0 0">ตัวเลขหลัก = Parametric VaR (${paramVolBasis(h,covMode,covTag)})${why?' เพราะ '+why:''}</p>`;
 }
 // where each holding's vol in the parametric VaR comes from (V3): its own history only when
 // that is true; a holding on the asset-class proxy is named, as the [CALC + JUDG-PROXY] legend says
-function paramVolBasis(h,covMode){
-  const px=((h&&h.proxy)||[]).map(esc);
+function paramVolBasis(h,covMode,covTag){
+  const px=((h&&h.proxy)||[]).map(esc), own=/pairwise/.test(covTag||'');
   if(covMode==='proxy')return 'สมมุติ normal จาก vol สมมติของกลุ่มสินทรัพย์ [JUDG-PROXY] ทุกตัว เพราะไม่มีตัวไหนมีประวัติราคาพอ';
-  if(px.length)return `สมมุติ normal จาก vol: ${px.join(', ')} ใช้ vol สมมติของกลุ่มสินทรัพย์ [JUDG-PROXY] เพราะประวัติราคาไม่พอ · ตัวอื่นใช้ประวัติของมันเอง`;
-  return 'สมมุติ normal จาก vol ของแต่ละตัวบนประวัติของมันเอง';
+  if(px.length)return `สมมุติ normal จาก vol: ${px.join(', ')} ใช้ vol สมมติของกลุ่มสินทรัพย์ [JUDG-PROXY] เพราะประวัติราคาไม่พอ · ตัวอื่นใช้ราคาจริง`;
+  // own history per name only in pairwise mode; otherwise one shared window (Ledoit-Wolf)
+  return own?'สมมุติ normal จาก vol ของแต่ละตัวบนประวัติของมันเอง':'สมมุติ normal จาก vol และ correlation บนช่วงที่ทุกตัวมีราคาร่วมกัน';
 }
 // the methods that are not the headline, in one compact table (U10)
 // every row names the horizon its VaR is for and, apart from it, the data window it read (V1)
@@ -272,13 +273,13 @@ function factorsHTML(f){
     +`<p class="note" style="margin:6px 0 0">β ต่อ factor จาก regression 2 ปีรายวัน · factor risk = ส่วนที่ factor อธิบายได้ · specific = เฉพาะตัวหุ้น · ข้อมูลถึง ${esc(f.factors_through||'—')} · ครอบคลุม ${f.covered_weight_pct}% ของพอร์ต${miss}</p>`;
 }
 // the same book measured in baht: the currency can cushion or deepen a US loss
-function thbViewHTML(v){
+function thbViewHTML(v,hd){
   if(!v||v.status!=='ok')return `<div class="empty">${esc((v&&v.note)||'ยังไม่มีข้อมูล')}</div>`;
   const row=(l,u,t)=>`<tr><th scope="row" class="l">${l}</th><td class="n">${pctFixed(u)}</td><td class="n"><b>${pctFixed(t)}</b></td></tr>`;
   const c=v.corr_port_fx, cush=c!=null&&c<0;
   return `<div class="tw"><table><thead><tr><th class="l"></th><th class="n">USD</th><th class="n">THB</th></tr></thead><tbody>
-    ${row('ผลตอบแทนช่วงนี้',v.return_usd_pct,v.return_thb_pct)}${row('Vol (ต่อปี)',v.vol_usd_pct,v.vol_thb_pct)}${row('Hist VaR 95%',v.var95_usd_pct,v.var95_thb_pct)}${row('Max drawdown',v.max_dd_usd_pct,v.max_dd_thb_pct)}</tbody></table></div>
-    ${(v.var_withheld||[]).length?`<p class="note" style="margin:6px 0 0">Hist VaR ไม่แสดง: ${esc(v.var_withheld.join(', '))} ไม่มีประวัติราคาพอ (ถ้าคิดจะถูกนับเป็นเงินสด)</p>`:''}<p class="note" style="margin:6px 0 0">corr(พอร์ต, USD/THB) = ${c??'—'}${c==null?'':cush?' — บาทมักอ่อนตอนหุ้นสหรัฐลง ช่วยรองรับขาดทุน':' — ค่าเงินไม่ได้ช่วยรองรับขาลง'} · ${v.n} วัน</p>`;
+    ${row('ผลตอบแทนช่วงนี้',v.return_usd_pct,v.return_thb_pct)}${row('Vol (ต่อปี)',v.vol_usd_pct,v.vol_thb_pct)}${row(`Hist VaR 95%${hzSuffix(hd)}`,v.var95_usd_pct,v.var95_thb_pct)}${row('Max drawdown',v.max_dd_usd_pct,v.max_dd_thb_pct)}</tbody></table></div>
+    ${(v.var_withheld||[]).length?`<p class="note" style="margin:6px 0 0">Hist VaR ไม่แสดง: ${esc(v.var_withheld.join(', '))} ไม่มีประวัติราคา (ถ้าคิดจะถูกนับเป็นเงินสด)</p>`:''}<p class="note" style="margin:6px 0 0">corr(พอร์ต, USD/THB) = ${c??'—'}${c==null?'':cush?' — บาทมักอ่อนตอนหุ้นสหรัฐลง ช่วยรองรับขาดทุน':' — ค่าเงินไม่ได้ช่วยรองรับขาลง'} · ${v.n} วัน</p>`;
 }
 // S2/S4: total risk paired with its downside, next to the portfolio margin of safety
 function downsideHTML(d){
