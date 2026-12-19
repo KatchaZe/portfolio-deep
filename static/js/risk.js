@@ -78,8 +78,8 @@ function riskStory(d){
   const worst=worstScenario(st);
   const top=rows[0], sleeve=((al.by_sleeve||[])[0])||null, firstAct=(reb.trades||[])[0];
   const finding=suit.within_tolerance===false
-    ?`<p style="margin:6px 0 10px;font-size:var(--t-md)"><b>FINDING หลัก:</b> stress drawdown <b class="down num">${pctFixed(suit.binding_drawdown_pct)}</b> เกินขีดรับได้ <b class="num">${pctFixed(-(suit.tolerance_pct||0))}</b>${firstAct?` &rarr; Action แรก: <b>${esc(firstAct.action)} ${esc(firstAct.ticker)} ${pctFixed(firstAct.from_pct)} &rarr; ${pctFixed(firstAct.to_pct)}</b>`:''} <span class="note">(รายละเอียด: ส่วน 6+7)</span></p>`
-    :`<p style="margin:6px 0 10px;font-size:var(--t-md)">&#10003; Drawdown ผูกพัน ${pctFixed(suit.binding_drawdown_pct)} ยังอยู่ในขีดรับได้ ${pctFixed(-(suit.tolerance_pct||0))}</p>`;
+    ?`<p style="margin:6px 0 10px;font-size:var(--t-md)"><b>FINDING หลัก:</b> drawdown ที่ผูกพัน <b class="down num">${pctFixed(suit.binding_drawdown_pct)}</b>${bindingSourceSuffix(suit)} เกินขีดรับได้ <b class="num">${pctFixed(-(suit.tolerance_pct||0))}</b>${firstAct?` &rarr; Action แรก: <b>${esc(firstAct.action)} ${esc(firstAct.ticker)} ${pctFixed(firstAct.from_pct)} &rarr; ${pctFixed(firstAct.to_pct)}</b>`:''} <span class="note">(รายละเอียด: ส่วน 6+7)</span></p>`
+    :`<p style="margin:6px 0 10px;font-size:var(--t-md)">&#10003; drawdown ที่ผูกพัน ${pctFixed(suit.binding_drawdown_pct)}${bindingSourceSuffix(suit)} ยังอยู่ในขีดรับได้ ${pctFixed(-(suit.tolerance_pct||0))}</p>`;
   const rws=[storyPhilosophy(p,sleeve,top),storyDownside(s,dn,worst,vr),storyBenchmark(b),storyTiming(v,dv),storyCosts(reb,d.targets)];
   return finding+`<div class="story">${rws.join('')}</div>
     <p class="note" style="margin:6px 0 0">อ่าน 5 บรรทัดนี้ก่อน — ส่วน 1–7 ด้านล่างคือห้องเครื่อง (หลักฐาน/รายละเอียด) ของแต่ละบรรทัด</p>`;
@@ -294,11 +294,21 @@ function downsideHTML(d){
     +(asym?'<p class="note warnc" style="margin:2px 0 0">&#9888; downside &beta; &gt; &beta; — พอร์ตนี้ "ขาลงแรงกว่าขาขึ้น"</p>':'')
     +`<p class="note" style="margin:6px 0 0">${esc(dn.tag||'')} · วัดความเสี่ยง “ขาลง” แยกจากความผันผวนรวม — Sortino สูง=ดี · downside β = แรงตกเทียบ S&amp;P เฉพาะวันตลาดลง (${dn.n||0} วัน)</p>${rateLine}${pricingLine}`;
 }
+// where the binding drawdown comes from (W2, P8): the scenario, or the VaR 99% with its method
+// and horizon, so a 5-year VaR never reads as a plain or "stress" drawdown; '' for an old payload
+function bindingSourceText(src){
+  if(!src)return '';
+  if(src.kind==='scenario')return src.label?`จากฉาก ${esc(src.label)}`:'';
+  if(src.kind==='var99')return `จาก ${src.method==='bootstrap'?'Bootstrap':'Parametric'} VaR 99%${src.horizon_days?' '+horizonLabel(src.horizon_days):''}`;
+  return '';
+}
+function bindingSourceSuffix(suit){const t=bindingSourceText((suit||{}).binding_source);return t?` (${t})`:'';}
 function suitabilityHTML(d){
   const suit=d.suitability||{}, ok=suit.within_tolerance;
   const tol=suit.tolerance_pct||0, dd=Math.abs(suit.binding_drawdown_pct||0), mx=Math.max(dd,tol)*1.1||1;
-  return `<div class="suit" role="img" aria-label="drawdown ที่ผูกพัน ${nf(dd,1)}% เทียบขีดรับได้ ${nf(tol,0)}%"><span class="t"><span class="f" style="width:${(dd/mx*100).toFixed(1)}%;background:var(${ok?'--bull':'--bear'})"></span><span class="lim" style="left:${(tol/mx*100).toFixed(1)}%"></span></span></div>
-    <div class="scalelab" style="margin-top:4px"><span><i class="lg px"></i>ขีดรับได้ <b>${pctFixed(-tol)}</b></span><span>drawdown ที่ผูกพัน <b class="${ok?'':'down'}">${pctFixed(suit.binding_drawdown_pct)}</b></span></div>
+  const src=bindingSourceSuffix(suit);
+  return `<div class="suit" role="img" aria-label="drawdown ที่ผูกพัน ${nf(dd,1)}%${src} เทียบขีดรับได้ ${nf(tol,0)}%"><span class="t"><span class="f" style="width:${(dd/mx*100).toFixed(1)}%;background:var(${ok?'--bull':'--bear'})"></span><span class="lim" style="left:${(tol/mx*100).toFixed(1)}%"></span></span></div>
+    <div class="scalelab" style="margin-top:4px"><span><i class="lg px"></i>ขีดรับได้ <b>${pctFixed(-tol)}</b></span><span>drawdown ที่ผูกพัน <b class="${ok?'':'down'}">${pctFixed(suit.binding_drawdown_pct)}</b>${src}</span></div>
     <p style="margin:10px 0 0;font-size:var(--t-md)"><b class="${ok?'up':'down'}">${ok?'&#10003; อยู่ในขีดที่รับได้':'&#9888; เกินระดับที่รับได้'}</b> — ${esc(suit.verdict||'')}</p>`;
 }
 function rebalanceHTML(d,cv){

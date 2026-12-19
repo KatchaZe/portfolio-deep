@@ -291,15 +291,32 @@ def rate_stress(weights, durations, bps):
 
 def suitability(stress_rows, var_block, tolerance_pct):
     """The binding drawdown (the worse of the worst scenario and -VaR99) against the
-    user's tolerance, surfaced as a headline finding."""
-    worst = min((r["loss_pct"] for r in stress_rows), default=None) if stress_rows else None
+    user's tolerance, surfaced as a headline finding. `binding_source` says which one
+    binds (review W2, P8), so the screen never shows a 5-year VaR99 as a plain or
+    "stress" drawdown: {"kind": "scenario", "key", "label"} or {"kind": "var99",
+    "method": "bootstrap" | "parametric", "horizon_days"}; a tie goes to the scenario."""
+    rows = [r for r in (stress_rows or []) if r.get("loss_pct") is not None]
+    worst_row = min(rows, key=lambda r: r["loss_pct"]) if rows else None
+    worst = worst_row["loss_pct"] if worst_row else None
     var99 = var_block.get("var99_pct")
-    candidates = [x for x in (worst, (-var99 if var99 else None)) if x is not None]
-    binding = min(candidates) if candidates else None
+    v = -var99 if var99 else None
+    source = None
+    if v is not None and (worst is None or v < worst):
+        binding = v
+        source = {"kind": "var99",
+                  "method": ("bootstrap" if str(var_block.get("method") or "").startswith("block bootstrap")
+                             else "parametric"),
+                  "horizon_days": var_block.get("horizon_days")}
+    elif worst is not None:
+        binding = worst
+        source = {"kind": "scenario", "key": worst_row.get("key"), "label": worst_row.get("label")}
+    else:
+        binding = None
     ok = (binding is not None and tolerance_pct is not None and binding >= -tolerance_pct)
     return {
         "tolerance_pct": tolerance_pct,
         "binding_drawdown_pct": binding,
+        "binding_source": source,
         "within_tolerance": ok,
         "verdict": ("ภายในระดับที่รับได้" if ok else
                     "เกินระดับที่ผู้ใช้รับได้ — FINDING หลัก" if binding is not None else
