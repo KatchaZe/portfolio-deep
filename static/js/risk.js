@@ -308,7 +308,7 @@ function fxEffectText(c,v){
   const u=v.var95_usd_pct,t=v.var95_thb_pct;
   if(u==null||t==null)return rel;
   const d=t-u;
-  return rel+(Math.abs(d)<0.5?' · ในมุมเงินบาท Hist VaR ใกล้เคียงกับมุม USD':d<0?` · ในมุมเงินบาท Hist VaR ต่ำกว่ามุม USD ${pctFixed(-d)} ค่าเงินช่วยรองรับขาดทุน`:` · ในมุมเงินบาท Hist VaR สูงกว่ามุม USD ${pctFixed(d)} ค่าเงินทำให้ขาดทุนลึกขึ้น`);
+  return rel+(Math.abs(d)<0.5?' · ในมุมเงินบาท Hist VaR ใกล้เคียงกับมุม USD':d<0?` · ในมุมเงินบาท Hist VaR ต่ำกว่ามุม USD ${plainNum(-d,1)} จุด ค่าเงินช่วยรองรับขาดทุน`:` · ในมุมเงินบาท Hist VaR สูงกว่ามุม USD ${plainNum(d,1)} จุด ค่าเงินทำให้ขาดทุนลึกขึ้น`);
 }
 function thbViewHTML(v,hd,vh){
   if(!v||v.status!=='ok')return `<div class="empty">${esc((v&&v.note)||'ยังไม่มีข้อมูล')}</div>${thbScopeHTML(v,false)}`;

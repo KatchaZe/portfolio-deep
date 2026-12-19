@@ -33,7 +33,7 @@ def test_tiny_negative_corr_with_a_worse_thb_row_is_not_a_cushion():
     if not shutil.which("node"):
         return
     t = _footer(_view(-0.01, 17.6, 18.5))
-    check("ช่วยรองรับขาดทุน" not in t and "แทบไม่สัมพันธ์กัน" in t and "สูงกว่ามุม USD" in t,
+    check("ช่วยรองรับขาดทุน" not in t and "แทบไม่สัมพันธ์กัน" in t and "สูงกว่ามุม USD 0.9 จุด" in t,
           "corr -0.01 and THB VaR above USD: unrelated, the baht deepened the loss", t)
 
 
@@ -41,7 +41,8 @@ def test_a_lower_thb_row_says_the_baht_helped():
     if not shutil.which("node"):
         return
     t = _footer(_view(-0.45, 20.0, 15.0))
-    check("บาทมักอ่อนตอนหุ้นสหรัฐลง" in t and "ค่าเงินช่วยรองรับขาดทุน" in t, "THB VaR below USD: cushion", t)
+    check("บาทมักอ่อนตอนหุ้นสหรัฐลง" in t and "ต่ำกว่ามุม USD 5.0 จุด ค่าเงินช่วยรองรับขาดทุน" in t,
+          "THB VaR below USD: cushion, the gap in points of VaR, not %", t)
 
 
 if __name__ == "__main__":
