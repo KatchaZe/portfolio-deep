@@ -119,8 +119,9 @@ def test_a_stock_only_book_is_untouched():
     tk = ["AAA", "BBB", "NEW"]
     rd = S._rdata(tk + ["SPY"])
     assert risk_report._on_trading_days(rd, tk) == rd
-    # and an all-7-day book keeps its own calendar (no 5-day holding to put it on)
-    rd2 = S._rdata(["BTC-USD", "SPY"])
+    # an all-7-day book goes onto SPY's trading days since round 4 (review P4); without
+    # SPY there is no 5-day calendar and it keeps its own
+    rd2 = S._rdata(["BTC-USD"])
     assert risk_report._on_trading_days(rd2, ["BTC-USD"]) == rd2
 
 

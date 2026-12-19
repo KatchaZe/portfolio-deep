@@ -185,28 +185,35 @@ def _spans(series):
     return {t: (end - firsts[t]).days if t in firsts else 0 for t in series}
 
 
-def _onto_book_days(series):
+def _onto_book_days(series, calendar_refs=None):
     """{ticker: (returns, dates)} with every 7-day series (BTC-USD, ETH-USD: any series
-    with a weekend date) moved onto the book's trading days, the dates its 5-day series
-    trade. The weekend and holiday moves are COMPOUNDED into the next trading day
-    (review N3), so the vol, the covariance and the bootstrap/historical days see the
-    whole move: dropping them cost ~2/7 of the variance (45.8% for a 57.3% BTC). The
-    weekend days still neither lengthen the history nor count as extra observations in a
-    vol scaled by sqrt(252) (review C16). With no 5-day series, or dates that do not
-    parse, every series comes back whole. Idempotent: a series already on the trading
-    days has no weekend date left."""
+    with a weekend date) moved onto the book's trading days. The weekend and holiday moves
+    are COMPOUNDED into the next trading day (review N3), so the vol, the covariance and
+    the bootstrap/historical days see the whole move: dropping them cost ~2/7 of the
+    variance (45.8% for a 57.3% BTC). The weekend days still neither lengthen the history
+    nor count as extra observations in a vol scaled by sqrt(252) (review C16).
+
+    The trading days are the dates of every 5-day series among `series` AND
+    `calendar_refs` ({symbol: (returns, dates)}: SPY, always fetched, over the same
+    window; for the crisis, SPY's long series). Built from the holdings alone, a book whose
+    only stocks are recent listings cut BTC's history to their span, and an all-crypto
+    book had no calendar and ran on 7-day returns (review P3, P4). The refs only shape the
+    calendar; they are not moved or returned. With no 5-day series anywhere, or dates that
+    do not parse, every series comes back whole. Idempotent: a series already on the
+    trading days has no weekend date left."""
     import datetime as _dt
     def weekend(ds):
         return any(_dt.date.fromisoformat(d[:10]).weekday() >= 5 for d in ds)
     out = {t: (list(r or []), list(d or [])) for t, (r, d) in series.items()}
+    refs = {k: (list(r or []), list(d or [])) for k, (r, d) in (calendar_refs or {}).items()}
     try:
         seven = {t for t, (_r, d) in out.items() if d and weekend(d)}
+        cal = set()
+        for _r, d in list(refs.values()) + [out[t] for t in out if t not in seven]:
+            if d and not weekend(d):
+                cal.update(d)
     except ValueError:
         return out
-    cal = set()
-    for t, (_r, d) in out.items():
-        if t not in seven:
-            cal.update(d)
     if not seven or not cal:
         return out
     for t in seven:
@@ -214,9 +221,14 @@ def _onto_book_days(series):
     return out
 
 
+def _calendar_refs(rdata):
+    """The reference series whose trading days join the book calendar: SPY (review P3)."""
+    return {"SPY": _series(rdata, "SPY")}
+
+
 def _trading_calendar(rdata, tickers):
     """Each holding's (returns, dates) on the book's trading days (_onto_book_days)."""
-    return _onto_book_days({t: _series(rdata, t) for t in tickers})
+    return _onto_book_days({t: _series(rdata, t) for t in tickers}, _calendar_refs(rdata))
 
 
 def _on_trading_days(rdata, tickers):
@@ -723,7 +735,8 @@ def _crisis(cov, tickers, asset_class, fetch_long):
     """Measured crisis regime; the assumed floor when the long history is missing."""
     try:
         long = fetch_long(list(dict.fromkeys(tickers + [sym for sym, _nm, _cls in REFS])))
-        long = {**long, **_onto_book_days({t: long[t] for t in tickers if long.get(t)})}
+        long = {**long, **_onto_book_days({t: long[t] for t in tickers if long.get(t)},
+                                          {"SPY": long["SPY"]} if long.get("SPY") else None)}
         days, dd = riskeng.crisis_window(*(long.get("SPY") or ([], [])))
         if days:
             c, info = riskeng.crisis_cov_measured(cov, tickers, asset_class, long, days)
