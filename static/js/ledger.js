@@ -128,7 +128,8 @@ function ledgerErrorText(d,status){
 
 function ledgerHTML(L){
   const p=L.performance||{}, th=L.thb, c=L.closed||{};
-  const twr=p.status==='ok'?`${signed(p.twr_pct)}% vs SPY ${signed(p.spy_pct)}% (${signed(p.active_pp)}%) · ${spyBasisText(p)}`:(p.note||'—');
+  const twr=p.status==='ok'?`${signed(p.twr_pct)}% vs ${spyBasis(p)} ${signed(p.spy_pct)}% (${signed(p.active_pp)}%)`:(p.note||'—');
+  const spyN=p.status==='ok'?spyNotes(p):[];
   const warn=[];
   if((L.implied_deposits||[]).length)warn.push(`ซื้อเกินเงินสดที่บันทึก ${L.implied_deposits.length} ครั้ง (รวม ${money(L.implied_deposits.reduce((a,x)=>a+x.amount,0))}) — นับเป็นเงินฝากอัตโนมัติ; บันทึก DEPOSIT จริงพร้อมยอดบาทเพื่อให้เงินต้นบาทถูก`);
   if((L.unpriced||[]).length)warn.push('ยังไม่มีราคา: '+L.unpriced.join(', ')+' (คิดที่ต้นทุนไปก่อน — กด Run Daily)');
@@ -163,7 +164,7 @@ function ledgerHTML(L){
       <td class="l"><button type="button" class="btn" onclick="editTxn(${t.id})">แก้</button> <button type="button" class="btn" onclick="deleteTxn(${t.id})" aria-label="ลบรายการ ${t.id}">ลบ</button></td></tr>`).join('')}</tbody></table></div>`;
   return (warn.length?`<div class="banner tone t-bear">&#9888; ${warn.map(esc).join('<br>&#9888; ')}</div>`:'')
     +secHTML(1,'ภาพรวมเงินต้นและกำไร','ledger · ต้นทุนเฉลี่ย',kpi1)
-    +secHTML(2,'ผลตอบแทน','TWR · XIRR · drawdown',kpi2)
+    +secHTML(2,'ผลตอบแทน','TWR · XIRR · drawdown',kpi2+(spyN.length?`<p class="note">${spyN.join('<br>')}</p>`:''))
     +secHTML(3,'รายหุ้น',`ตั้งแต่ ${esc(L.start||'')}`,posT)
     +secHTML(4,'ไม้ที่ปิดแล้ว','realized',closed)
     +secHTML(5,'รายการ','ล่าสุดก่อน',txnFormHTML()+txT);
