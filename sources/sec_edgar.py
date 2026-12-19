@@ -1000,6 +1000,13 @@ def _fresh(x, ladder, at):
 # flag names each carried or ended line (a short name, its amount with the filer's currency
 # code, both dates; round 5, review Q6/Q7). An ended aggregate is not "sold": its flag says
 # the newest filing no longer reports the total and which lines stand in for it.
+# Round 6 (review R2/R4/R5/R6): the ended test covers EVERY filing whose own balance-sheet
+# date lies after a line's last reading, up to the newest balance sheet (a stake sold in
+# fiscal Q2 no longer comes back in the next fiscal year's Q1, whose comparative column is
+# the new 10-K date); a line tagged at 0 there ended too, and the flag names the filing that
+# showed it. The part of an older aggregate that is carried leaves out its parts that ended;
+# an ended aggregate's own parts on that older date that did not end are carried in its
+# place (on a stale date one omitted total no longer zeroes every cross holding).
 NONOP_AGGREGATE_TAGS = ("LongTermInvestments",)
 NONOP_EQUITY_METHOD = ("EquityMethodInvestments",
                        "InvestmentsInAffiliatesSubsidiariesAssociatesAndJointVentures",
@@ -1200,23 +1207,52 @@ def _nonop_facts(x, unit, tags):
                 yield e
 
 
-def _filing_accns(x, unit, tags, date):
-    """The accession numbers of the facts of `tags` dated `date` (+-6 days): the filing(s)
-    whose own column is that date."""
-    return {e.get("accn") for e in _nonop_facts(x, unit, tags)
-            if abs(_days(date, e["end"])) <= 6 and e.get("accn")}
+def _nonop_filing_dates(x, unit):
+    """{accession number: the filing's own balance-sheet date}: the newest date at which
+    the filing files Assets or an investment line (periodic reports only). A filing that
+    files only comparative-column facts and no Assets has no known own date beyond them, so
+    it is never read as showing a later line ended."""
+    own = {}
+    facts = [e for u in ((x.ns.get("Assets") or {}).get("units") or {}).values() for e in u
+             if e.get("end") and not e.get("start")
+             and (not x.periodic_only or _periodic(e, x.foreign))]
+    facts += list(_nonop_facts(x, unit, NONOP_INVESTMENT_TAGS))
+    for e in facts:
+        a = e.get("accn")
+        if a and e["end"] > own.get(a, ""):
+            own[a] = e["end"]
+    return own
 
 
-def _nonop_ended_lines(x, unit, newest, accns):
-    """The line kinds the filing(s) `accns` (whose own column is `newest`) tag only for an
-    earlier date, their comparative column: a line the filing still shows for the prior
-    period but no longer for this one was sold or written off (round 4, review P2), so it
-    is zero now, not a line the 10-Q left out."""
-    if not accns:
-        return set()
-    return {k for k, tags in _NONOP_KIND_TAGS.items()
-            if any(e.get("accn") in accns and _days(e["end"], newest) > 6
-                   for e in _nonop_facts(x, unit, tags))}
+def _nonop_end_evidence(x, unit, kind, after, upto, own):
+    """The evidence that line `kind`, last read at `after`, ended before `upto` (round 6,
+    review R2): (filing date, comparative date) of the EARLIEST filing whose own balance-
+    sheet date is after `after` (+6 days) and up to `upto` (+6 days) that tags the line
+    only for an earlier date (it still shows the line for a prior period but no longer for
+    its own: sold or written off), or (filing date, None) for one that tags it at 0 for its
+    own date. None when no such filing exists.
+
+    Round 5 looked only at the newest balance sheet and at the filing of the date read, so a
+    stake sold in fiscal Q2 read 0 through Q2, Q3 and the 10-K and then came back at its old
+    value in the next Q1, whose comparative column (the new 10-K date) no longer names it."""
+    hits = []
+    by_accn = {}
+    for e in _nonop_facts(x, unit, _NONOP_KIND_TAGS[kind]):
+        if e.get("accn"):
+            by_accn.setdefault(e["accn"], []).append(e)
+    for accn, es in by_accn.items():
+        d = own.get(accn)
+        if not d or _days(after, d) <= 6 or _days(upto, d) > 6:
+            continue
+        mine = [e for e in es if abs(_days(e["end"], d)) <= 6]
+        if mine:
+            if all(e["val"] == 0 for e in mine):
+                hits.append((d, None))
+            continue
+        earlier = [e["end"] for e in es if _days(e["end"], d) > 6]
+        if earlier:
+            hits.append((d, max(earlier)))
+    return min(hits, key=lambda h: h[0]) if hits else None
 
 
 def _newest_balance_sheet(x, unit, at):
@@ -1300,68 +1336,166 @@ def _share_of_assets(x, ladder, at):
     # filing that files Assets at the freshest date), not only the filing of the date that
     # was read. When that filing tags no investment line for its own date, the newest date
     # with a reading is an older one (the 10-K's) and its lines are read as carried from
-    # it; a line the newest filing still tags for its comparative date ended and is 0 (a
-    # sold stake that was the filer's only line read at its old value, and the proceeds sat
-    # in the fresh cash: counted twice).
+    # it; a line a later filing still tags for its comparative date ended and is 0 (a sold
+    # stake that was the filer's only line read at its old value, and the proceeds sat in
+    # the fresh cash: counted twice).
     bs_date, bs_accns = _newest_balance_sheet(x, unit, at)
     stale = bool(bs_date and bs_accns and _days(pick, bs_date) > 6)
     newest = bs_date if stale else pick
-    # A line tagged only for an earlier date in the filing of `newest` ended; so did a line
-    # missing at `pick` that pick's own filing tags only for its comparative date.
-    ended_now = (_nonop_ended_lines(x, unit, newest, bs_accns)
-                 if bs_accns and (stale or abs(_days(bs_date, pick)) <= 6) else set())
-    ended = ended_now | _nonop_ended_lines(
-        x, unit, pick, _filing_accns(x, unit, NONOP_INVESTMENT_TAGS, pick))
-    extra = []                  # provenance parts
+    # Round 6 (review R2): before a line is carried from its last reading, EVERY filing
+    # whose own balance-sheet date lies after that reading, up to the newest balance sheet,
+    # is checked. One that tags the line only for an earlier date (or at 0) shows it ended:
+    # 0, never carried, and the flag names that filing. Round 5 looked only at the newest
+    # filing and at pick's, so a stake sold in fiscal Q2 came back at its old value in the
+    # next fiscal year's Q1, whose comparative column (the new 10-K date) no longer names it.
+    own = _nonop_filing_dates(x, unit)
+    evidence = {}
 
+    def ended_by(kind, date):
+        if (kind, date) not in evidence:
+            evidence[kind, date] = _nonop_end_evidence(x, unit, kind, date, newest, own)
+        return evidence[kind, date]
+
+    def same(d1, d2):
+        return abs(_days(d1, d2)) <= 6
+
+    extra = []                  # provenance parts
     flags = []                  # card flags (Thai) for the carried and ended lines
     th_new = _th_date(newest)
 
-    def end_line(kind, tag, old, date):
-        """A line the newest filing tags only for its comparative date: 0. An aggregate is
-        not "sold": the filing stopped reporting the total, and the lines it does tag
-        stand in for it (round 5, review Q6)."""
+    def end_line(kind, tag, old, date, ev, parts=((), None)):
+        """A line `ev` = (filing date, its comparative date or None for a 0) shows ended:
+        0. The flag names the filing that showed it (round 6, review R5: it named the newest
+        filing and dated the old reading as if it were that filing's comparative column). An
+        aggregate is not "sold": the filing stopped reporting the total, and the lines the
+        newest filing tags, or the older date's own parts of it (`parts`: kinds and their
+        sum, carried), stand in for it (round 5, review Q6; round 6, review R6)."""
+        fdate, comp = ev
         name, amt = _NONOP_KIND_TH[kind], _fmt_amount(old, unit)
+        th_f, th_old = _th_date(fdate), _th_date(date)
+        if comp is None:
+            how_en = "%s tagged at 0 at %s" % (tag, fdate)
+        else:
+            how_en = "%s tagged for an earlier date but not at %s in the same filing" % (tag, fdate)
+        if comp is None:
+            paren = "ค่าล่าสุดก่อนหน้า งบ %s: %s" % (th_old, amt)
+        elif same(comp, date):
+            paren = "งบ %s: %s" % (th_old, amt)
+        else:
+            paren = "งบ %s; ค่าล่าสุดคืองบ %s: %s" % (_th_date(comp), th_old, amt)
+        here = "งบนี้" if same(fdate, newest) else "งบ %s " % th_new      # "งบ 28 ก.พ. 2026 แท็ก"
         if kind == "aggregate":
-            extra.append("%s tagged for an earlier date but not at %s in the same filing: "
-                         "counted as 0 (the total is no longer reported; the lines filed at "
-                         "%s are used)" % (tag, newest, newest))
             lines = [] if stale else [k for k in r.used if k != "aggregate"]
-            instead = ("ใช้บรรทัดที่งบนี้แท็กแทน (%s รวม %s) ส่วนอื่นของยอดรวมเดิมนับเป็น 0"
-                       % (" + ".join(_NONOP_KIND_TH[k] for k in lines), _fmt_amount(r.value, unit))
-                       if lines else "งบนี้ไม่แท็กบรรทัดเงินลงทุนอื่นแทน จึงนับเป็น 0")
-            flags.append(NONOP_TH + "งบ %s ไม่รายงาน%sแล้ว (มีเฉพาะงวดเปรียบเทียบ งบ %s: %s) — %s"
-                         % (th_new, name, _th_date(date), amt, instead))
+            p_used, p_val = parts
+            said = []
+            if lines:
+                said.append("the lines filed at %s are used" % newest)
+            if p_used:
+                said.append("its parts filed at %s are carried" % date)
+            extra.append("%s: counted as 0 (the total is no longer reported; %s)"
+                         % (how_en, " and ".join(said) if said
+                            else "no other line is filed, so nothing stands in for it"))
+            instead = []
+            if lines:
+                instead.append("ใช้บรรทัดที่%sแท็กแทน (%s รวม %s)" % (
+                    here, " + ".join(_NONOP_KIND_TH[k] for k in lines), _fmt_amount(r.value, unit)))
+            if p_used:
+                instead.append("ยกบรรทัดย่อยจากงบ %s แทน (%s รวม %s)" % (
+                    th_old, " + ".join(_NONOP_KIND_TH[k] for k in p_used), _fmt_amount(p_val, unit)))
+            instead = (" และ".join(instead) + " ส่วนอื่นของยอดรวมเดิมนับเป็น 0" if instead
+                       else "%sไม่แท็กบรรทัดเงินลงทุนอื่นแทน จึงนับเป็น 0" % here)
+            if comp is None:
+                flags.append(NONOP_TH + "งบ %s แท็ก%sเป็น 0 (%s) — %s" % (th_f, name, paren, instead))
+            else:
+                flags.append(NONOP_TH + "งบ %s ไม่รายงาน%sแล้ว (มีเฉพาะงวดเปรียบเทียบ %s) — %s"
+                             % (th_f, name, paren, instead))
             return
-        extra.append("%s tagged for an earlier date but not at %s in the same filing: "
-                     "counted as 0 (sold or written off)" % (tag, newest))
-        flags.append(NONOP_TH + "%s นับเป็น 0 — งบ %s แสดงบรรทัดนี้เฉพาะงวดเปรียบเทียบ "
-                     "(งบ %s: %s) ไม่มีในงวดนี้ จึงถือว่าขายหรือตัดออกแล้ว"
-                     % (name, th_new, _th_date(date), amt))
+        extra.append("%s: counted as 0 (sold or written off)" % how_en)
+        if comp is None:
+            flags.append(NONOP_TH + "%s นับเป็น 0 — งบ %s แท็กบรรทัดนี้เป็น 0 (%s) "
+                         "จึงถือว่าขายหรือตัดออกแล้ว" % (name, th_f, paren))
+        else:
+            flags.append(NONOP_TH + "%s นับเป็น 0 — งบ %s แสดงบรรทัดนี้เฉพาะงวดเปรียบเทียบ "
+                         "(%s) ไม่มีใน%s จึงถือว่าขายหรือตัดออกแล้ว"
+                         % (name, th_f, paren, "งวดนี้" if same(fdate, newest) else "งวดนั้น"))
 
-    def carry(kind, tag, part, date, whole=True):
-        label = tag if whole else "rest of %s" % tag
+    def carry(kind, tag, part, date, whole=True, net=False):
+        """`whole`: the line's own value; else the rest of a multi-line kind (an aggregate)
+        that the newest lines do not hold; `net`: less its parts that ended (round 6,
+        review R4)."""
+        label = tag if whole and not net else "rest of %s" % tag
         extra.append("+ %s %s carried from %s (not tagged at %s)"
                      % (label, _fmt_amount(part), date, newest))
         name = _NONOP_KIND_TH[kind]
-        if not whole:
+        if not whole and net:
+            name = ("ส่วนอื่นของ%s (ส่วนที่บรรทัดในงบ %s ไม่ครอบคลุม หักบรรทัดที่นับเป็น 0 แล้ว)"
+                    % (name, th_new))
+        elif not whole:
             name = "ส่วนอื่นของ%s (ส่วนที่บรรทัดในงบ %s ไม่ครอบคลุม)" % (name, th_new)
+        elif net:
+            name = "ส่วนอื่นของ%s (หักบรรทัดที่นับเป็น 0 แล้ว)" % name
         flags.append(NONOP_TH + "%s %s ยกมาจากงบ %s — งบ %s ไม่ได้แท็กบรรทัดนี้ "
                      "ส่วนนี้อาจไม่เป็นปัจจุบัน" % (name, _fmt_amount(part, unit),
                                                  _th_date(date), th_new))
 
+    value, counted, covered = 0, [], frozenset()
+
+    def take(k, re_, e):
+        """Line k of the reading `re_` at the older date e, missing at the newest date:
+        carried, unless a later filing shows it ended. Of a multi-line kind (an aggregate),
+        only the part the newer lines do not hold is carried, less its parts that ended
+        (review R4); when the multi-line kind itself ended, its own parts on date e that
+        did not end are carried instead (review R6)."""
+        nonlocal value, covered
+        cov = _NONOP_COVERS[k]
+        old, tag = re_.filed[k]
+        overlap = cov & covered
+        sub = ({j: re_.filed[j] for j in re_.filed
+                if j != k and _NONOP_COVERS[j] <= cov - overlap} if len(cov) > 1 else {})
+        gone = {j: v for j, v in sub.items() if ended_by(j, e)}
+        g_v, g_used, _ = _nonop_combine(gone)
+        ev = ended_by(k, e)
+        if ev:
+            live = {j: v for j, v in sub.items() if j not in gone}
+            l_v, l_used, _ = _nonop_combine(live)
+            covered |= cov
+            end_line(k, tag, old, e, ev, (l_used, l_v))
+            for j in g_used:
+                end_line(j, gone[j][1], gone[j][0], e, ended_by(j, e))
+            for j in l_used:
+                counted.append((_NONOP_COVERS[j], live[j][0]))
+                value += live[j][0]
+                carry(j, live[j][1], live[j][0], e)
+            return
+        part, whole = old, True
+        if overlap:
+            # Only the part of an older aggregate the newest lines do not hold is
+            # carried: the older date's own lines for that part when it filed them,
+            # else what the newer date already counts there.
+            sub_v, sub_used, _ = _nonop_combine(
+                {j: re_.filed[j] for j in re_.filed if j != k and _NONOP_COVERS[j] <= overlap})
+            if sub_v is not None and frozenset().union(
+                    *(_NONOP_COVERS[j] for j in sub_used)) == overlap:
+                base = sub_v
+            else:
+                base = sum(v for c, v in counted if c <= overlap)
+            part, whole = max(0, old - base), False
+        for j in g_used:
+            end_line(j, gone[j][1], gone[j][0], e, ended_by(j, e))
+        if g_v:
+            part = max(0, part - g_v)
+        covered |= cov
+        if part <= 0:
+            return
+        counted.append((cov - overlap, part))
+        value += part
+        carry(k, tag, part, e, whole, bool(g_v))
+
     if stale:
         # Nothing is filed at the newest date: each line of the older reading is carried,
-        # unless the newest filing ended it.
-        value, counted = 0, []
+        # unless a filing after it shows it ended.
         for k in r.used:
-            old, tag = r.filed[k]
-            if k in ended_now:
-                end_line(k, tag, old, pick)
-                continue
-            value += old
-            counted.append((_NONOP_COVERS[k], old))
-            carry(k, tag, old, pick)
+            take(k, r, pick)
         head = "no investment line at %s" % newest
     else:
         value = r.value
@@ -1373,34 +1507,9 @@ def _share_of_assets(x, ladder, at):
         if e >= pick or re_.value is None or _days(e, pick) > NONOP_AGGREGATE_WINDOW_DAYS:
             continue
         for k in re_.used:
-            cov = _NONOP_COVERS[k]
-            if cov <= covered:
+            if _NONOP_COVERS[k] <= covered:
                 continue
-            old, tag = re_.filed[k]
-            if k in ended:
-                end_line(k, tag, old, e)
-                covered |= cov
-                continue
-            overlap = cov & covered
-            part, whole = old, True
-            if overlap:
-                # Only the part of an older aggregate the newest lines do not hold is
-                # carried: the older date's own lines for that part when it filed them,
-                # else what the newer date already counts there.
-                sub_v, sub_used, _ = _nonop_combine(
-                    {j: re_.filed[j] for j in re_.filed if j != k and _NONOP_COVERS[j] <= overlap})
-                if sub_v is not None and frozenset().union(
-                        *(_NONOP_COVERS[j] for j in sub_used)) == overlap:
-                    base = sub_v
-                else:
-                    base = sum(v for c, v in counted if c <= overlap)
-                part, whole = max(0, old - base), False
-            covered |= cov
-            if part <= 0:
-                continue
-            counted.append((cov - overlap, part))
-            value += part
-            carry(k, tag, part, e, whole)
+            take(k, re_, e)
     at.nonop_source = head + "".join("; " + s for s in extra + skipped)
     if r.note:
         at.notes.append(r.note)
