@@ -67,6 +67,10 @@ def filed_rate_capped(income_before_tax, tax_expense):
 # field existed, or facts not from SEC) says nothing. sources/sec_edgar.py writes the same
 # literal (sources may not import domain); tests/test_fix2_e_nonop_flag.py pins them equal.
 NONOP_NONE_FILED = "sec: no investment line filed"
+# ... and when every recent date carries only the current equity-securities leg, a current
+# asset that is not a cross holding (round 3, review N1): the bridge adds none, and the card
+# says why instead of saying nothing. sources/sec_edgar.py writes the same literal.
+NONOP_CURRENT_ONLY = "sec: only current equity securities filed"
 
 
 @dataclass
