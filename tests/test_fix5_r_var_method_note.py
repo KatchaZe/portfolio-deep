@@ -20,9 +20,9 @@ from tests.test_fix2_r_var_headline import _rets
 from tests.test_fix3_r_var_horizon import _desk, _node, _text
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PARAM = "ตั้งแต่ 19 ธ.ค. 2026 Parametric VaR / CVaR คิดแบบ log-normal ทบต้นแทนสูตรเส้นตรงเดิม (z × σ) ตัวเลขจึงต่ำกว่าเดิมทั้งที่พอร์ตไม่เปลี่ยน"
-SUIT = "Suitability ของพอร์ตเดิมจึงอาจเปลี่ยนเป็น “อยู่ในขีดที่รับได้”"
-BOOT = "Bootstrap (ตัวเลขหลัก) และ Suitability ไม่ได้เปลี่ยนเพราะเรื่องนี้"
+PARAM = "ตั้งแต่ 19 ธ.ค. 2026 วิธีคิด VaR เปลี่ยน: Parametric เป็น log-normal, Historical ขยาย returns จริงแบบ log และทุกวิธีถือเงินสดไว้ทั้งช่วง ตัวเลขส่วนใหญ่จึงต่ำกว่าเดิมทั้งที่พอร์ตไม่เปลี่ยน"
+SUIT = "พอร์ตเดิมจึงอาจเปลี่ยนเป็น “อยู่ในขีดที่รับได้”"
+BOOT = "ตัวเลขหลัก (Bootstrap) และ Suitability ก็เปลี่ยนตาม"
 
 
 def test_a_parametric_headline_carries_the_note_under_its_tiles():
@@ -45,7 +45,7 @@ def test_a_bootstrap_headline_says_it_did_not_move():
     p = _desk(["AAA", "BBB", "CCC"], _rets(), 1.0)
     assert p["stress"]["headline"]["method"] == "bootstrap", p["stress"]["headline"]
     t = _text(_node("stressHTML(d)", p))
-    check(BOOT in t and SUIT not in t, "Bootstrap headline: the note scopes the change to the comparison rows", t[:1500])
+    check(BOOT in t and SUIT in t and "ไม่ได้เปลี่ยน" not in t, "Bootstrap headline: the note never claims a figure is unchanged (round-5 recheck R1)", t[:1500])
     check(t.index("ผลกลาง (median") < t.index(BOOT) < t.index("เทียบวิธีอื่น (ไม่ใช่"), "under the tiles")
 
 

@@ -201,9 +201,9 @@ function leadKpisHTML(list){
 const VAR_METHOD_CHANGED='19 ธ.ค. 2026';
 function varMethodNoteHTML(boot){
   if(!VAR_METHOD_CHANGED)return '';
-  const t=boot?`ตั้งแต่ ${VAR_METHOD_CHANGED} Parametric (log-normal) และ Historical (returns จริงขยายแบบ log) ในตาราง เทียบวิธีอื่น ทบต้นแทนสูตรเส้นตรงเดิม ตัวเลขจึงต่ำกว่าเดิม · Bootstrap (ตัวเลขหลัก) และ Suitability ไม่ได้เปลี่ยนเพราะเรื่องนี้`
-    :`ตั้งแต่ ${VAR_METHOD_CHANGED} Parametric VaR / CVaR คิดแบบ log-normal ทบต้นแทนสูตรเส้นตรงเดิม (z × σ) ตัวเลขจึงต่ำกว่าเดิมทั้งที่พอร์ตไม่เปลี่ยน โดย VaR 99% ลดมากสุด · Suitability ของพอร์ตเดิมจึงอาจเปลี่ยนเป็น “อยู่ในขีดที่รับได้”`;
-  return `<p class="note" style="margin:4px 0 0">${t}</p>`;
+  // one wording for both headlines (round-5 recheck R1): against the earlier build the
+  // methods and the cash basis changed, so no figure is claimed unchanged
+  return `<p class="note" style="margin:4px 0 0">ตั้งแต่ ${VAR_METHOD_CHANGED} วิธีคิด VaR เปลี่ยน: Parametric เป็น log-normal, Historical ขยาย returns จริงแบบ log และทุกวิธีถือเงินสดไว้ทั้งช่วง ตัวเลขส่วนใหญ่จึงต่ำกว่าเดิมทั้งที่พอร์ตไม่เปลี่ยน โดย VaR 99% ลดมากสุด · ${boot?'ตัวเลขหลัก (Bootstrap)':'ตัวเลขหลัก (Parametric)'} และ Suitability ก็เปลี่ยนตาม พอร์ตเดิมจึงอาจเปลี่ยนเป็น “อยู่ในขีดที่รับได้”</p>`;
 }
 // parametric as the headline, with the real reason (U9); log-normal, so never above 100% (W1)
 function paramLeadHTML(vp,h,covMode,covTag){
@@ -300,17 +300,27 @@ function thbScopeHTML(v,top){return scopeLineHTML(v,'','',top?'0 0 6px':'6px 0 0
 // the same book measured in baht, with section 5's cash basis (Q2/X2): the invested book's
 // returns and the cash held; the cash is USD, flat in the USD column and moving with USD/THB in
 // the THB one. vh = section 5's Historical block, to say whether the USD VaR read its days
+// what the baht did to the loss, read from the table's own rows (round-5 recheck Y1): a
+// correlation near 0 says nothing, and cash held in USD moves with USD/THB in baht
+function fxEffectText(c,v){
+  if(c==null)return '';
+  const rel=Math.abs(c)<0.2?' (แทบไม่สัมพันธ์กัน)':c<0?' (บาทมักอ่อนตอนหุ้นสหรัฐลง)':' (บาทมักแข็งตอนหุ้นสหรัฐลง)';
+  const u=v.var95_usd_pct,t=v.var95_thb_pct;
+  if(u==null||t==null)return rel;
+  const d=t-u;
+  return rel+(Math.abs(d)<0.5?' · ในมุมเงินบาท Hist VaR ใกล้เคียงกับมุม USD':d<0?` · ในมุมเงินบาท Hist VaR ต่ำกว่ามุม USD ${pctFixed(-d)} ค่าเงินช่วยรองรับขาดทุน`:` · ในมุมเงินบาท Hist VaR สูงกว่ามุม USD ${pctFixed(d)} ค่าเงินทำให้ขาดทุนลึกขึ้น`);
+}
 function thbViewHTML(v,hd,vh){
   if(!v||v.status!=='ok')return `<div class="empty">${esc((v&&v.note)||'ยังไม่มีข้อมูล')}</div>${thbScopeHTML(v,false)}`;
   const row=(l,u,t)=>`<tr><th scope="row" class="l">${l}</th><td class="n">${pctFixed(u)}</td><td class="n"><b>${pctFixed(t)}</b></td></tr>`;
-  const c=v.corr_port_fx, cush=c!=null&&c<0;
+  const c=v.corr_port_fx;
   const cash=v.invested_pct!=null&&v.invested_pct<100?100-v.invested_pct:0;
   const cashLine=cash>0?`เงินสด ${pctFixed(cash)} (USD) ถือไว้ทั้งช่วงแบบส่วน 5: ในคอลัมน์ USD ไม่ขยับ ในคอลัมน์ THB ขยับตามค่าเงิน USD/THB · `:'';
   const h5=vh&&vh.var95_pct!=null&&vh.n?(vh.n===v.n?'Hist VaR ฝั่ง USD = แถว Historical ในส่วน 5 (หุ้นชุดเดียวกัน เงินสดถือไว้แบบเดียวกัน) · '
     :`Hist VaR ฝั่ง USD คิดแบบแถว Historical ในส่วน 5 แต่บน ${v.n} วันที่มีค่าเงินบาทด้วย (ส่วน 5 ใช้ ${vh.n} วัน) ตัวเลขจึงต่างกันได้ · `):'';
   return `${thbScopeHTML(v,true)}<div class="tw"><table><thead><tr><th class="l"></th><th class="n">USD</th><th class="n">THB</th></tr></thead><tbody>
     ${row('ผลตอบแทนช่วงนี้',v.return_usd_pct,v.return_thb_pct)}${row('Vol (ต่อปี)',v.vol_usd_pct,v.vol_thb_pct)}${row(`Hist VaR 95%${hzSuffix(hd)}`,v.var95_usd_pct,v.var95_thb_pct)}${row('Max drawdown',v.max_dd_usd_pct,v.max_dd_thb_pct)}</tbody></table></div>
-    <p class="note" style="margin:6px 0 0">${cashLine}${h5}corr(ส่วนที่ลงทุน, USD/THB) = ${c??'—'}${c==null?'':cush?' — บาทมักอ่อนตอนหุ้นสหรัฐลง ช่วยรองรับขาดทุน':' — ค่าเงินไม่ได้ช่วยรองรับขาลง'} · ${v.n} วัน</p>`;
+    <p class="note" style="margin:6px 0 0">${cashLine}${h5}corr(ส่วนที่ลงทุน, USD/THB) = ${c??'—'}${fxEffectText(c,v)} · ${v.n} วัน</p>`;
 }
 // S2/S4: total risk paired with its downside, next to the portfolio margin of safety
 function downsideHTML(d){
