@@ -437,25 +437,39 @@ _WITHHELD = {"var95_pct": None, "var99_pct": None, "cvar95_pct": None}
 
 
 def _var_blocks(rdata, tickers, weights, w_total, cash_frac, horizon_years, cov_mode,
-                var_param):
+                var_param, proxy_tickers=()):
     """(headline, bootstrap, historical, headline info) for the Stress section.
 
     The block bootstrap leads only when every holding has its own history (cov_mode
     "realized") AND the window they all share is at least BOOT_HEADLINE_MIN_DAYS
-    (review C1, C2); otherwise the parametric VaR is the headline and `info` names why:
-    the holding(s) with no history, the holding(s) that cut the shared window and their
-    day count, or a bootstrap that failed. A holding with no history would add 0 to every
-    simulated day, i.e. count as cash, so neither the bootstrap nor the historical VaR is
-    shown then."""
+    (review C1, C2); otherwise the parametric VaR is the headline and `info` names why
+    (review N7):
+      no_history    holding(s) with NO returns. Such a holding would add 0 to every
+                    simulated day, i.e. count as cash, so neither the bootstrap nor the
+                    historical VaR is shown; `holdings` lists only those names.
+      thin_history  holding(s) with 1..MIN_REALIZED-1 returns: their vol is an asset-class
+                    proxy and they cut the shared window (nothing counts as cash, so the
+                    bootstrap and historical VaR stay as comparisons).
+      short_window  every holding has its own history but the shared window is short;
+                    `holdings` are the name(s) that start it.
+      bootstrap_error
+    `info["proxy"]` lists the holdings whose vol in the parametric VaR is an asset-class
+    proxy (review V3), so the note never claims each name's own history for them."""
     info = {"method": "parametric", "reason": None, "holdings": [], "window_days": 0,
-            "min_days": BOOT_HEADLINE_MIN_DAYS}
+            "min_days": BOOT_HEADLINE_MIN_DAYS, "proxy": list(proxy_tickers or [])}
+    fallback = None
     if cov_mode != "realized":
-        thin = [t for t in tickers if _history_days(rdata, t) < MIN_REALIZED]
-        info.update(reason="no_history",
-                    holdings=[{"ticker": t, "days": _history_days(rdata, t)} for t in thin])
-        note = "withheld: holding without history"
-        return (var_param, {**_WITHHELD, "n": 0, "p_loss": {}, "method": f"bootstrap ({note})"},
-                {**_WITHHELD, "n": 0, "method": f"historical ({note})"}, info)
+        days = {t: _history_days(rdata, t) for t in tickers}
+        empty = [t for t in tickers if days[t] == 0]
+        if empty:
+            info.update(reason="no_history",
+                        holdings=[{"ticker": t, "days": 0} for t in empty])
+            note = "withheld: holding without history"
+            return (var_param, {**_WITHHELD, "n": 0, "p_loss": {}, "method": f"bootstrap ({note})"},
+                    {**_WITHHELD, "n": 0, "method": f"historical ({note})"}, info)
+        thin = [t for t in tickers if days[t] < MIN_REALIZED]
+        fallback = (("thin_history", [{"ticker": t, "days": days[t]} for t in thin]) if thin
+                    else ("short_window", _window_setters(rdata, tickers)))
     try:
         prets, _d = riskeng.portfolio_returns_dated(rdata, tickers, weights)
     except Exception:
@@ -463,6 +477,9 @@ def _var_blocks(rdata, tickers, weights, w_total, cash_frac, horizon_years, cov_
     info["window_days"] = len(prets)
     var_hist = _historical_var(rdata, tickers, w_total, horizon_years)
     var_boot = _bootstrap_var(rdata, tickers, weights, horizon_years, invested=1 - cash_frac)
+    if fallback:
+        info.update(reason=fallback[0], holdings=fallback[1])
+        return var_param, var_boot, var_hist, info
     if len(prets) < BOOT_HEADLINE_MIN_DAYS:
         info.update(reason="short_window", holdings=_window_setters(rdata, tickers))
         return var_param, var_boot, var_hist, info
@@ -818,7 +835,8 @@ def build(s, fmp_key, quota_used, quota_cap, tolerance_pct, horizon_years,
     # the headline (review B10, round 2 C1/C2): compounded blocks of real days when every
     # holding has a year of shared history, else parametric, with the reason
     var, var_boot, var_hist, var_head = _var_blocks(rdata, tickers, weights, w_total, cash_frac,
-                                                    horizon_years, cov_mode, var_param)
+                                                    horizon_years, cov_mode, var_param,
+                                                    proxy_tickers)
     reverse = riskeng.reverse_stress(w_total, betas, tolerance_pct)
     severe_dd = min([r["loss_pct"] for r in (stress + historical)], default=None)
 

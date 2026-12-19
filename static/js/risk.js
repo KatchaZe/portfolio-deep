@@ -186,7 +186,7 @@ function stressHTML(d){
   const h=st.headline||{method:String(vr.method||'').startsWith('block bootstrap')?'bootstrap':'parametric'};
   const boot=h.method==='bootstrap';
   return hbarsHTML(sc.map(x=>({l:x.label,v:x.loss_pct,tok:lossTok(x.loss_pct),cls:x.loss_pct<0?'down':'',title:scenarioTitle(x)})),{fmt:v=>pctFixed(v),label:'ขาดทุนตาม scenario'})
-    +(boot?bootVarHTML(vr):paramLeadHTML(vp,h))
+    +(boot?bootVarHTML(vr):paramLeadHTML(vp,h,(d.meta||{}).cov_mode))
     +varCompareHTML(st,boot)
     +`<p class="note" style="margin:6px 0 0">${esc(st.tag||'')} · Reverse stress: ${esc((st.reverse&&st.reverse.note)||'—')} · β = ตัวเดียวกับที่ valuation ใช้ (bottom-up; หุ้นระยะเริ่มต้นใช้ regression ที่สูงกว่า) (business risk, S4)</p>`
     +betaTableHTML((d.meta||{}).beta_check);
@@ -197,10 +197,18 @@ function leadKpisHTML(list){
     :`<div class="kpi" style="border:2px solid var(--bear)"><span class="cap"><b>ตัวเลขหลัก</b> · ${l}</span><b class="${c||''}" style="font-size:var(--t-xl)">${v}</b>${sub?`<span class="note">${sub}</span>`:''}</div>`).join('')}</div>`;
 }
 // parametric as the headline, with the real reason (U9)
-function paramLeadHTML(vp,h){
+function paramLeadHTML(vp,h,covMode){
   const why=varReasonText(h);
   return leadKpisHTML([['Parametric VaR 95%',pctFixed(vp.var95_pct),'down'],['Parametric VaR 99%',pctFixed(vp.var99_pct),'down'],['Parametric CVaR 95%',pctFixed(vp.cvar95_pct),'down']])
-    +`<p class="note" style="margin:6px 0 0">ตัวเลขหลัก = Parametric VaR (สมมุติ normal จาก vol ของแต่ละตัวบนประวัติของมันเอง)${why?' เพราะ '+why:''}</p>`;
+    +`<p class="note" style="margin:6px 0 0">ตัวเลขหลัก = Parametric VaR (${paramVolBasis(h,covMode)})${why?' เพราะ '+why:''}</p>`;
+}
+// where each holding's vol in the parametric VaR comes from (V3): its own history only when
+// that is true; a holding on the asset-class proxy is named, as the [CALC + JUDG-PROXY] legend says
+function paramVolBasis(h,covMode){
+  const px=((h&&h.proxy)||[]).map(esc);
+  if(covMode==='proxy')return 'สมมุติ normal จาก vol สมมติของกลุ่มสินทรัพย์ [JUDG-PROXY] ทุกตัว เพราะไม่มีตัวไหนมีประวัติราคาพอ';
+  if(px.length)return `สมมุติ normal จาก vol: ${px.join(', ')} ใช้ vol สมมติของกลุ่มสินทรัพย์ [JUDG-PROXY] เพราะประวัติราคาไม่พอ · ตัวอื่นใช้ประวัติของมันเอง`;
+  return 'สมมุติ normal จาก vol ของแต่ละตัวบนประวัติของมันเอง';
 }
 // the methods that are not the headline, in one compact table (U10)
 function varCompareHTML(st,boot){
@@ -217,8 +225,10 @@ function varCompareHTML(st,boot){
 // day count, never a generic minimum (U9). Shared with the what-if table (allocation.js).
 function varReasonText(h){
   if(!h||!h.reason)return '';
-  const who=(h.holdings||[]).map(x=>x.days?`${esc(x.ticker)} มีประวัติราคา ${x.days} วัน`:`${esc(x.ticker)} ไม่มีประวัติราคา`).join(', ');
-  if(h.reason==='no_history')return `${who} — ถ้าใช้ Bootstrap / Historical ตัวนั้นจะถูกนับเป็นเงินสด จึงไม่แสดง`;
+  const hs=h.holdings||[], who=hs.map(x=>x.days?`${esc(x.ticker)} มีประวัติราคา ${x.days} วัน`:`${esc(x.ticker)} ไม่มีประวัติราคา`).join(', ');
+  // only a holding with NO history would count as cash (N7); a thin one cuts the shared window
+  if(h.reason==='no_history')return `${who||'มีตัวที่ไม่มีประวัติราคา'} — ถ้าใช้ Bootstrap / Historical ${hs.length>1?'ตัวเหล่านั้น':'ตัวนั้น'}จะถูกนับเป็นเงินสด จึงไม่แสดง`;
+  if(h.reason==='thin_history')return `${who} — ประวัติราคาสั้น ช่วงที่ทุกตัวมีราคาร่วมกันจึงมี ${h.window_days} วัน — Bootstrap เป็นตัวเลขหลักเมื่อมีอย่างน้อย ${h.min_days} วัน`;
   if(h.reason==='short_window')return `ช่วงที่ทุกตัวมีราคาร่วมกันมี ${h.window_days} วัน${who?` (${who})`:''} — Bootstrap เป็นตัวเลขหลักเมื่อมีอย่างน้อย ${h.min_days} วัน`;
   if(h.reason==='bootstrap_error')return 'Bootstrap คำนวณไม่ได้ (error)';
   return '';
