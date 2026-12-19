@@ -136,20 +136,23 @@ def test_dashboard_says_which_spy():
     got = run_js(["format.js", "charts.js", "strip.js", "ledger.js"], code, pays)
     if got is None:
         return
-    check("SPY รวมปันผล หลังหักภาษีปันผล 15%" in got["tr"] and "เอียงข้าง SPY ราว 0.85%" in got["tr"],
+    # round 3 (V2): the strip says the basis in a few words; the withholding and the notes
+    # are on the ledger tab
+    check("vs SPY รวมปันผล<" in got["tr"] and "หลังหักภาษี 15%" in got["tr_ledger"]
+          and "เอียงข้าง SPY" in got["tr_ledger"] and "ราว 0.85%" in got["tr_ledger"],
           "total return: named, with the withholding and the dividend note", got["tr"])
-    check("SPY รวมปันผล หลังหักภาษีปันผล 15% ตั้งแต่ 2026-12-15" in got["mixed"]
-          and "ราคาอย่างเดียว" in got["mixed"], "mixed: from which date, and the price-return part", got["mixed"])
-    check("SPY ราคาอย่างเดียว (ไม่รวมปันผล)" in got["price"] and "รวมปันผล หลัง" not in got["price"],
+    check("SPY ราคา→รวมปันผล (ตั้งแต่ 15 ธ.ค.)" in got["mixed"]
+          and "ราคาอย่างเดียว" in got["mixed_ledger"], "mixed: from which date, and the price-return part", got["mixed"])
+    check("SPY ราคาอย่างเดียว" in got["price"] and "รวมปันผล" not in got["price"],
           "price return: said so", got["price"])
     for k in ("tr", "mixed", "price"):
-        check(spy_line(got[k]) == spy_line(got[k + "_ledger"]), f"{k}: the ledger tab says the same", got[k + "_ledger"][:300])
+        check(spy_line(got[k]) in got[k + "_ledger"], f"{k}: the ledger tab says the same", got[k + "_ledger"][:300])
         check("undefined" not in got[k] and "null" not in got[k], f"{k}: no undefined/null")
 
 
 def spy_line(html):
-    i = html.find("SPY ร")
-    return html[i:i + 40]
+    i = html.find("vs SPY ร")
+    return html[i:html.find("<", i)]
 
 
 if __name__ == "__main__":

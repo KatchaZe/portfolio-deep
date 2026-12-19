@@ -28,8 +28,12 @@ it shows "vs SPY".
 SPY's dividends are reinvested net of config.DIVIDEND_WITHHOLDING, the rate the
 ledger books the owner's US dividends at (round 2, C7): per period
 r = R_price - 1 + (1 - w) x (R_tr - R_price). When the NAV holds no recorded dividends
-for that span (no ledger, a ledger started later, or no DIVIDEND entry), the note
-says the comparison favours SPY by the dividends it got (dividend_gap_pp).
+for that span (no ledger, a ledger started later, or no DIVIDEND entry), the NAV lacks
+the owner's own dividends while SPY counts its own. dividend_gap_pp is SPY's net
+dividend share of that span: the bias only if the book yields what SPY yields (round 3,
+N9; the facts carry no dividend yield to size it per holding), so the note says the
+bias is the owner's own dividends and gives the figure as "if the book yields like
+SPY", and shows only when it reaches 0.05%.
 
 Flows: once the ledger runs, its deposits and withdrawals (and implied deposits for a
 buy the recorded cash could not pay), at the amounts recorded; buys, sells and
@@ -225,11 +229,11 @@ def view(s):
             out["benchmark_note"] = " · ".join(notes)
         out["dividend_gap_pp"] = gap
         why = _dividends_unlogged(s, tr_from, tr_to)
-        if why:
-            tilt = (f"การเทียบเอียงข้าง SPY ราว {gap:.2f}% ในช่วงนี้" if gap >= 0.05 else
-                    "เมื่อ SPY จ่ายปันผล การเทียบจะเอียงข้าง SPY")
-            out["dividend_note"] = (f"{why}: {tilt} (ปันผล SPY หลังหักภาษี {w * 100:.0f}%)"
-                                    " — บันทึก DIVIDEND ที่ได้รับเพื่อให้เทียบกันตรง")
+        if why and gap >= 0.05:
+            out["dividend_note"] = (
+                f"{why}: การเทียบเอียงข้าง SPY เท่ากับปันผลที่คุณได้ในช่วงนี้ (ราว {gap:.2f}%"
+                " ถ้าพอร์ตให้ปันผลเท่า SPY พอร์ตที่ปันผลน้อยกว่าจะเอียงน้อยกว่านั้น)"
+                " — บันทึก DIVIDEND ที่ได้รับเพื่อให้เทียบกันตรง")
     else:
         out["benchmark"] = "price_return"
         if rows[-1].get("spy_tr") and len(rows) > 1:
