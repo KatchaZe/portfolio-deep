@@ -1023,10 +1023,12 @@ NONOP_INVESTMENT_TAGS = (NONOP_AGGREGATE_TAGS + NONOP_EQUITY_METHOD
                             NONOP_EQUITY_FV_CURRENT)
                          + NONOP_DEBT_NONCURRENT + NONOP_MARKETABLE_NONCURRENT)
 NONOP_AGGREGATE_WINDOW_DAYS = 370     # a 52/53-week fiscal year back from the newest date
-# The provenance written when the filer has a recent balance sheet but none of these lines:
-# the only case the card may say SEC data has no such line (domain.facts.NONOP_NONE_FILED,
-# the same literal; sources may not import domain).
-NONOP_NONE_FILED = "sec: no investment line filed"
+# The provenance written when the filer has a recent balance sheet but none of these lines
+# in its own currency: the only case the card may say SEC data has no such line
+# (domain.facts.NONOP_NONE_FILED, the same literal; sources may not import domain). Round 4
+# (review P5): it read "no investment line filed", untrue when a line is filed only in
+# another currency than total assets.
+NONOP_NONE_FILED = "sec: no investment line the app reads"
 # ... and when the only line on every recent date is the current equity-securities leg,
 # which is a current asset, not a cross holding (round 3, review N1; domain.facts has the
 # same literal).
@@ -1181,9 +1183,14 @@ def _share_of_assets(x, ladder, at):
     assets_ccy = x.currency("Assets")
     vals = {}
     for t, p in _tag_units(ladder):
-        # the ratio carries no currency only when both lines are in the same one
-        if assets_ccy and x.currency(t) and x.currency(t) != assets_ccy:
-            continue
+        # The ratio carries no currency only when both lines are in the same one. A tag
+        # that also carries facts in another currency is read in the assets' currency
+        # (round 4, review P5: NVO's associates in DKK beside USD convenience facts).
+        if assets_ccy:
+            node_units = ((x.ns.get(t) or {}).get("units") or {})
+            if not node_units.get(assets_ccy):
+                continue
+            p = (assets_ccy,)
         got = {d: v for d, v in x.instants(t, p).items()
                if v is not None and _recent(d, at.ref_end)}
         if got:

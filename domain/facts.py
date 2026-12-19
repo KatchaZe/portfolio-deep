@@ -67,7 +67,9 @@ def filed_rate_capped(income_before_tax, tax_expense):
 # the card say "SEC data has no ... line"; a missing field (stored facts from before the
 # field existed, or facts not from SEC) says nothing. sources/sec_edgar.py writes the same
 # literal (sources may not import domain); tests/test_fix2_e_nonop_flag.py pins them equal.
-NONOP_NONE_FILED = "sec: no investment line filed"
+NONOP_NONE_FILED = "sec: no investment line the app reads"
+# The same marker as stored before round 4 (review P5); facts saved with it still say so.
+NONOP_NONE_FILED_LEGACY = "sec: no investment line filed"
 # ... and when every recent date carries only the current equity-securities leg, a current
 # asset that is not a cross holding (round 3, review N1): the bridge adds none, and the card
 # says why instead of saying nothing. sources/sec_edgar.py writes the same literal.
