@@ -112,7 +112,7 @@ function upsideCell(x){
 function youngPanel(x){
   const y=x.young_dcf; if(!y)return '';
   const surv=Math.round((y.p_survival||0)*100);
-  return `<div class="box">`+youngHeader(y,surv)+youngBand(y,y.monte_carlo||{},x.price)+youngChain(y,surv)+youngSurvivalRange(y)+youngSensitivity(y)
+  return `<div class="box">`+youngHeader(y,surv)+youngBand(y,y.monte_carlo||{},x.price)+youngChain(y,surv)+youngSurvivalRange(y)+youngSensitivity(y)+youngYearControl(x)
     +((!y.promote||y.uncertain)?`<div class="note warnc">${y.promote?'ใช้เป็น FV หลักแต่ไม่แน่นอน (P ไม่เกินกลาง): ':''}${esc(y.blocked_reason||'')}</div>`:'')
     +pricedInLine(x)+`</div>`;
 }
@@ -171,6 +171,56 @@ function youngSensitivity(y){
     ?'<div class="note">แถว margin เป้า +5% ไม่แสดง: เกินเพดาน margin รอบพีคของวัฏจักร (มูลค่าไม่โตตามพีค)</div>':'';
   return `<div class="tw" tabindex="0" role="region" aria-label="ความไวของมูลค่าต่อปีที่ margin ถึงเป้า"><table><caption>มูลค่าต่อหุ้น ตามปีที่ margin ถึงเป้า (คอลัมน์) และ margin เป้า (แถว)</caption>
     <thead><tr><th scope="col" class="l">margin เป้า</th>${t.margin_years.map(n=>`<th scope="col" class="n">ปี ${n}${n===t.base_year?SENS_NOW_SR:''}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table></div>${dropped}`;
+}
+// C17: the year the margin reaches its target is the user's input. It is kept per ticker in
+// the store and applied at every refresh, so a refresh never drops it. The line says which
+// year the value above used and where it came from; a setting saved since the last refresh
+// is shown as waiting for the next one. Only a holding row (x.overrides is set by the
+// server) gets the control: a watchlist refresh does not apply overrides yet.
+function youngYearSrcText(inp){
+  const s=inp.margin_year_src||{}, yr=inp.margin_year??10;
+  if(s.kind==='override')return `ปี ${yr} · ตั้งเองเมื่อ ${esc(s.set_on||'?')}${s.reason?' — '+esc(s.reason):''}`;
+  if(s.kind==='facts')return `ปี ${yr} · จากข้อมูลบริษัท`;
+  return `ปี ${yr} · ค่าเริ่ม${s.refused?` (ค่า ${esc(s.refused)} ใช้ไม่ได้)`:''}`;
+}
+function youngYearPending(inp,ov){
+  const used=inp.margin_year_src||{};
+  if(ov&&!(used.kind==='override'&&used.set_on===ov.set_on&&inp.margin_year===ov.value))
+    return `ตั้งไว้ปี ${ov.value} (${esc(ov.set_on||'')}) · มีผลเมื่อกด Run Fundamental Refresh ครั้งถัดไป`;
+  if(!ov&&used.kind==='override')return 'ล้างค่าที่ตั้งเองแล้ว · ปี 10 มีผลเมื่อกด Run Fundamental Refresh ครั้งถัดไป';
+  return '';
+}
+function youngYearControl(x){
+  const inp=((x.young_dcf||{}).inputs)||{}, cur=youngYearSrcText(inp);
+  if(x.overrides==null)return `<div class="note">ปีที่ margin ถึงเป้า: ${cur}</div>`;
+  const ov=(x.overrides||{}).young_margin_year||null;
+  const sid=String(x.ticker).replace(/[^A-Za-z0-9_-]/g,'_'), pick=ov?ov.value:null;
+  const opts=[['','ค่าเริ่ม (ปี 10)'],...[1,2,3,4,5,6,7,8,9,10].map(n=>[String(n),'ปี '+n])]
+    .map(([v,l])=>`<option value="${v}"${String(pick??'')===v?' selected':''}>${l}</option>`).join('');
+  return `<div role="group" aria-labelledby="ymyl-${sid}" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:var(--t-sm)">
+    <span id="ymyl-${sid}">ปีที่ margin ถึงเป้า: <b>${cur}</b></span>
+    <label class="sr" for="ymys-${sid}">ตั้งปีที่ margin ถึงเป้าของ ${esc(x.ticker)}</label><select id="ymys-${sid}" class="inp">${opts}</select>
+    <label class="sr" for="ymyr-${sid}">เหตุผลที่ตั้งปีนี้</label><input id="ymyr-${sid}" class="inp" style="flex:1 1 140px;min-width:0" maxlength="200" placeholder="เหตุผล (ไม่บังคับ)" value="${esc(ov?ov.reason:'')}">
+    <button type="button" class="btn sm" onclick="saveYoungYear('${esc(x.ticker)}','${sid}')">บันทึก</button>
+    <span class="note" id="ymyn-${sid}" role="status" aria-live="polite">${youngYearPending(inp,ov)}</span></div>`;
+}
+async function saveYoungYear(t,sid){
+  const sel=document.getElementById('ymys-'+sid), rs=document.getElementById('ymyr-'+sid), note=document.getElementById('ymyn-'+sid);
+  if(!sel||!note)return;
+  const fail=m=>{note.textContent=m;note.classList.add('warnc');};
+  note.classList.remove('warnc'); note.textContent='กำลังบันทึก…';
+  try{
+    const r=await fetch('/api/override/young_margin_year?ticker='+encodeURIComponent(t)+'&year='+encodeURIComponent(sel.value)
+      +'&reason='+encodeURIComponent(rs?rs.value:''),{method:'POST'});
+    const d=await r.json().catch(()=>null);
+    if(!r.ok||!d||!d.ok)return fail((d&&d.error)||'บันทึกไม่สำเร็จ');
+    // keep the card's row in step, so a redraw shows the same waiting setting
+    for(const x of (typeof CARD_ROWS!=='undefined'?Object.values(CARD_ROWS):[])){
+      if(x.ticker!==t||x.overrides==null)continue;
+      if(d.override)x.overrides.young_margin_year=d.override; else delete x.overrides.young_margin_year;
+    }
+    note.textContent=d.override?`บันทึกแล้ว: ปี ${d.override.value} · ${d.note}`:`ล้างแล้ว: กลับไปใช้ปี 10 · ${d.note}`;
+  }catch(e){fail('บันทึกไม่สำเร็จ (เชื่อมต่อเซิร์ฟเวอร์ไม่ได้)');}
 }
 // value = p_survival × going concern + (1 − p_survival) × distress
 function youngChain(y,surv){
