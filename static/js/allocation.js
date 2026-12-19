@@ -50,10 +50,12 @@ function whatifRiskHTML(r){
   if(!r)return '';
   if(r.error)return `<div class="banner tone t-bear">คำนวณความเสี่ยงหลังซื้อไม่ได้: ${esc(r.error)}</div>`;
   const b=r.before||{},a=r.after||{},dd=r.delta||{},vb=r.var_basis||{};
-  // before and after on one method and one window (C2 / U2), named in the row
-  const varLab=vb.method==='bootstrap'?`VaR 95% (bootstrap ${vb.window_days} วัน)`:vb.method==='parametric'?'VaR 95% (parametric)':'VaR 95%';
-  const varNote=vb.method==='bootstrap'?`VaR ก่อน/หลัง: bootstrap ทั้งคู่ บน ${vb.window_days} วันที่ทุกตัวหลังซื้อมีราคาร่วมกัน`
-    :vb.method==='parametric'?`VaR ก่อน/หลัง: parametric ทั้งคู่${vb.reason?' — '+varReasonText(vb):''}`:'';
+  // before and after on one method and one window (C2 / U2), named in the row; the horizon
+  // (ระยะ N ปี) and the data window (ข้อมูล N วัน) are told apart (V1); no "0 วัน" (N8)
+  const hz=vb.horizon_days?' '+horizonLabel(vb.horizon_days):'', win=vb.window_days?` บนข้อมูล ${vb.window_days} วัน`:'';
+  const varLab=vb.method==='bootstrap'?`VaR 95%${hz} (bootstrap${win})`:vb.method==='parametric'?`VaR 95%${hz} (parametric)`:'VaR 95%';
+  const varNote=vb.method==='bootstrap'?`VaR ก่อน/หลัง: bootstrap ทั้งคู่${hz?' ระยะ'+hz:''}${win?`${win}ที่ทุกตัวหลังซื้อมีราคาร่วมกัน`:''}`
+    :vb.method==='parametric'?`VaR ก่อน/หลัง: parametric ทั้งคู่${hz?' ระยะ'+hz:''}${vb.reason?' — '+varReasonText(vb):''}`:'';
   const row=(lab,k,unit,goodDown)=>{const v=k==='port_beta'&&a[k]!=null&&b[k]!=null?Math.round((a[k]-b[k])*1000)/1000:dd[k];const c=v==null||v===0?'':((v<0)===goodDown?'up':'down');
     return `<tr><th scope="row" class="l" style="color:var(--ink);font-size:var(--t-sm);font-weight:400">${lab}</th><td class="n">${b[k]??'—'}${unit}</td><td class="n">${a[k]??'—'}${unit}</td><td class="n ${c}" style="font-weight:700">${v==null?'—':(v>0?'+':'')+v+unit}</td></tr>`;};
   const names=(r.names||[]).map(n=>`<tr><th scope="row" class="l num" style="color:var(--ink)">${esc(n.ticker)}</th><td class="n">${pctFixed(n.capital_pct)}</td><td class="n">${pctFixed(n.risk_pct)}</td><td>${esc(n.rating||'—')}</td><td class="n">${n.net_mos_pct==null?'—':n.net_mos_pct+'%'}</td><td class="l">${n.add_blocker?'&#9888; '+esc(pp2pct(n.add_blocker)):'&#10003; ผ่านเกณฑ์ MoS'}${n.over_pricing_cap?' · &#9888; pricing asset เกินเพดาน 5% (S40-41)':''}${n.proxy_history?' · ประวัติราคาไม่พอ (proxy)':''}</td></tr>`).join('');

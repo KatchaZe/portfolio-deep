@@ -989,21 +989,34 @@ def _book_weights(s):
 
 def _whatif_var(s, s2, seen, seen_after, after, horizon_years):
     """VaR 95% before and after on ONE method and ONE window (review C2 / U2): the method
-    the 'after' book qualifies for. Bootstrap: both books on the dates every 'after'
+    the 'after' book qualifies for. Bootstrap: both books on the days every 'after'
     holding shares (same days, same seeded blocks), a 7-day holding's weekend moves
     compounded into the 'after' book's trading days (review N3); else both parametric.
-    Returns (before, after, basis)."""
+    Series without dates (old caches) are paired by position, on the last returns of each,
+    so the 'before' book gets the same days and the window is never "0 days" (review N8).
+    Returns (before, after, basis); basis names the method, the data window and the
+    horizon in days (review V1)."""
     st = after["stress"]
     head = st.get("headline") or {}
+    hz = {"horizon_days": riskeng.horizon_days(horizon_years)}
     if head.get("method") != "bootstrap":
-        return None, st["var_param"].get("var95_pct"), {**head, "method": "parametric"}
+        return None, st["var_param"].get("var95_pct"), {**head, **hz, "method": "parametric"}
     tk_a, w_a, _c = _book_weights(s2)
-    book_days = _on_trading_days({**seen, **seen_after}, tk_a)
-    _r, dates = riskeng.portfolio_returns_dated(book_days, tk_a, w_a)
     tk_b, w_b, c_b = _book_weights(s)
-    boot = _bootstrap_var(_on_dates(book_days, tk_b, dates), tk_b, w_b, horizon_years, invested=1 - c_b)
+    book_days = _on_trading_days({**seen, **seen_after}, tk_a)
+    prets, dates = riskeng.portfolio_returns_dated(book_days, tk_a, w_a)
+    if dates:
+        before_days = _on_dates(book_days, tk_b, dates)
+    elif prets:
+        n = len(prets)
+        before_days = {t: {"returns": _series(book_days, t)[0][-n:], "dates": [], "n": n}
+                       for t in tk_b}
+    else:
+        return (None, st["var_param"].get("var95_pct"),
+                {**head, **hz, "method": "parametric", "reason": None, "window_days": 0})
+    boot = _bootstrap_var(before_days, tk_b, w_b, horizon_years, invested=1 - c_b)
     return (boot.get("var95_pct"), st["var"].get("var95_pct"),
-            {**head, "method": "bootstrap", "window_days": len(dates)})
+            {**head, **hz, "method": "bootstrap", "window_days": len(prets)})
 
 
 def whatif(s, buys, tolerance_pct=20.0, horizon_years=1.0, fetch_returns=None, fetch_long=None):

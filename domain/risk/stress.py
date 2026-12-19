@@ -111,6 +111,12 @@ def stress_test(weights, betas, sectors, scenarios=None, default_beta=1.0, indus
     return out
 
 
+def horizon_days(horizon_years):
+    """The horizon in trading days (252 a year) every VaR block reports, so the screen can
+    name it beside each figure (review V1)."""
+    return max(1, int(round(TRADING_DAYS * horizon_years)))
+
+
 def historical_var(port_returns, horizon_years=1.0, min_n=60):
     """VaR/CVaR from the realized daily portfolio returns: no normality assumption, so
     fat tails show as they happened. The daily percentile loss is scaled by
@@ -119,7 +125,8 @@ def historical_var(port_returns, horizon_years=1.0, min_n=60):
     n = len(rs)
     if n < min_n:
         return {"var95_pct": None, "var99_pct": None, "cvar95_pct": None,
-                "n": n, "method": "historical (insufficient history)"}
+                "n": n, "horizon_days": horizon_days(horizon_years),
+                "method": "historical (insufficient history)"}
     xs = sorted(rs)                                    # worst first
     scale = math.sqrt(TRADING_DAYS * horizon_years)
 
@@ -131,7 +138,7 @@ def historical_var(port_returns, horizon_years=1.0, min_n=60):
     return {"var95_pct": round(pct_loss(0.05) * scale * 100, 1),
             "var99_pct": round(pct_loss(0.01) * scale * 100, 1),
             "cvar95_pct": round(c95 * scale * 100, 1),
-            "n": n, "method": "historical"}
+            "n": n, "horizon_days": horizon_days(horizon_years), "method": "historical"}
 
 
 BOOT_SIMS, BOOT_BLOCK, BOOT_SEED = 5000, 10, 7
@@ -160,7 +167,7 @@ def bootstrap_var(port_returns, horizon_years=1.0, sims=BOOT_SIMS, block=BOOT_BL
     if n < max(min_n, block + 1):
         return {"var95_pct": None, "var99_pct": None, "cvar95_pct": None, "median_pct": None,
                 "p_loss": {}, "n": n, "method": "bootstrap (insufficient history)"}
-    days = max(1, int(round(TRADING_DAYS * horizon_years)))
+    days = horizon_days(horizon_years)
     mu = sum(rs) / n
     rs = [r - mu for r in rs]
     rng = random.Random(seed)
@@ -199,6 +206,7 @@ def var_cvar(port_vol, horizon_years=1.0):
         "var95_pct": round(1.645 * s * 100, 1),
         "var99_pct": round(2.326 * s * 100, 1),
         "cvar95_pct": round(2.063 * s * 100, 1),
+        "horizon_days": horizon_days(horizon_years),
         "method": "parametric-normal",
     }
 

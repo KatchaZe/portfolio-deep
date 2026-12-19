@@ -83,7 +83,7 @@ def test_the_row_names_the_method():
     os.unlink(fh.name)
     assert res.returncode == 0, res.stderr
     html = json.loads(res.stdout.strip().splitlines()[-1])
-    assert ">VaR 95% (parametric)</th>" in html, html
+    assert ">VaR 95% 1 ปี (parametric)</th>" in html, html          # horizon named (V1)
     assert "VaR ก่อน/หลัง: parametric ทั้งคู่" in html and "NEWCO มีประวัติราคา 70 วัน" in html, html
 
 
