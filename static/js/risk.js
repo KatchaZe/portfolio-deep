@@ -273,13 +273,22 @@ function factorsHTML(f){
     +`<p class="note" style="margin:6px 0 0">β ต่อ factor จาก regression 2 ปีรายวัน · factor risk = ส่วนที่ factor อธิบายได้ · specific = เฉพาะตัวหุ้น · ข้อมูลถึง ${esc(f.factors_through||'—')} · ครอบคลุม ${f.covered_weight_pct}% ของพอร์ต${miss}</p>`;
 }
 // the same book measured in baht: the currency can cushion or deepen a US loss
+// which holdings the baht view measures (W3): the ones with history, weights scaled up to the
+// invested share; the others are named with their day count, never counted as cash
+function thbScopeHTML(v,top){
+  const lo=(v&&v.left_out)||[]; if(!lo.length)return '';
+  const who=lo.map(x=>x.days?`${esc(x.ticker)} (มีประวัติราคา ${x.days} วัน)`:`${esc(x.ticker)} (ไม่มีประวัติราคา)`).join(', ');
+  const cov=(v.covered||[]).length;
+  const head=cov?`คิดจาก ${cov} ตัวที่มีประวัติราคาอย่างน้อย ${v.min_days||60} วัน (${pctFixed(v.covered_weight_pct)} ของเงินที่ลงทุน) โดยขยายน้ำหนักให้เต็มส่วนที่ลงทุน · `:'';
+  return `<p class="note" style="margin:${top?'0 0 6px':'6px 0 0'}">${head}ไม่รวม ${who}</p>`;
+}
 function thbViewHTML(v,hd){
-  if(!v||v.status!=='ok')return `<div class="empty">${esc((v&&v.note)||'ยังไม่มีข้อมูล')}</div>`;
+  if(!v||v.status!=='ok')return `<div class="empty">${esc((v&&v.note)||'ยังไม่มีข้อมูล')}</div>${thbScopeHTML(v,false)}`;
   const row=(l,u,t)=>`<tr><th scope="row" class="l">${l}</th><td class="n">${pctFixed(u)}</td><td class="n"><b>${pctFixed(t)}</b></td></tr>`;
   const c=v.corr_port_fx, cush=c!=null&&c<0;
-  return `<div class="tw"><table><thead><tr><th class="l"></th><th class="n">USD</th><th class="n">THB</th></tr></thead><tbody>
+  return `${thbScopeHTML(v,true)}<div class="tw"><table><thead><tr><th class="l"></th><th class="n">USD</th><th class="n">THB</th></tr></thead><tbody>
     ${row('ผลตอบแทนช่วงนี้',v.return_usd_pct,v.return_thb_pct)}${row('Vol (ต่อปี)',v.vol_usd_pct,v.vol_thb_pct)}${row(`Hist VaR 95%${hzSuffix(hd)}`,v.var95_usd_pct,v.var95_thb_pct)}${row('Max drawdown',v.max_dd_usd_pct,v.max_dd_thb_pct)}</tbody></table></div>
-    ${(v.var_withheld||[]).length?`<p class="note" style="margin:6px 0 0">Hist VaR ไม่แสดง: ${esc(v.var_withheld.join(', '))} ไม่มีประวัติราคา (ถ้าคิดจะถูกนับเป็นเงินสด)</p>`:''}<p class="note" style="margin:6px 0 0">corr(พอร์ต, USD/THB) = ${c??'—'}${c==null?'':cush?' — บาทมักอ่อนตอนหุ้นสหรัฐลง ช่วยรองรับขาดทุน':' — ค่าเงินไม่ได้ช่วยรองรับขาลง'} · ${v.n} วัน</p>`;
+    <p class="note" style="margin:6px 0 0">corr(พอร์ต, USD/THB) = ${c??'—'}${c==null?'':cush?' — บาทมักอ่อนตอนหุ้นสหรัฐลง ช่วยรองรับขาดทุน':' — ค่าเงินไม่ได้ช่วยรองรับขาลง'} · ${v.n} วัน</p>`;
 }
 // S2/S4: total risk paired with its downside, next to the portfolio margin of safety
 function downsideHTML(d){

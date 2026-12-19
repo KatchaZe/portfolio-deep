@@ -706,12 +706,32 @@ def _correlation(rdata, tickers, weights, book, cov, cov_c, cov_info,
 
 
 def _thb_view(rdata, tickers, w_total, fx, horizon_years):
-    """Risk in baht beside risk in dollars, or a status block."""
+    """Risk in baht beside risk in dollars, or a status block.
+
+    Measured on the holdings with at least MIN_REALIZED returns of their own (review W3):
+    a holding with no history (or a thin one) gave the dates every holding shares 0 (or
+    30) days and blanked the whole section. The covered holdings' weights are scaled up so
+    they add to the same invested share (cash unchanged): the left-out holdings are
+    assumed to move like the covered ones, never counted as cash. `covered` lists the
+    holdings measured, `covered_weight_pct` their share of the invested book before the
+    scaling, `left_out` the others with their day count."""
     if not fx:
         return {"status": "unavailable", "note": "ไม่มีข้อมูล USD/THB"}
     try:
-        prets, pdates = riskeng.portfolio_returns_dated(rdata, tickers, w_total)
-        return riskeng.thb_view(prets, pdates, fx.get("points"), horizon_years)
+        days = {t: _history_days(rdata, t) for t in tickers}
+        covered = [t for t in tickers if days[t] >= MIN_REALIZED]
+        left = [{"ticker": t, "days": days[t]} for t in tickers if days[t] < MIN_REALIZED]
+        inv_all = sum(w_total.get(t, 0.0) for t in tickers)
+        inv_cov = sum(w_total.get(t, 0.0) for t in covered)
+        scope = {"covered": covered, "left_out": left, "min_days": MIN_REALIZED,
+                 "covered_weight_pct": round(inv_cov / inv_all * 100, 1) if inv_all > 0 else None}
+        if not covered or inv_cov <= 0:
+            return {"status": "insufficient", "n": 0, **scope,
+                    "note": f"ไม่มีตัวไหนมีประวัติราคาอย่างน้อย {MIN_REALIZED} วัน จึงคิดมุมเงินบาทไม่ได้"}
+        k = inv_all / inv_cov
+        w = {t: w_total.get(t, 0.0) * k for t in covered}
+        prets, pdates = riskeng.portfolio_returns_dated(rdata, covered, w)
+        return {**riskeng.thb_view(prets, pdates, fx.get("points"), horizon_years), **scope}
     except Exception as e:
         log.warning("THB view failed: %s", e)
         return {"status": "error", "note": f"THB view error: {type(e).__name__}"}
@@ -885,9 +905,6 @@ def build(s, fmp_key, quota_used, quota_cap, tolerance_pct, horizon_years,
     if fx and correlation.get("status") != "error":
         correlation["fx_usdthb"] = fx
     thb = _thb_view(rdata, tickers, w_total, fx, horizon_years)
-    if var_head["reason"] == "no_history" and thb.get("status") == "ok":
-        thb.update(var95_usd_pct=None, var95_thb_pct=None,
-                   var_withheld=[h["ticker"] for h in var_head["holdings"]])
 
     snapshot = {
         "as_of": s.get("updated", {}).get("_daily") or None,

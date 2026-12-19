@@ -32,7 +32,7 @@ def test_a_thin_holding_is_not_called_cash():
     assert p["meta"]["cov_mode"] == "mixed", p["meta"]["cov_mode"]
     assert h["method"] == "parametric" and h["reason"] == "thin_history", h
     assert h["holdings"] == [{"ticker": "THIN", "days": 30}] and h["proxy"] == ["THIN"], h
-    assert p["thb_view"].get("var_withheld") is None, p["thb_view"]
+    assert p["thb_view"]["left_out"] == [{"ticker": "THIN", "days": 30}], p["thb_view"]
     if not shutil.which("node"):
         return
     html = render_stress(p)
@@ -48,8 +48,7 @@ def test_zero_history_alone_carries_the_cash_clause():
     assert h["reason"] == "no_history" and h["holdings"] == [{"ticker": "NOHIST", "days": 0}], h
     assert sorted(h["proxy"]) == ["NOHIST", "THIN"], h
     thb = p["thb_view"]
-    if thb.get("status") == "ok":
-        assert thb["var_withheld"] == ["NOHIST"], thb
+    assert [x["ticker"] for x in thb["left_out"]] == ["NOHIST", "THIN"], thb
     if not shutil.which("node"):
         return
     html = render_stress(p)
