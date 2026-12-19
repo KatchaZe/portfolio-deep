@@ -196,11 +196,20 @@ function leadKpisHTML(list){
   return `<div class="kpis">${list.filter(Boolean).map(([l,v,c,sub],i)=>i?`<div class="kpi"><span class="cap">${l}</span><b class="${c||''}">${v}</b>${sub?`<span class="note">${sub}</span>`:''}</div>`
     :`<div class="kpi" style="border:2px solid var(--bear)"><span class="cap"><b>ตัวเลขหลัก</b> · ${l}</span><b class="${c||''}" style="font-size:var(--t-xl)">${v}</b>${sub?`<span class="note">${sub}</span>`:''}</div>`).join('')}</div>`;
 }
+// one release note under the VaR tiles (X4/Q8): the VaR method changed on this date, so the
+// figures are lower with no change in holdings. Shown for this release only: set to '' to drop it
+const VAR_METHOD_CHANGED='19 ธ.ค. 2026';
+function varMethodNoteHTML(boot){
+  if(!VAR_METHOD_CHANGED)return '';
+  const t=boot?`ตั้งแต่ ${VAR_METHOD_CHANGED} Parametric และ Historical ในตาราง เทียบวิธีอื่น คิดแบบ log-normal ทบต้นแทนสูตรเส้นตรงเดิม ตัวเลขจึงต่ำกว่าเดิม · Bootstrap (ตัวเลขหลัก) และ Suitability ไม่ได้เปลี่ยนเพราะเรื่องนี้`
+    :`ตั้งแต่ ${VAR_METHOD_CHANGED} Parametric VaR / CVaR คิดแบบ log-normal ทบต้นแทนสูตรเส้นตรงเดิม (z × σ) ตัวเลขจึงต่ำกว่าเดิมทั้งที่พอร์ตไม่เปลี่ยน โดย VaR 99% ลดมากสุด · Suitability ของพอร์ตเดิมจึงอาจเปลี่ยนเป็น “ยังอยู่ในขีดรับได้”`;
+  return `<p class="note" style="margin:4px 0 0">${t}</p>`;
+}
 // parametric as the headline, with the real reason (U9); log-normal, so never above 100% (W1)
 function paramLeadHTML(vp,h,covMode,covTag){
   const why=varReasonText(h), hz=hzSuffix(vp.horizon_days);
   return leadKpisHTML([[`Parametric VaR 95%${hz}`,pctFixed(vp.var95_pct),'down'],[`Parametric VaR 99%${hz}`,pctFixed(vp.var99_pct),'down'],[`Parametric CVaR 95%${hz}`,pctFixed(vp.cvar95_pct),'down']])
-    +`<p class="note" style="margin:6px 0 0">ตัวเลขหลัก = Parametric VaR (${paramVolBasis(h,covMode,covTag)})${why?' เพราะ '+why:''}</p>`;
+    +`<p class="note" style="margin:6px 0 0">ตัวเลขหลัก = Parametric VaR (${paramVolBasis(h,covMode,covTag)})${why?' เพราะ '+why:''}</p>`+varMethodNoteHTML(false);
 }
 // where each holding's vol in the parametric VaR comes from (V3): its own history only when
 // that is true; a holding on the asset-class proxy is named, as the [CALC + JUDG-PROXY] legend says
@@ -254,7 +263,7 @@ function bootVarHTML(b){
   const pl=b.p_loss||{},odds=Object.keys(pl).map(k=>`ขาดทุนเกิน ${k}%: <b>${pl[k]}%</b>`).join(' · ');
   return leadKpisHTML([[`Bootstrap VaR 95% (${hz})`,pctFixed(b.var95_pct),'down'],[`Bootstrap VaR 99% (${hz})`,pctFixed(b.var99_pct),'down'],
       [`Bootstrap CVaR 95% (${hz})`,pctFixed(b.cvar95_pct),'down'],[`ผลกลาง (median, ${hz})`,pctFixed(b.median_pct),b.median_pct<0?'down':'up']])
-    +`<p class="note" style="margin:6px 0 0">Bootstrap VaR: สุ่มต่อช่วงละ ${b.block_days} วันทำการจริงจาก ${b.n} วัน จนครบ ${b.horizon_days} วัน ทบต้น ${b.sims.toLocaleString()} รอบ (ตัด drift ของช่วงข้อมูลออก) — เก็บช่วงที่ตลาดผันผวนต่อเนื่องไว้ (Historical VaR ขยาย log return เป็น ${hz} ด้วย ${sqrtTimeText(b.horizon_days)} ซึ่งสมมุติแต่ละวันอิสระกัน) · โอกาสใน ${hz}: ${odds}</p>`;
+    +`<p class="note" style="margin:6px 0 0">Bootstrap VaR: สุ่มต่อช่วงละ ${b.block_days} วันทำการจริงจาก ${b.n} วัน จนครบ ${b.horizon_days} วัน ทบต้น ${b.sims.toLocaleString()} รอบ (ตัด drift ของช่วงข้อมูลออก) — เก็บช่วงที่ตลาดผันผวนต่อเนื่องไว้ (Historical VaR ขยาย log return เป็น ${hz} ด้วย ${sqrtTimeText(b.horizon_days)} ซึ่งสมมุติแต่ละวันอิสระกัน) · โอกาสใน ${hz}: ${odds}</p>`+varMethodNoteHTML(true);
 }
 // the beta each stress runs on, beside the measured ones: information, not a warning
 function betaTableHTML(bc){
