@@ -220,7 +220,7 @@ function varCompareHTML(st,boot){
   const hs=hz?' '+hz:'';
   if(boot&&vp.var95_pct!=null){rows.push(row(`Parametric${hs}`,vp));notes.push('parametric = สมมุติ log-normal จาก vol');}
   if(!boot&&vb.var95_pct!=null){rows.push(row(`Bootstrap${hs} (ข้อมูล ${vb.n} วัน)`,vb));notes.push(`Bootstrap บนข้อมูล ${vb.n} วันที่ทุกตัวมีราคาร่วมกัน ทบต้นจนครบ ${horizonLabel(vb.horizon_days)}`);}
-  if(vh.var95_pct!=null){rows.push(row(`Historical${hs} (ข้อมูล ${vh.n} วัน)`,vh));notes.push(`Historical VaR (P1-7, S2/S4): จาก returns จริง ${vh.n} วัน — เห็น fat tail ตามที่เคยเกิด แต่ขยาย log return เป็น ${hz||'ระยะที่เลือก'} ด้วย ${sqrtTimeText(hd)} ซึ่งสมมุติแต่ละวันอิสระกัน แล้วแปลงกลับ จึงขาดทุนไม่เกิน 100%`);}
+  if(vh.var95_pct!=null){rows.push(row(`Historical${hs} (ข้อมูล ${vh.n} วัน)`,vh));notes.push(`Historical VaR (P1-7, S2/S4): จาก returns จริง ${vh.n} วัน ตัด drift ของช่วงข้อมูลออกแบบเดียวกับ Parametric และ Bootstrap — เห็น fat tail ตามที่เคยเกิด แต่ขยาย log return เป็น ${hz||'ระยะที่เลือก'} ด้วย ${sqrtTimeText(hd)} ซึ่งสมมุติแต่ละวันอิสระกัน`);}
   if(!rows.length)return '';
   return `<div class="tw" style="margin-top:8px"><table><caption class="note" style="text-align:left;font-weight:400">เทียบวิธีอื่น (ไม่ใช่ตัวเลขหลัก)${hz?` · ระยะ ${hz}`:''}</caption><thead><tr><th class="l">วิธี</th><th class="n">VaR 95%</th><th class="n">VaR 99%</th><th class="n">CVaR 95%</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>
     <p class="note" style="margin:6px 0 0">${notes.join(' · ')}</p>`;
