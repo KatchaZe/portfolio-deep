@@ -381,12 +381,13 @@ def _rate_risk(rdata, tickers, weights, asset_class):
                 [])
 
 
-def _historical_var(rdata, tickers, weights, horizon_years):
+def _historical_var(rdata, tickers, weights, horizon_years, invested=1.0):
     """VaR from realized portfolio returns (fat tails as they happened), shown
-    beside the parametric-normal estimate."""
+    beside the parametric estimate. `weights` are the invested book's; the cash share is
+    held, as in the bootstrap and the parametric VaR (review W1)."""
     try:
         prets, _ = riskeng.portfolio_returns_dated(rdata, tickers, weights)
-        return riskeng.historical_var(prets, horizon_years)
+        return riskeng.historical_var(prets, horizon_years, invested=invested)
     except Exception:
         return {"var95_pct": None, "var99_pct": None, "cvar95_pct": None,
                 "n": 0, "method": "historical (error)"}
@@ -475,7 +476,7 @@ def _var_blocks(rdata, tickers, weights, w_total, cash_frac, horizon_years, cov_
     except Exception:
         prets = []
     info["window_days"] = len(prets)
-    var_hist = _historical_var(rdata, tickers, w_total, horizon_years)
+    var_hist = _historical_var(rdata, tickers, weights, horizon_years, invested=1 - cash_frac)
     var_boot = _bootstrap_var(rdata, tickers, weights, horizon_years, invested=1 - cash_frac)
     if fallback:
         info.update(reason=fallback[0], holdings=fallback[1])
@@ -831,7 +832,8 @@ def build(s, fmp_key, quota_used, quota_cap, tolerance_pct, horizon_years,
     stress = riskeng.stress_test(w_total, betas, sectors, industries=book.industries)
     historical = _replay(w_total, betas, sectors, book.industries or {}, fetch_window)
     port_vol_total = port_vol * (1 - cash_frac)
-    var_param = riskeng.var_cvar(port_vol_total, horizon_years)
+    # log-normal on the invested book, cash held (review W1): bounded at 100% at any horizon
+    var_param = riskeng.var_cvar(port_vol, horizon_years, invested=1 - cash_frac)
     # the headline (review B10, round 2 C1/C2): compounded blocks of real days when every
     # holding has a year of shared history, else parametric, with the reason
     var, var_boot, var_hist, var_head = _var_blocks(rdata, tickers, weights, w_total, cash_frac,

@@ -1,6 +1,7 @@
 """R6 (review B10): the headline VaR is the block bootstrap of real days, compounded over
 the horizon; the parametric-normal VaR stays beside it as the comparison, and is the
 headline only while the history is too short to bootstrap."""
+import math
 import os
 import sys
 
@@ -29,8 +30,10 @@ def test_headline_is_the_bootstrap_and_parametric_is_kept():
     p = _build()
     st = p["stress"]
     assert st["var"]["method"].startswith("block bootstrap"), st["var"]
-    assert st["var_param"]["method"] == "parametric-normal", st
-    assert abs(st["var_param"]["var95_pct"] - 1.645 * p["snapshot"]["port_vol_pct"]) < 0.1, st
+    assert st["var_param"]["method"] == "parametric-lognormal", st
+    # log-normal since round 4 (review W1): 1 - exp(-s^2/2 - z95 s), s = sigma (1y)
+    s = p["snapshot"]["port_vol_pct"] / 100
+    assert abs(st["var_param"]["var95_pct"] - (1 - math.exp(-s * s / 2 - 1.645 * s)) * 100) < 0.15, st
     assert p["suitability"]["binding_drawdown_pct"] <= -st["var"]["var99_pct"], p["suitability"]
 
 
@@ -47,7 +50,7 @@ def test_short_history_falls_back_to_parametric():
     rnd = random.Random(3)
     short = {t: [rnd.gauss(0, 0.01) for _ in range(90)] for t in ("AA", "BB")}
     st = _build(short)["stress"]
-    assert st["var"]["method"] == "parametric-normal" and st["var"] == st["var_param"], st["var"]
+    assert st["var"]["method"] == "parametric-lognormal" and st["var"] == st["var_param"], st["var"]
 
 
 if __name__ == "__main__":

@@ -196,7 +196,7 @@ function leadKpisHTML(list){
   return `<div class="kpis">${list.filter(Boolean).map(([l,v,c,sub],i)=>i?`<div class="kpi"><span class="cap">${l}</span><b class="${c||''}">${v}</b>${sub?`<span class="note">${sub}</span>`:''}</div>`
     :`<div class="kpi" style="border:2px solid var(--bear)"><span class="cap"><b>ตัวเลขหลัก</b> · ${l}</span><b class="${c||''}" style="font-size:var(--t-xl)">${v}</b>${sub?`<span class="note">${sub}</span>`:''}</div>`).join('')}</div>`;
 }
-// parametric as the headline, with the real reason (U9)
+// parametric as the headline, with the real reason (U9); log-normal, so never above 100% (W1)
 function paramLeadHTML(vp,h,covMode,covTag){
   const why=varReasonText(h), hz=hzSuffix(vp.horizon_days);
   return leadKpisHTML([[`Parametric VaR 95%${hz}`,pctFixed(vp.var95_pct),'down'],[`Parametric VaR 99%${hz}`,pctFixed(vp.var99_pct),'down'],[`Parametric CVaR 95%${hz}`,pctFixed(vp.cvar95_pct),'down']])
@@ -206,10 +206,10 @@ function paramLeadHTML(vp,h,covMode,covTag){
 // that is true; a holding on the asset-class proxy is named, as the [CALC + JUDG-PROXY] legend says
 function paramVolBasis(h,covMode,covTag){
   const px=((h&&h.proxy)||[]).map(esc), own=/pairwise/.test(covTag||'');
-  if(covMode==='proxy')return 'สมมุติ normal จาก vol สมมติของกลุ่มสินทรัพย์ [JUDG-PROXY] ทุกตัว เพราะไม่มีตัวไหนมีประวัติราคาพอ';
-  if(px.length)return `สมมุติ normal จาก vol: ${px.join(', ')} ใช้ vol สมมติของกลุ่มสินทรัพย์ [JUDG-PROXY] เพราะประวัติราคาไม่พอ · ตัวอื่นใช้ราคาจริง`;
+  if(covMode==='proxy')return 'สมมุติ log-normal จาก vol สมมติของกลุ่มสินทรัพย์ [JUDG-PROXY] ทุกตัว เพราะไม่มีตัวไหนมีประวัติราคาพอ';
+  if(px.length)return `สมมุติ log-normal จาก vol: ${px.join(', ')} ใช้ vol สมมติของกลุ่มสินทรัพย์ [JUDG-PROXY] เพราะประวัติราคาไม่พอ · ตัวอื่นใช้ราคาจริง`;
   // own history per name only in pairwise mode; otherwise one shared window (Ledoit-Wolf)
-  return own?'สมมุติ normal จาก vol ของแต่ละตัวบนประวัติของมันเอง':'สมมุติ normal จาก vol และ correlation บนช่วงที่ทุกตัวมีราคาร่วมกัน';
+  return own?'สมมุติ log-normal จาก vol ของแต่ละตัวบนประวัติของมันเอง':'สมมุติ log-normal จาก vol และ correlation บนช่วงที่ทุกตัวมีราคาร่วมกัน';
 }
 // the methods that are not the headline, in one compact table (U10)
 // every row names the horizon its VaR is for and, apart from it, the data window it read (V1)
@@ -218,9 +218,9 @@ function varCompareHTML(st,boot){
   const hd=vp.horizon_days||vb.horizon_days||vh.horizon_days, hz=hd?horizonLabel(hd):'';
   const row=(lab,v)=>`<tr><th scope="row" class="l">${lab}</th><td class="n">${pctFixed(v.var95_pct)}</td><td class="n">${pctFixed(v.var99_pct)}</td><td class="n">${pctFixed(v.cvar95_pct)}</td></tr>`;
   const hs=hz?' '+hz:'';
-  if(boot&&vp.var95_pct!=null){rows.push(row(`Parametric${hs}`,vp));notes.push('parametric = สมมุติ normal จาก vol');}
+  if(boot&&vp.var95_pct!=null){rows.push(row(`Parametric${hs}`,vp));notes.push('parametric = สมมุติ log-normal จาก vol');}
   if(!boot&&vb.var95_pct!=null){rows.push(row(`Bootstrap${hs} (ข้อมูล ${vb.n} วัน)`,vb));notes.push(`Bootstrap บนข้อมูล ${vb.n} วันที่ทุกตัวมีราคาร่วมกัน ทบต้นจนครบ ${horizonLabel(vb.horizon_days)}`);}
-  if(vh.var95_pct!=null){rows.push(row(`Historical${hs} (ข้อมูล ${vh.n} วัน)`,vh));notes.push(`Historical VaR (P1-7, S2/S4): จาก returns จริง ${vh.n} วัน — เห็น fat tail ตามที่เคยเกิด แต่ขยายเป็น ${hz||'ระยะที่เลือก'} ด้วย ${sqrtTimeText(hd)} ซึ่งสมมุติแต่ละวันอิสระกัน`);}
+  if(vh.var95_pct!=null){rows.push(row(`Historical${hs} (ข้อมูล ${vh.n} วัน)`,vh));notes.push(`Historical VaR (P1-7, S2/S4): จาก returns จริง ${vh.n} วัน — เห็น fat tail ตามที่เคยเกิด แต่ขยาย log return เป็น ${hz||'ระยะที่เลือก'} ด้วย ${sqrtTimeText(hd)} ซึ่งสมมุติแต่ละวันอิสระกัน แล้วแปลงกลับ จึงขาดทุนไม่เกิน 100%`);}
   if(!rows.length)return '';
   return `<div class="tw" style="margin-top:8px"><table><caption class="note" style="text-align:left;font-weight:400">เทียบวิธีอื่น (ไม่ใช่ตัวเลขหลัก)${hz?` · ระยะ ${hz}`:''}</caption><thead><tr><th class="l">วิธี</th><th class="n">VaR 95%</th><th class="n">VaR 99%</th><th class="n">CVaR 95%</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>
     <p class="note" style="margin:6px 0 0">${notes.join(' · ')}</p>`;
@@ -251,7 +251,7 @@ function bootVarHTML(b){
   const pl=b.p_loss||{},odds=Object.keys(pl).map(k=>`ขาดทุนเกิน ${k}%: <b>${pl[k]}%</b>`).join(' · ');
   return leadKpisHTML([[`Bootstrap VaR 95% (${hz})`,pctFixed(b.var95_pct),'down'],[`Bootstrap VaR 99% (${hz})`,pctFixed(b.var99_pct),'down'],
       [`Bootstrap CVaR 95% (${hz})`,pctFixed(b.cvar95_pct),'down'],[`ผลกลาง (median, ${hz})`,pctFixed(b.median_pct),b.median_pct<0?'down':'up']])
-    +`<p class="note" style="margin:6px 0 0">Bootstrap VaR: สุ่มต่อช่วงละ ${b.block_days} วันทำการจริงจาก ${b.n} วัน จนครบ ${b.horizon_days} วัน ทบต้น ${b.sims.toLocaleString()} รอบ (ตัด drift ของช่วงข้อมูลออก) — เก็บช่วงที่ตลาดผันผวนต่อเนื่องไว้ (Historical VaR ขยายเป็น ${hz} ด้วย ${sqrtTimeText(b.horizon_days)} ซึ่งสมมุติแต่ละวันอิสระกัน) · โอกาสใน ${hz}: ${odds}</p>`;
+    +`<p class="note" style="margin:6px 0 0">Bootstrap VaR: สุ่มต่อช่วงละ ${b.block_days} วันทำการจริงจาก ${b.n} วัน จนครบ ${b.horizon_days} วัน ทบต้น ${b.sims.toLocaleString()} รอบ (ตัด drift ของช่วงข้อมูลออก) — เก็บช่วงที่ตลาดผันผวนต่อเนื่องไว้ (Historical VaR ขยาย log return เป็น ${hz} ด้วย ${sqrtTimeText(b.horizon_days)} ซึ่งสมมุติแต่ละวันอิสระกัน) · โอกาสใน ${hz}: ${odds}</p>`;
 }
 // the beta each stress runs on, beside the measured ones: information, not a warning
 function betaTableHTML(bc){

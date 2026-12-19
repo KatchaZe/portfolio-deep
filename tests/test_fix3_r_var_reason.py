@@ -16,7 +16,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from tests.test_fix2_r_horizon_label import render_stress
 from tests.test_fix2_r_var_headline import _rets, _stress
 
-OWN = "สมมุติ normal จาก vol ของแต่ละตัวบนประวัติของมันเอง"
+OWN = "สมมุติ log-normal จาก vol ของแต่ละตัวบนประวัติของมันเอง"
 CASH = "นับเป็นเงินสด"
 
 
@@ -97,7 +97,7 @@ def test_the_cash_clause_never_starts_without_a_name():
     assert "มีตัวที่ไม่มีประวัติราคา — ถ้าใช้ Bootstrap" in html, html
 
 
-COMMON = "สมมุติ normal จาก vol และ correlation บนช่วงที่ทุกตัวมีราคาร่วมกัน"
+COMMON = "สมมุติ log-normal จาก vol และ correlation บนช่วงที่ทุกตัวมีราคาร่วมกัน"
 
 
 def test_one_shared_window_is_not_called_own_history():
