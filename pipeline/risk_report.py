@@ -185,15 +185,20 @@ def _spans(series):
     return {t: (end - firsts[t]).days if t in firsts else 0 for t in series}
 
 
-def _trading_calendar(rdata, tickers):
-    """Each holding's (returns, dates) on the book's trading days: a 7-day asset
-    (BTC-USD, ETH-USD) keeps only the dates some 5-day holding trades, so its weekend
-    days neither lengthen its history nor count as extra observations in a vol scaled
-    by sqrt(252) (review C16). With no 5-day holding, every series is kept whole."""
+def _onto_book_days(series):
+    """{ticker: (returns, dates)} with every 7-day series (BTC-USD, ETH-USD: any series
+    with a weekend date) moved onto the book's trading days, the dates its 5-day series
+    trade. The weekend and holiday moves are COMPOUNDED into the next trading day
+    (review N3), so the vol, the covariance and the bootstrap/historical days see the
+    whole move: dropping them cost ~2/7 of the variance (45.8% for a 57.3% BTC). The
+    weekend days still neither lengthen the history nor count as extra observations in a
+    vol scaled by sqrt(252) (review C16). With no 5-day series, or dates that do not
+    parse, every series comes back whole. Idempotent: a series already on the trading
+    days has no weekend date left."""
+    import datetime as _dt
     def weekend(ds):
-        import datetime as _dt
         return any(_dt.date.fromisoformat(d[:10]).weekday() >= 5 for d in ds)
-    out = {t: _series(rdata, t) for t in tickers}
+    out = {t: (list(r or []), list(d or [])) for t, (r, d) in series.items()}
     try:
         seven = {t for t, (_r, d) in out.items() if d and weekend(d)}
     except ValueError:
@@ -201,14 +206,30 @@ def _trading_calendar(rdata, tickers):
     cal = set()
     for t, (_r, d) in out.items():
         if t not in seven:
-            cal.update(d or [])
+            cal.update(d)
     if not seven or not cal:
         return out
     for t in seven:
-        r, d = out[t]
-        if len(r) == len(d):
-            keep = [(x, y) for x, y in zip(r, d) if y in cal]
-            out[t] = ([x for x, _y in keep], [y for _x, y in keep])
+        out[t] = riskeng.compound_onto(*out[t], cal)
+    return out
+
+
+def _trading_calendar(rdata, tickers):
+    """Each holding's (returns, dates) on the book's trading days (_onto_book_days)."""
+    return _onto_book_days({t: _series(rdata, t) for t in tickers})
+
+
+def _on_trading_days(rdata, tickers):
+    """rdata with each holding's series put on the book's trading days (_onto_book_days),
+    `n` recounted; the reference series (SPY, QQQ, GLD, IBIT) and every other field are
+    kept. Every risk number build() and the what-if derive from rdata reads this."""
+    moved = _trading_calendar(rdata, tickers)
+    out = dict(rdata)
+    for t, (r, d) in moved.items():
+        e = rdata.get(t)
+        if e is None or (r, d) == _series(rdata, t):
+            continue
+        out[t] = {**e, "returns": r, "dates": d, "n": len(r)}
     return out
 
 
@@ -235,6 +256,7 @@ def _covariance(rdata, tickers, book):
     short name with the window all names share. `shrinkage` is then
     {"delta": long, "short": {"delta": common, "tickers": short names}} (build() puts the
     first in meta.shrinkage and the second in meta.shrinkage_short)."""
+    rdata = _on_trading_days(rdata, tickers)
     have_realized = all((rdata.get(t, {}).get("n") or 0) >= MIN_REALIZED for t in tickers)
     aligned, align_mode = riskeng.align_on_dates(rdata, tickers)
     n_window = min((len(aligned[t]) for t in tickers if aligned[t]), default=0)
@@ -683,6 +705,7 @@ def _crisis(cov, tickers, asset_class, fetch_long):
     """Measured crisis regime; the assumed floor when the long history is missing."""
     try:
         long = fetch_long(list(dict.fromkeys(tickers + [sym for sym, _nm, _cls in REFS])))
+        long = {**long, **_onto_book_days({t: long[t] for t in tickers if long.get(t)})}
         days, dd = riskeng.crisis_window(*(long.get("SPY") or ([], [])))
         if days:
             c, info = riskeng.crisis_cov_measured(cov, tickers, asset_class, long, days)
@@ -752,6 +775,8 @@ def build(s, fmp_key, quota_used, quota_cap, tolerance_pct, horizon_years,
     rdata, calls, rmeta = fetch_returns(
         tickers + [sym for sym, _nm, _cls in REFS], fmp_key if prefer_fmp else "",
         quota_used, quota_cap, prefer_fmp=prefer_fmp)
+    # a 7-day holding's weekend moves compounded into the next trading day (review N3)
+    rdata = _on_trading_days(rdata, tickers)
 
     _downside_betas(rdata, tickers, book.beta_check)
     cov, cov_mode, cov_tag, proxy_tickers, n_window, cov_raw, shrinkage = _covariance(
@@ -947,16 +972,18 @@ def _book_weights(s):
 def _whatif_var(s, s2, seen, seen_after, after, horizon_years):
     """VaR 95% before and after on ONE method and ONE window (review C2 / U2): the method
     the 'after' book qualifies for. Bootstrap: both books on the dates every 'after'
-    holding shares (same days, same seeded blocks); else both parametric. Returns
-    (before, after, basis)."""
+    holding shares (same days, same seeded blocks), a 7-day holding's weekend moves
+    compounded into the 'after' book's trading days (review N3); else both parametric.
+    Returns (before, after, basis)."""
     st = after["stress"]
     head = st.get("headline") or {}
     if head.get("method") != "bootstrap":
         return None, st["var_param"].get("var95_pct"), {**head, "method": "parametric"}
     tk_a, w_a, _c = _book_weights(s2)
-    _r, dates = riskeng.portfolio_returns_dated(seen_after, tk_a, w_a)
+    book_days = _on_trading_days({**seen, **seen_after}, tk_a)
+    _r, dates = riskeng.portfolio_returns_dated(book_days, tk_a, w_a)
     tk_b, w_b, c_b = _book_weights(s)
-    boot = _bootstrap_var(_on_dates(seen, tk_b, dates), tk_b, w_b, horizon_years, invested=1 - c_b)
+    boot = _bootstrap_var(_on_dates(book_days, tk_b, dates), tk_b, w_b, horizon_years, invested=1 - c_b)
     return (boot.get("var95_pct"), st["var"].get("var95_pct"),
             {**head, "method": "bootstrap", "window_days": len(dates)})
 

@@ -15,7 +15,7 @@ sigma_p; signed %RC = RC_i / sigma_p (negative for a diversifier). Epistemic tag
 ([FACT]/[CALC]/[JUDG-PROXY]/[JUDG-SCENARIO]) are attached by the caller.
 """
 from .returns import (TRADING_DAYS, align_on_dates, align_pair, align_returns,
-                      annualized_vol, daily_returns, pair_corr, portfolio_returns,
+                      annualized_vol, compound_onto, daily_returns, pair_corr, portfolio_returns,
                       portfolio_returns_dated)
 from .covariance import (CRISIS_EQUITY_CORR, CRISIS_MIN_DAYS, CRISIS_MIN_DRAWDOWN, PROXY_VOL,
                          corr_from_cov, cov_matrix, crisis_cov, crisis_cov_measured,
