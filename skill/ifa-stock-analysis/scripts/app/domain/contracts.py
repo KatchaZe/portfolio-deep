@@ -69,7 +69,7 @@ CLOCK = {
     "price": SPOT, "market_cap": SPOT, "beta": SPOT, "own_pe_pctile": SPOT,
     "beta_unlevered_industry": SPOT, "beta_industry": STATIC,
     "industry": STATIC, "country": STATIC, "damodaran_industry": STATIC, "industry_basis": STATIC,
-    "industry_margin": STATIC, "industry_sales_to_capital": STATIC, "young_margin_year": STATIC, "industry_debt_ratio": STATIC, "industry_kd_spread": STATIC, "crp": SPOT, "crp_basis": STATIC, "crp_mix": STATIC, "crp_mix_source": STATIC, "accounting_standard": STATIC,
+    "industry_margin": STATIC, "industry_sales_to_capital": STATIC, "young_margin_year": STATIC, "overrides": STATIC, "industry_debt_ratio": STATIC, "industry_kd_spread": STATIC, "crp": SPOT, "crp_basis": STATIC, "crp_mix": STATIC, "crp_mix_source": STATIC, "accounting_standard": STATIC,
 
     # --- income statement, TTM (sec_edgar.ttm sums the last four quarters) ----
     "revenue": TTM, "operating_income": TTM, "net_income": TTM, "eps_gaap": TTM,
@@ -183,7 +183,7 @@ UNIT = {
     "peer_median_growth": RATIO, "terminal_roic_sector": RATIO, "own_pe_pctile": RATIO,
     "forward_eps_spread_pct": RATIO, "confidence": RATIO,
     # counts
-    "n_analysts": COUNT, "forward_eps_n": COUNT, "young_margin_year": COUNT, "n_analysts_y2": COUNT, "fwd_growth_y1": RATIO,
+    "n_analysts": COUNT, "forward_eps_n": COUNT, "young_margin_year": COUNT, "overrides": TEXT, "n_analysts_y2": COUNT, "fwd_growth_y1": RATIO,
     "rev_growth_path": RATIO,
     # text / structures
     "ticker": TEXT, "company": TEXT, "sector": TEXT, "currency": TEXT,
