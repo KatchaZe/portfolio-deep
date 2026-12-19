@@ -21,7 +21,7 @@ from tests.test_fix3_r_var_horizon import _desk, _node, _text
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PARAM = "ตั้งแต่ 19 ธ.ค. 2026 Parametric VaR / CVaR คิดแบบ log-normal ทบต้นแทนสูตรเส้นตรงเดิม (z × σ) ตัวเลขจึงต่ำกว่าเดิมทั้งที่พอร์ตไม่เปลี่ยน"
-SUIT = "Suitability ของพอร์ตเดิมจึงอาจเปลี่ยนเป็น “ยังอยู่ในขีดรับได้”"
+SUIT = "Suitability ของพอร์ตเดิมจึงอาจเปลี่ยนเป็น “อยู่ในขีดที่รับได้”"
 BOOT = "Bootstrap (ตัวเลขหลัก) และ Suitability ไม่ได้เปลี่ยนเพราะเรื่องนี้"
 
 
@@ -37,8 +37,8 @@ def test_a_parametric_headline_carries_the_note_under_its_tiles():
 
 def test_the_suitability_words_are_the_ones_the_screen_uses():
     src = open(os.path.join(ROOT, "static", "js", "risk.js"), encoding="utf-8").read()
-    check("ยังอยู่ในขีดรับได้" in src.split("const VAR_METHOD_CHANGED")[0],
-          "the quoted verdict is Suitability's own ✓ wording")
+    check("&#10003; อยู่ในขีดที่รับได้" in src and "“อยู่ในขีดที่รับได้”" in src,
+          "the quoted verdict is the Suitability section's own wording")
 
 
 def test_a_bootstrap_headline_says_it_did_not_move():

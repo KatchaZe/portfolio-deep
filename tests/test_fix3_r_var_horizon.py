@@ -68,7 +68,7 @@ def test_three_years_full_history():
     t = _text(render_stress(_desk(["AAA", "BBB", "CCC"], _rets(), 3.0)))
     for lab in ("Bootstrap VaR 95% (3 ปี)", "Bootstrap VaR 99% (3 ปี)", "Bootstrap CVaR 95% (3 ปี)",
                 "เทียบวิธีอื่น (ไม่ใช่ตัวเลขหลัก) · ระยะ 3 ปี", "Parametric 3 ปี",
-                "Historical 3 ปี (ข้อมูล 500 วัน)", "ขยาย log return เป็น 3 ปี ด้วย √(252×3)"):
+                "Historical 3 ปี (ข้อมูล 500 วัน)", "ขยายเป็น 3 ปี โดยค่ากลางคูณจำนวนวัน และความผันผวนคูณ √(252×3)"):
         assert lab in t, (lab, t)
     assert "√252" not in t and "1 ปี" not in t, t
 
@@ -88,7 +88,7 @@ def test_one_year_keeps_root_252():
     if not shutil.which("node"):
         return
     t = _text(render_stress(_desk(["AAA", "BBB", "CCC"], _rets(), 1.0)))
-    assert "ขยาย log return เป็น 1 ปี ด้วย √252" in t and "√(252×" not in t, t
+    assert "และความผันผวนคูณ √252" in t and "√(252×" not in t, t
     assert "Historical 1 ปี (ข้อมูล 500 วัน)" in t, t
 
 
