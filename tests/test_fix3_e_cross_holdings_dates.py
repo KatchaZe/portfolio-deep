@@ -10,8 +10,10 @@ N10: IFRS associates / joint ventures were not read (NVO: DKK 366M), so NVO was 
 data had no investment line.
 
 The rule (sources/sec_edgar.py, above NONOP_AGGREGATE_TAGS): the newest date with a
-reading, unless a line filed on an older date within 370 days is missing on it and its
-reading is smaller (partial); skipped dates are named in the provenance."""
+reading; since round 4 (review P2) a line of an older reading (within 370 days) that the
+newest date does not file is carried alone from its latest date, the lines present are read
+at their newest values (tests/test_fix4_e_cross_holdings_lines.py); skipped dates and
+carried lines are named in the provenance."""
 import contextlib
 import io
 import json
@@ -62,13 +64,15 @@ def _with(extra):
 
 
 def test_component_only_partial_quarter_keeps_the_full_date():
+    # round 4 (review P2): the line the 10-Q re-tags is read at its new value and only the
+    # missing non-marketable line is carried from the 10-K (was: the whole 10-K reading)
     got, src, _ = _read(_with({EQM: {"2026-02-28": 3_100}}))
-    check(got == 3_417, "a 10-Q that re-tags only the equity-method line (3,100) does not replace "
-          "the 10-K's 3,000 + 417", f"{got} [{src}]")
-    check(src and "at 2025-05-31" in src and "2026-02-28 skipped: partial" in src and NONMKT in src,
-          "the provenance names the date read and the skipped date with the missing line", str(src))
+    check(got == 3_517, "a 10-Q that re-tags only the equity-method line (3,100) keeps the 10-K's "
+          "417 non-marketable line: 3,100 + 417, never 3,100 alone", f"{got} [{src}]")
+    check(src and "at 2026-02-28" in src and "carried from 2025-05-31" in src and NONMKT in src,
+          "the provenance names the date read and the line carried with its date", str(src))
     got, src, _ = _read(_with({EQM: {"2026-02-28": 100}}))
-    check(got == 3_417, "nor does a smaller one-line 10-Q (100)", f"{got} [{src}]")
+    check(got == 517, "a smaller one-line 10-Q (100) lowers the reading: 100 + 417", f"{got} [{src}]")
 
 
 def test_current_leg_only_date_is_not_a_reading():
@@ -107,8 +111,8 @@ def test_genuine_decline_and_larger_partial_still_move():
     got, src, _ = _read(_with({EQM: {"2026-02-28": 2_000}, NONMKT: {"2026-02-28": 400}}))
     check(got == 2_400, "the same lines, smaller: a real decline is read", f"{got} [{src}]")
     got, src, _ = _read(_with({EQM: {"2026-02-28": 3_600}}))
-    check(got == 3_600, "a newer date that lacks a line but reads larger is not called partial",
-          f"{got} [{src}]")
+    check(got == 4_017, "a newer date that lacks a line but reads larger carries the line too "
+          "(round 4: 3,600 + 417)", f"{got} [{src}]")
     got, src, _ = _read({EQM: {"2024-12-31": 5_000, "2026-02-28": 3_100},
                          NONMKT: {"2024-12-31": 900}})
     check(got == 3_100, "a full date more than 370 days older does not hold the reading back",

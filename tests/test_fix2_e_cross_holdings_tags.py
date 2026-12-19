@@ -78,9 +78,11 @@ def test_msft_partial_quarter_keeps_the_full_line():
     check(got is not None and got > 20e9,
           "MSFT with the 2026-03-31 aggregate removed does not fall to the 11.1B equity-method line",
           str(got))
-    check(got is not None and abs(got - 21_202e6) < 1e6,
-          "it reads the newest aggregate (2025-12-31, 21.2B), larger than 2026-03-31's parts (20.4B)",
-          f"{got} from {d.get('nonop_source')}")
+    # round 4 (review P2): the 10-Q still tags LongTermInvestments for its comparative date
+    # but not for 2026-03-31, so that line ended: the parts filed now (11.1B + 9.3B) are read
+    check(got is not None and abs(got - 20_400e6) < 1e6 and "counted as 0" in (d.get("nonop_source") or ""),
+          "it reads 2026-03-31's parts (20.4B); the aggregate the same filing tags only for its "
+          "comparative date counts as ended", f"{got} from {d.get('nonop_source')}")
 
 
 def test_nvda_style_equity_securities():
@@ -118,10 +120,10 @@ def test_no_double_count_with_the_aggregate():
 def test_one_date_never_mixed():
     got = _synthetic({"EquityMethodInvestments": {"2026-03-31": 5_000, "2025-12-31": 4_800},
                       "EquitySecuritiesWithoutReadilyDeterminableFairValueAmount": {"2025-12-31": 2_000}})
-    # round 3 (review N1): 2026-03-31 lacks the non-marketable line and is smaller, so it is
-    # partial; the older full date is read whole, still never 5,000 + an older 2,000
-    check(got == 6_800, "one date's lines only: 2025-12-31's 4,800 + 2,000, not 5,000 + an older 2,000",
-          str(got))
+    # round 4 (review P2): 2026-03-31 lacks the non-marketable line; the line present is read
+    # at its newest value and only the missing line is carried from 2025-12-31
+    check(got == 7_000, "the newest equity-method 5,000 + the non-marketable 2,000 carried from "
+          "2025-12-31 (not the older 4,800)", str(got))
     newer_full = _synthetic({"LongTermInvestments": {"2025-12-31": 6_000},
                              "EquityMethodInvestments": {"2026-03-31": 4_000},
                              "EquitySecuritiesWithoutReadilyDeterminableFairValueAmount": {"2026-03-31": 3_000}})

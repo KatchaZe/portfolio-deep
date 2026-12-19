@@ -176,7 +176,8 @@ function youngSensitivity(y){
 // the store and applied at every refresh, so a refresh never drops it. The line says which
 // year the value above used and where it came from; a setting saved since the last refresh
 // is shown as waiting for the next one. Only a holding row (x.overrides is set by the
-// server) gets the control: a watchlist refresh does not apply overrides yet.
+// server) gets the control: a watchlist refresh does not apply overrides yet. The reason
+// field has a visible label (round 4, review W4), not only its placeholder.
 function youngYearSrcText(inp){
   const s=inp.margin_year_src||{}, yr=inp.margin_year??10;
   if(s.kind==='override')return `ปี ${yr} · ตั้งเองเมื่อ ${esc(s.set_on||'?')}${s.reason?' — '+esc(s.reason):''}`;
@@ -200,8 +201,8 @@ function youngYearControl(x){
   return `<div role="group" aria-labelledby="ymyl-${sid}" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:var(--t-sm)">
     <span id="ymyl-${sid}">ปีที่ margin ถึงเป้า: <b>${cur}</b></span>
     <label class="sr" for="ymys-${sid}">ตั้งปีที่ margin ถึงเป้าของ ${esc(x.ticker)}</label><select id="ymys-${sid}" class="inp">${opts}</select>
-    <label class="sr" for="ymyr-${sid}">เหตุผลที่ตั้งปีนี้</label><input id="ymyr-${sid}" class="inp" style="flex:1 1 140px;min-width:0" maxlength="200" placeholder="เหตุผล (ไม่บังคับ)" value="${esc(ov?ov.reason:'')}">
-    <button type="button" class="btn sm" onclick="saveYoungYear('${esc(x.ticker)}','${sid}')">บันทึก</button>
+    <label class="muted" for="ymyr-${sid}">เหตุผล</label><input id="ymyr-${sid}" class="inp" style="flex:1 1 140px;min-width:0" maxlength="200" placeholder="เหตุผล (ไม่บังคับ)" value="${esc(ov?ov.reason:'')}">
+    <button type="button" class="btn sm" aria-label="บันทึกปีที่ margin ถึงเป้าของ ${esc(x.ticker)}" onclick="saveYoungYear('${esc(x.ticker)}','${sid}')">บันทึก</button>
     <span class="note" id="ymyn-${sid}" role="status" aria-live="polite">${youngYearPending(inp,ov)}</span></div>`;
 }
 async function saveYoungYear(t,sid){
