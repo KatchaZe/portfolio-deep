@@ -123,27 +123,56 @@ def _log1p_floor(r):
     return math.log(max(1.0 + r, 1e-12))
 
 
+def centred_log_returns(port_returns):
+    """The daily returns with the window's own mean simple return taken out (the window's
+    drift is luck, not risk: the same demeaning as the bootstrap), as log returns
+    y = ln(1 + r - mean), floored at a 100% day. A day of a zero-expected-return book."""
+    rs = [r for r in (port_returns or []) if r is not None]
+    if not rs:
+        return []
+    mu = sum(rs) / len(rs)
+    return [_log1p_floor(r - mu) for r in rs]
+
+
+def stretch_to_horizon(ys, days):
+    """Each daily log return y as a horizon log return over `days` trading days, scaled in
+    log space around the daily mean: X = days * mean(y) + sqrt(days) * (y - mean(y)).
+    The mean scales with time and the spread with its square root, so for centred days
+    (mean(y) is about -s_d^2/2) the horizon median is -s^2/2 and E[e^X] is about 1: the
+    zero-expected-return model of the log-normal parametric VaR and the demeaned bootstrap
+    (review Q1/X1). Scaling the raw log percentile by sqrt(days) alone dropped the -s^2/2
+    drift, which read 3-5 points low at 3-5 years beside the other two."""
+    if not ys:
+        return []
+    ybar = sum(ys) / len(ys)
+    root = math.sqrt(days)
+    return [days * ybar + root * (y - ybar) for y in ys]
+
+
 def historical_var(port_returns, horizon_years=1.0, min_n=60, invested=1.0):
     """VaR/CVaR from the realized daily portfolio returns: no normality assumption, so
-    fat tails show as they happened. Scaled in LOG space (review W1): the daily
-    percentile of log returns x_q is stretched by s = sqrt(252*horizon) and converted
-    back, loss = 1 - exp(s * x_q), so a long-only book never shows a loss above 100%
-    (scaling the simple-return percentile linearly gave 104.5% at 5 years). The same
-    stretch applied to each tail day gives CVaR95 = mean over the worst 5% of days of
-    1 - exp(s * x). Like the bootstrap, `port_returns` are the invested book's and
-    `invested` its share of the whole portfolio: cash is held, so the portfolio's loss
-    is invested x the book's. None-fields below `min_n` days."""
+    fat tails show as they happened. Same zero-expected-return convention as the
+    log-normal parametric VaR and the demeaned bootstrap (review Q1/X1): the daily simple
+    returns are demeaned, taken to logs y = ln(1 + r - mean), and each day is stretched to
+    the horizon (N = 252 x years trading days) in log space,
+        X = N * mean(y) + sqrt(N) * (y - mean(y)),   loss = 1 - exp(X),
+    so VaR_q = 1 - exp(N ybar + sqrt(N) (y_q - ybar)) and CVaR95 is the mean of the same
+    loss over the worst 5% of days. A long-only book never shows a loss above 100%. On
+    iid normal days it lands beside the parametric and the bootstrap; on fat-tailed days
+    it reads above the parametric. Like the bootstrap, `port_returns` are the invested
+    book's and `invested` its share of the whole portfolio: cash is held, so the
+    portfolio's loss is invested x the book's. None-fields below `min_n` days."""
     rs = [r for r in (port_returns or []) if r is not None]
     n = len(rs)
+    days = horizon_days(horizon_years)
     if n < min_n:
         return {"var95_pct": None, "var99_pct": None, "cvar95_pct": None,
-                "n": n, "horizon_days": horizon_days(horizon_years),
+                "n": n, "horizon_days": days,
                 "method": "historical (insufficient history)"}
-    xs = sorted(_log1p_floor(r) for r in rs)           # worst first
-    scale = math.sqrt(TRADING_DAYS * horizon_years)
+    xs = sorted(stretch_to_horizon(centred_log_returns(rs), days))     # worst first
 
     def loss(x):
-        return invested * (1.0 - math.exp(scale * x))
+        return invested * (1.0 - math.exp(x))
 
     def pct_loss(q):
         return loss(xs[max(0, min(n - 1, int(q * n)))])
@@ -153,7 +182,7 @@ def historical_var(port_returns, horizon_years=1.0, min_n=60, invested=1.0):
     return {"var95_pct": round(pct_loss(0.05) * 100, 1),
             "var99_pct": round(pct_loss(0.01) * 100, 1),
             "cvar95_pct": round(c95 * 100, 1),
-            "n": n, "horizon_days": horizon_days(horizon_years),
+            "n": n, "horizon_days": days,
             "method": "historical"}
 
 

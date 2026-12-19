@@ -38,9 +38,10 @@ def test_no_history_says_so_and_shows_no_cash_counted_var():
     if not shutil.which("node"):
         return
     html = _html(["AAA", "BBB", "CCC", "NOHIST"], _rets())
-    assert "NOHIST ไม่มีประวัติราคา" in html and "นับเป็นเงินสด" in html, html
-    assert '<th scope="row" class="l">Bootstrap' not in html, html
-    assert '<th scope="row" class="l">Historical' not in html, html
+    # round 5 (X3): the comparisons read the holdings with history; NOHIST is never cash
+    assert "NOHIST ไม่มีประวัติราคา" in html and "นับเป็นเงินสด" not in html, html
+    assert "ไม่รวม NOHIST (ไม่มีประวัติราคา)" in html, html
+    assert '<th scope="row" class="l">Historical' in html, html
 
 
 def test_a_bootstrap_error_is_not_called_short_history():
