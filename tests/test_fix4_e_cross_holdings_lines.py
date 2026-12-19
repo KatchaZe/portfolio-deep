@@ -57,7 +57,7 @@ def _read(rows):
     fn, ladder = sec_edgar.FIELD_LADDERS[FIELD]
     r = fn(x, ladder, at)
     return (None if r is None else round(r * 100_000, 3)), at.nonop_source or "", \
-        [n for n in at.notes if "is carried from" in n]
+        [n for n in at.notes if "ยกมาจากงบ" in n]
 
 
 TENK_STAKE = [(EQM, K_END, 10_000, TEN_K), (NONMKT, K_END, 417, TEN_K)]
@@ -90,9 +90,8 @@ def test_impairment_lowers_the_reading():
     got, src, carried = _read(TENK_STAKE + [(EQM, K_END, 10_000, TEN_Q), (EQM, Q_END, 2_000, TEN_Q)])
     check(got == 2_417, "equity-method impaired to 2,000; the non-marketable line the 10-Q does not "
           "tag is carried from the 10-K: 2,000 + 417 (was 10,417)", f"{got} [{src}]")
-    check(carried == ["non-operating investments: %s 417 is carried from the %s balance sheet - "
-                      "the %s filing does not tag that line, so this part may be out of date"
-                      % (NONMKT, K_END, Q_END)],
+    check(carried == ["เงินลงทุนนอกธุรกิจหลัก: หุ้นที่ไม่มีราคาตลาด 417 USD ยกมาจากงบ 31 พ.ค. 2025 "
+                      "— งบ 28 ก.พ. 2026 ไม่ได้แท็กบรรทัดนี้ ส่วนนี้อาจไม่เป็นปัจจุบัน"],
           "the card gets a flag with the carried line, its amount and both dates", str(carried))
 
 
@@ -101,7 +100,7 @@ def test_line_left_out_of_the_10q_is_carried_alone():
     check(got == 10_450, "a 10-Q that does not tag the stake at all (no comparative either): the "
           "stake is carried from the 10-K, the non-marketable line read at its new 450", f"{got} [{src}]")
     check("+ %s 10000 carried from %s (not tagged at %s)" % (EQM, K_END, Q_END) in src
-          and len(carried) == 1 and carried[0].startswith("non-operating investments: %s 10000 " % EQM),
+          and len(carried) == 1 and carried[0].startswith("เงินลงทุนนอกธุรกิจหลัก: เงินลงทุนในบริษัทร่วม 10000 USD "),
           "the provenance and the card's list name the carried line and its date", f"{src} {carried}")
     # review N1 (round 3) still holds: a 10-Q that re-tags one line never reads that line alone
     got, src, _ = _read(TENK_STAKE + [(EQM, Q_END, 3_100, TEN_Q)])
@@ -120,15 +119,15 @@ def _populated(rows):
 
 def test_card_flag_names_the_carried_line_and_date():
     ff = _populated(TENK_STAKE + [(EQM, K_END, 10_000, TEN_Q), (EQM, Q_END, 2_000, TEN_Q)])
-    notes = [f for f in ff.flags if "is carried from the" in f]
-    check(len(notes) == 1 and NONMKT in notes[0] and "the %s balance sheet" % K_END in notes[0]
-          and "the %s filing does not tag that line" % Q_END in notes[0],
+    notes = [f for f in ff.flags if "ยกมาจากงบ" in f]
+    check(len(notes) == 1 and "หุ้นที่ไม่มีราคาตลาด" in notes[0] and "ยกมาจากงบ 31 พ.ค. 2025" in notes[0]
+          and "งบ 28 ก.พ. 2026 ไม่ได้แท็กบรรทัดนี้" in notes[0],
           "the facts' flags (the card's data notes) say which part is carried and from which "
           "date, not only the provenance", str(ff.flags))
     check("carried from %s" % K_END in (ff.provenance.get(FIELD) or ""),
           "the provenance says it too", str(ff.provenance.get(FIELD)))
     ff = _populated([(EQM, Q_END, 2_000, TEN_Q), (NONMKT, Q_END, 450, TEN_Q)])
-    check(not any("carried" in f for f in ff.flags), "nothing carried: no such flag", str(ff.flags))
+    check(not any("ยกมาจากงบ" in f for f in ff.flags), "nothing carried: no such flag", str(ff.flags))
     ff.flags = []
     E._nonop_note(ff, None)
     check(any(f.startswith("non-operating investments $") for f in ff.flags),

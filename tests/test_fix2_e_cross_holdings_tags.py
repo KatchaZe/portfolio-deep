@@ -68,7 +68,7 @@ def test_msft_aggregate_unchanged():
           "MSFT as filed: LongTermInvestments 33.68B (not summed with its 11.1B + 9.3B parts)", str(got))
 
 
-def test_msft_partial_quarter_keeps_the_full_line():
+def test_msft_quarter_without_the_total_reads_the_lines_filed():
     cf = copy.deepcopy(_load("MSFT"))
     u = cf["facts"]["us-gaap"]["LongTermInvestments"]["units"]["USD"]
     cf["facts"]["us-gaap"]["LongTermInvestments"]["units"]["USD"] = [
