@@ -989,7 +989,11 @@ def _fresh(x, ladder, at):
 # aggregate, only the part the newest lines do not hold is carried (MSFT tagging
 # LongTermInvestments only in its 10-K: 11.1B + 9.3B now + the 10-K's 6.5B of other
 # securities). When the newest filing still tags the missing line for its comparative date,
-# the line ended (sold or written off): it is zero now and nothing is carried. Only the
+# the line ended (sold or written off): it is zero now and nothing is carried. "Newest
+# filing" is the newest balance sheet, the filing that files Assets at the freshest date
+# (round 5, review Q3): when it tags no investment line for its own date, the newest date
+# with a reading is older and each of its lines is carried from it, unless that filing
+# tags the line only for its comparative date (a sold only stake reads 0). Only the
 # lines that make up a reading count (review P1: a debt leg that
 # MarketableSecuritiesNoncurrent subsumes is not missing when only the 10-K tags it). The
 # provenance names every carried or ended line and every skipped date, and a card flag
@@ -1151,24 +1155,47 @@ def _fmt_amount(v):
     return "%.0fM" % (v / 1e6) if abs(v) >= 1e6 else "%.0f" % v
 
 
-def _nonop_ended_lines(x, unit, newest):
-    """The line kinds the newest filing (the accession numbers of the investment facts
-    dated `newest`, +-6 days) tags only for an earlier date, its comparative column: a line
-    the filing still shows for the prior period but no longer for this one was sold or
-    written off (round 4, review P2), so it is zero now, not a line the 10-Q left out."""
-    def facts(tags):
-        for t in tags:
-            node = x.ns.get(t) or {}
-            for e in (node.get("units") or {}).get(unit) or ():
-                if (e.get("end") and not e.get("start") and e.get("val") is not None
-                        and (not x.periodic_only or _periodic(e, x.foreign))):
-                    yield e
-    accns = {e.get("accn") for e in facts(NONOP_INVESTMENT_TAGS)
-             if abs(_days(newest, e["end"])) <= 6 and e.get("accn")}
+def _nonop_facts(x, unit, tags):
+    """The instant facts of `tags` in `unit` (periodic reports only, as entries() reads)."""
+    for t in tags:
+        node = x.ns.get(t) or {}
+        for e in (node.get("units") or {}).get(unit) or ():
+            if (e.get("end") and not e.get("start") and e.get("val") is not None
+                    and (not x.periodic_only or _periodic(e, x.foreign))):
+                yield e
+
+
+def _filing_accns(x, unit, tags, date):
+    """The accession numbers of the facts of `tags` dated `date` (+-6 days): the filing(s)
+    whose own column is that date."""
+    return {e.get("accn") for e in _nonop_facts(x, unit, tags)
+            if abs(_days(date, e["end"])) <= 6 and e.get("accn")}
+
+
+def _nonop_ended_lines(x, unit, newest, accns):
+    """The line kinds the filing(s) `accns` (whose own column is `newest`) tag only for an
+    earlier date, their comparative column: a line the filing still shows for the prior
+    period but no longer for this one was sold or written off (round 4, review P2), so it
+    is zero now, not a line the 10-Q left out."""
     if not accns:
         return set()
     return {k for k, tags in _NONOP_KIND_TAGS.items()
-            if any(e.get("accn") in accns and _days(e["end"], newest) > 6 for e in facts(tags))}
+            if any(e.get("accn") in accns and _days(e["end"], newest) > 6
+                   for e in _nonop_facts(x, unit, tags))}
+
+
+def _newest_balance_sheet(x, unit, at):
+    """(date, accession numbers) of the newest balance sheet: the freshest Assets within
+    540 days of the anchor (the date _fresh reads the denominator at) and the filing(s)
+    that file Assets at that date. (None, set()) when there is none."""
+    a = x.latest("Assets")
+    end = a.get("end") if a else None
+    if not end or not _recent(end, at.ref_end):
+        return None, set()
+    accns = {e.get("accn") for u in ((x.ns.get("Assets") or {}).get("units") or {}).values()
+             for e in u if e.get("end") == end and not e.get("start") and e.get("accn")
+             and (not x.periodic_only or _periodic(e, x.foreign))}
+    return end, accns
 
 
 def _share_of_assets(x, ladder, at):
@@ -1232,11 +1259,54 @@ def _share_of_assets(x, ladder, at):
     a = _fresh(x, ("Assets",), at)
     if not a or a <= 0:
         return None
-    value = r.value
-    counted = [(_NONOP_COVERS[k], r.filed[k][0]) for k in r.used]
-    covered = frozenset().union(*(_NONOP_COVERS[k] for k in r.filed))
-    ended = _nonop_ended_lines(x, assets_ccy or "USD", pick)
+    unit = assets_ccy or "USD"
+    # Round 5 (review Q3): the "ended" test runs against the newest balance sheet (the
+    # filing that files Assets at the freshest date), not only the filing of the date that
+    # was read. When that filing tags no investment line for its own date, the newest date
+    # with a reading is an older one (the 10-K's) and its lines are read as carried from
+    # it; a line the newest filing still tags for its comparative date ended and is 0 (a
+    # sold stake that was the filer's only line read at its old value, and the proceeds sat
+    # in the fresh cash: counted twice).
+    bs_date, bs_accns = _newest_balance_sheet(x, unit, at)
+    stale = bool(bs_date and bs_accns and _days(pick, bs_date) > 6)
+    newest = bs_date if stale else pick
+    # A line tagged only for an earlier date in the filing of `newest` ended; so did a line
+    # missing at `pick` that pick's own filing tags only for its comparative date.
+    ended_now = (_nonop_ended_lines(x, unit, newest, bs_accns)
+                 if bs_accns and (stale or abs(_days(bs_date, pick)) <= 6) else set())
+    ended = ended_now | _nonop_ended_lines(
+        x, unit, pick, _filing_accns(x, unit, NONOP_INVESTMENT_TAGS, pick))
     extra, carried = [], []     # provenance parts; card flags for the carried lines
+
+    def end_line(tag):
+        extra.append("%s tagged for an earlier date but not at %s in the same filing: "
+                     "counted as 0 (sold or written off)" % (tag, newest))
+
+    def carry(label, part, date):
+        extra.append("+ %s %s carried from %s (not tagged at %s)"
+                     % (label, _fmt_amount(part), date, newest))
+        carried.append("non-operating investments: %s %s is carried from the %s balance "
+                       "sheet - the %s filing does not tag that line, so this part may be "
+                       "out of date" % (label, _fmt_amount(part), date, newest))
+
+    if stale:
+        # Nothing is filed at the newest date: each line of the older reading is carried,
+        # unless the newest filing ended it.
+        value, counted = 0, []
+        for k in r.used:
+            old, tag = r.filed[k]
+            if k in ended_now:
+                end_line(tag)
+                continue
+            value += old
+            counted.append((_NONOP_COVERS[k], old))
+            carry(tag, old, pick)
+        head = "no investment line at %s" % newest
+    else:
+        value = r.value
+        counted = [(_NONOP_COVERS[k], r.filed[k][0]) for k in r.used]
+        head = "%s at %s" % (" + ".join(r.tags()), pick)
+    covered = frozenset().union(*(_NONOP_COVERS[k] for k in r.filed))
     for e in dates:
         re_ = readings[e]
         if e >= pick or re_.value is None or _days(e, pick) > NONOP_AGGREGATE_WINDOW_DAYS:
@@ -1247,8 +1317,7 @@ def _share_of_assets(x, ladder, at):
                 continue
             old, tag = re_.filed[k]
             if k in ended:
-                extra.append("%s tagged for an earlier date but not at %s in the same filing: "
-                             "counted as 0 (sold or written off)" % (tag, pick))
+                end_line(tag)
                 covered |= cov
                 continue
             overlap = cov & covered
@@ -1270,14 +1339,8 @@ def _share_of_assets(x, ladder, at):
                 continue
             counted.append((cov - overlap, part))
             value += part
-            label = tag if whole else "rest of %s" % tag
-            extra.append("+ %s %s carried from %s (not tagged at %s)"
-                         % (label, _fmt_amount(part), e, pick))
-            carried.append("non-operating investments: %s %s is carried from the %s balance "
-                           "sheet - the %s filing does not tag that line, so this part may be "
-                           "out of date" % (label, _fmt_amount(part), e, pick))
-    at.nonop_source = "%s at %s" % (" + ".join(r.tags()), pick) + "".join(
-        "; " + s for s in extra + skipped)
+            carry(tag if whole else "rest of %s" % tag, part, e)
+    at.nonop_source = head + "".join("; " + s for s in extra + skipped)
     if r.note:
         at.notes.append(r.note)
     at.notes.extend(carried)
