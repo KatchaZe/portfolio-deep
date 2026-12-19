@@ -185,28 +185,35 @@ def _spans(series):
     return {t: (end - firsts[t]).days if t in firsts else 0 for t in series}
 
 
-def _onto_book_days(series):
+def _onto_book_days(series, calendar_refs=None):
     """{ticker: (returns, dates)} with every 7-day series (BTC-USD, ETH-USD: any series
-    with a weekend date) moved onto the book's trading days, the dates its 5-day series
-    trade. The weekend and holiday moves are COMPOUNDED into the next trading day
-    (review N3), so the vol, the covariance and the bootstrap/historical days see the
-    whole move: dropping them cost ~2/7 of the variance (45.8% for a 57.3% BTC). The
-    weekend days still neither lengthen the history nor count as extra observations in a
-    vol scaled by sqrt(252) (review C16). With no 5-day series, or dates that do not
-    parse, every series comes back whole. Idempotent: a series already on the trading
-    days has no weekend date left."""
+    with a weekend date) moved onto the book's trading days. The weekend and holiday moves
+    are COMPOUNDED into the next trading day (review N3), so the vol, the covariance and
+    the bootstrap/historical days see the whole move: dropping them cost ~2/7 of the
+    variance (45.8% for a 57.3% BTC). The weekend days still neither lengthen the history
+    nor count as extra observations in a vol scaled by sqrt(252) (review C16).
+
+    The trading days are the dates of every 5-day series among `series` AND
+    `calendar_refs` ({symbol: (returns, dates)}: SPY, always fetched, over the same
+    window; for the crisis, SPY's long series). Built from the holdings alone, a book whose
+    only stocks are recent listings cut BTC's history to their span, and an all-crypto
+    book had no calendar and ran on 7-day returns (review P3, P4). The refs only shape the
+    calendar; they are not moved or returned. With no 5-day series anywhere, or dates that
+    do not parse, every series comes back whole. Idempotent: a series already on the
+    trading days has no weekend date left."""
     import datetime as _dt
     def weekend(ds):
         return any(_dt.date.fromisoformat(d[:10]).weekday() >= 5 for d in ds)
     out = {t: (list(r or []), list(d or [])) for t, (r, d) in series.items()}
+    refs = {k: (list(r or []), list(d or [])) for k, (r, d) in (calendar_refs or {}).items()}
     try:
         seven = {t for t, (_r, d) in out.items() if d and weekend(d)}
+        cal = set()
+        for _r, d in list(refs.values()) + [out[t] for t in out if t not in seven]:
+            if d and not weekend(d):
+                cal.update(d)
     except ValueError:
         return out
-    cal = set()
-    for t, (_r, d) in out.items():
-        if t not in seven:
-            cal.update(d)
     if not seven or not cal:
         return out
     for t in seven:
@@ -214,9 +221,14 @@ def _onto_book_days(series):
     return out
 
 
+def _calendar_refs(rdata):
+    """The reference series whose trading days join the book calendar: SPY (review P3)."""
+    return {"SPY": _series(rdata, "SPY")}
+
+
 def _trading_calendar(rdata, tickers):
     """Each holding's (returns, dates) on the book's trading days (_onto_book_days)."""
-    return _onto_book_days({t: _series(rdata, t) for t in tickers})
+    return _onto_book_days({t: _series(rdata, t) for t in tickers}, _calendar_refs(rdata))
 
 
 def _on_trading_days(rdata, tickers):
@@ -381,12 +393,13 @@ def _rate_risk(rdata, tickers, weights, asset_class):
                 [])
 
 
-def _historical_var(rdata, tickers, weights, horizon_years):
+def _historical_var(rdata, tickers, weights, horizon_years, invested=1.0):
     """VaR from realized portfolio returns (fat tails as they happened), shown
-    beside the parametric-normal estimate."""
+    beside the parametric estimate. `weights` are the invested book's; the cash share is
+    held, as in the bootstrap and the parametric VaR (review W1)."""
     try:
         prets, _ = riskeng.portfolio_returns_dated(rdata, tickers, weights)
-        return riskeng.historical_var(prets, horizon_years)
+        return riskeng.historical_var(prets, horizon_years, invested=invested)
     except Exception:
         return {"var95_pct": None, "var99_pct": None, "cvar95_pct": None,
                 "n": 0, "method": "historical (error)"}
@@ -475,7 +488,7 @@ def _var_blocks(rdata, tickers, weights, w_total, cash_frac, horizon_years, cov_
     except Exception:
         prets = []
     info["window_days"] = len(prets)
-    var_hist = _historical_var(rdata, tickers, w_total, horizon_years)
+    var_hist = _historical_var(rdata, tickers, weights, horizon_years, invested=1 - cash_frac)
     var_boot = _bootstrap_var(rdata, tickers, weights, horizon_years, invested=1 - cash_frac)
     if fallback:
         info.update(reason=fallback[0], holdings=fallback[1])
@@ -693,12 +706,32 @@ def _correlation(rdata, tickers, weights, book, cov, cov_c, cov_info,
 
 
 def _thb_view(rdata, tickers, w_total, fx, horizon_years):
-    """Risk in baht beside risk in dollars, or a status block."""
+    """Risk in baht beside risk in dollars, or a status block.
+
+    Measured on the holdings with at least MIN_REALIZED returns of their own (review W3):
+    a holding with no history (or a thin one) gave the dates every holding shares 0 (or
+    30) days and blanked the whole section. The covered holdings' weights are scaled up so
+    they add to the same invested share (cash unchanged): the left-out holdings are
+    assumed to move like the covered ones, never counted as cash. `covered` lists the
+    holdings measured, `covered_weight_pct` their share of the invested book before the
+    scaling, `left_out` the others with their day count."""
     if not fx:
         return {"status": "unavailable", "note": "ไม่มีข้อมูล USD/THB"}
     try:
-        prets, pdates = riskeng.portfolio_returns_dated(rdata, tickers, w_total)
-        return riskeng.thb_view(prets, pdates, fx.get("points"), horizon_years)
+        days = {t: _history_days(rdata, t) for t in tickers}
+        covered = [t for t in tickers if days[t] >= MIN_REALIZED]
+        left = [{"ticker": t, "days": days[t]} for t in tickers if days[t] < MIN_REALIZED]
+        inv_all = sum(w_total.get(t, 0.0) for t in tickers)
+        inv_cov = sum(w_total.get(t, 0.0) for t in covered)
+        scope = {"covered": covered, "left_out": left, "min_days": MIN_REALIZED,
+                 "covered_weight_pct": round(inv_cov / inv_all * 100, 1) if inv_all > 0 else None}
+        if not covered or inv_cov <= 0:
+            return {"status": "insufficient", "n": 0, **scope,
+                    "note": f"ไม่มีตัวไหนมีประวัติราคาอย่างน้อย {MIN_REALIZED} วัน จึงคิดมุมเงินบาทไม่ได้"}
+        k = inv_all / inv_cov
+        w = {t: w_total.get(t, 0.0) * k for t in covered}
+        prets, pdates = riskeng.portfolio_returns_dated(rdata, covered, w)
+        return {**riskeng.thb_view(prets, pdates, fx.get("points"), horizon_years), **scope}
     except Exception as e:
         log.warning("THB view failed: %s", e)
         return {"status": "error", "note": f"THB view error: {type(e).__name__}"}
@@ -722,7 +755,8 @@ def _crisis(cov, tickers, asset_class, fetch_long):
     """Measured crisis regime; the assumed floor when the long history is missing."""
     try:
         long = fetch_long(list(dict.fromkeys(tickers + [sym for sym, _nm, _cls in REFS])))
-        long = {**long, **_onto_book_days({t: long[t] for t in tickers if long.get(t)})}
+        long = {**long, **_onto_book_days({t: long[t] for t in tickers if long.get(t)},
+                                          {"SPY": long["SPY"]} if long.get("SPY") else None)}
         days, dd = riskeng.crisis_window(*(long.get("SPY") or ([], [])))
         if days:
             c, info = riskeng.crisis_cov_measured(cov, tickers, asset_class, long, days)
@@ -831,7 +865,8 @@ def build(s, fmp_key, quota_used, quota_cap, tolerance_pct, horizon_years,
     stress = riskeng.stress_test(w_total, betas, sectors, industries=book.industries)
     historical = _replay(w_total, betas, sectors, book.industries or {}, fetch_window)
     port_vol_total = port_vol * (1 - cash_frac)
-    var_param = riskeng.var_cvar(port_vol_total, horizon_years)
+    # log-normal on the invested book, cash held (review W1): bounded at 100% at any horizon
+    var_param = riskeng.var_cvar(port_vol, horizon_years, invested=1 - cash_frac)
     # the headline (review B10, round 2 C1/C2): compounded blocks of real days when every
     # holding has a year of shared history, else parametric, with the reason
     var, var_boot, var_hist, var_head = _var_blocks(rdata, tickers, weights, w_total, cash_frac,
@@ -870,9 +905,6 @@ def build(s, fmp_key, quota_used, quota_cap, tolerance_pct, horizon_years,
     if fx and correlation.get("status") != "error":
         correlation["fx_usdthb"] = fx
     thb = _thb_view(rdata, tickers, w_total, fx, horizon_years)
-    if var_head["reason"] == "no_history" and thb.get("status") == "ok":
-        thb.update(var95_usd_pct=None, var95_thb_pct=None,
-                   var_withheld=[h["ticker"] for h in var_head["holdings"]])
 
     snapshot = {
         "as_of": s.get("updated", {}).get("_daily") or None,

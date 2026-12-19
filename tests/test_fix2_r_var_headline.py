@@ -63,9 +63,9 @@ def test_a_holding_without_history_is_never_cash():
     assert h["holdings"] == [{"ticker": "NOHIST", "days": 0}], h
     assert st["var"] == st["var_param"], st["var"]
     assert st["var_boot"]["var95_pct"] is None and st["var_hist"]["var95_pct"] is None, st
+    # the THB view measures the holdings with history and names NOHIST (round 4, review W3)
     thb = p["thb_view"]
-    if thb.get("status") == "ok":
-        assert thb["var95_usd_pct"] is None and thb["var_withheld"] == ["NOHIST"], thb
+    assert thb["left_out"] == [{"ticker": "NOHIST", "days": 0}] and "NOHIST" not in thb["covered"], thb
 
 
 def test_full_history_keeps_the_bootstrap_headline():

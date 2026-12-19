@@ -117,28 +117,44 @@ def horizon_days(horizon_years):
     return max(1, int(round(TRADING_DAYS * horizon_years)))
 
 
-def historical_var(port_returns, horizon_years=1.0, min_n=60):
+def _log1p_floor(r):
+    """ln(1 + r), floored: a day that lost everything (r <= -1) is a log return of about
+    -27.6, i.e. exp() of it is 0 to machine precision, a 100% loss and never more."""
+    return math.log(max(1.0 + r, 1e-12))
+
+
+def historical_var(port_returns, horizon_years=1.0, min_n=60, invested=1.0):
     """VaR/CVaR from the realized daily portfolio returns: no normality assumption, so
-    fat tails show as they happened. The daily percentile loss is scaled by
-    sqrt(252*horizon). None-fields below `min_n` days."""
+    fat tails show as they happened. Scaled in LOG space (review W1): the daily
+    percentile of log returns x_q is stretched by s = sqrt(252*horizon) and converted
+    back, loss = 1 - exp(s * x_q), so a long-only book never shows a loss above 100%
+    (scaling the simple-return percentile linearly gave 104.5% at 5 years). The same
+    stretch applied to each tail day gives CVaR95 = mean over the worst 5% of days of
+    1 - exp(s * x). Like the bootstrap, `port_returns` are the invested book's and
+    `invested` its share of the whole portfolio: cash is held, so the portfolio's loss
+    is invested x the book's. None-fields below `min_n` days."""
     rs = [r for r in (port_returns or []) if r is not None]
     n = len(rs)
     if n < min_n:
         return {"var95_pct": None, "var99_pct": None, "cvar95_pct": None,
                 "n": n, "horizon_days": horizon_days(horizon_years),
                 "method": "historical (insufficient history)"}
-    xs = sorted(rs)                                    # worst first
+    xs = sorted(_log1p_floor(r) for r in rs)           # worst first
     scale = math.sqrt(TRADING_DAYS * horizon_years)
 
+    def loss(x):
+        return invested * (1.0 - math.exp(scale * x))
+
     def pct_loss(q):
-        return -xs[max(0, min(n - 1, int(q * n)))]
+        return loss(xs[max(0, min(n - 1, int(q * n)))])
 
     tail = xs[:max(1, int(0.05 * n))]
-    c95 = -(sum(tail) / len(tail))
-    return {"var95_pct": round(pct_loss(0.05) * scale * 100, 1),
-            "var99_pct": round(pct_loss(0.01) * scale * 100, 1),
-            "cvar95_pct": round(c95 * scale * 100, 1),
-            "n": n, "horizon_days": horizon_days(horizon_years), "method": "historical"}
+    c95 = sum(loss(x) for x in tail) / len(tail)
+    return {"var95_pct": round(pct_loss(0.05) * 100, 1),
+            "var99_pct": round(pct_loss(0.01) * 100, 1),
+            "cvar95_pct": round(c95 * 100, 1),
+            "n": n, "horizon_days": horizon_days(horizon_years),
+            "method": "historical"}
 
 
 BOOT_SIMS, BOOT_BLOCK, BOOT_SEED = 5000, 10, 7
@@ -178,7 +194,7 @@ def bootstrap_var(port_returns, horizon_years=1.0, sims=BOOT_SIMS, block=BOOT_BL
         while left > 0:
             k = rng.randrange(starts)
             for r in rs[k:k + min(block, left)]:
-                g *= 1 + r
+                g *= max(0.0, 1 + r)        # a demeaned day below -100% is still -100%
             left -= block
         out.append(invested * (g - 1))
     out.sort()
@@ -196,18 +212,44 @@ def bootstrap_var(port_returns, horizon_years=1.0, sims=BOOT_SIMS, block=BOOT_BL
             "method": "block bootstrap (demeaned)"}
 
 
-def var_cvar(port_vol, horizon_years=1.0):
-    """Parametric (normal) VaR/CVaR as % of value; `port_vol` is the ANNUAL sigma_p.
-    z95 = 1.645, z99 = 2.326, CVaR95 factor = 2.063."""
+Z95, Z99 = 1.6448536269514722, 2.3263478740408408
+
+
+def _norm_cdf(x):
+    return 0.5 * math.erfc(-x / math.sqrt(2.0))
+
+
+def log_sigma(port_vol):
+    """The annual sigma of daily LOG returns that matches an annual sigma of daily simple
+    returns (the covariance's): for a log-normal day with zero mean simple return,
+    Var(ln(1+r)) = ln(1 + s_d^2), s_d = port_vol / sqrt(252). Within 0.05% of port_vol
+    for any book vol up to 60%; it states the model, it does not move the figures."""
+    s_d = port_vol / math.sqrt(TRADING_DAYS)
+    return math.sqrt(math.log(1.0 + s_d * s_d) * TRADING_DAYS)
+
+
+def var_cvar(port_vol, horizon_years=1.0, invested=1.0):
+    """Parametric VaR/CVaR as % of value; `port_vol` is the ANNUAL sigma_p of the invested
+    book and `invested` its share of the portfolio (cash held, as in the bootstrap).
+
+    Log-normal (review W1): the horizon log return is X ~ N(m, s^2), s = log_sigma * sqrt(T).
+    The drift keeps the old assumption, a zero expected return (E[e^X] = 1, the same
+    centring as the demeaned bootstrap), so m = -s^2 / 2 and
+        VaR_q  = 1 - exp(m - z_q * s)
+        CVaR95 = 1 - E[e^X | X <= m - z95 s] = 1 - exp(m + s^2/2) * Phi(-z95 - s) / 0.05
+               = 1 - Phi(-z95 - s) / 0.05
+    A long-only book never shows a loss above 100%. For small s these are z*s and 2.063*s,
+    the old linear figures; at 5 years and 22.8% vol the linear VaR99 was 118.8%."""
     if not port_vol or port_vol <= 0:
         return {"var95_pct": None, "var99_pct": None, "cvar95_pct": None}
-    s = port_vol * math.sqrt(horizon_years)
+    s = log_sigma(port_vol) * math.sqrt(horizon_years)
+    m = -s * s / 2.0
     return {
-        "var95_pct": round(1.645 * s * 100, 1),
-        "var99_pct": round(2.326 * s * 100, 1),
-        "cvar95_pct": round(2.063 * s * 100, 1),
+        "var95_pct": round(invested * (1.0 - math.exp(m - Z95 * s)) * 100, 1),
+        "var99_pct": round(invested * (1.0 - math.exp(m - Z99 * s)) * 100, 1),
+        "cvar95_pct": round(invested * (1.0 - _norm_cdf(-Z95 - s) / 0.05) * 100, 1),
         "horizon_days": horizon_days(horizon_years),
-        "method": "parametric-normal",
+        "method": "parametric-lognormal",
     }
 
 
@@ -249,15 +291,32 @@ def rate_stress(weights, durations, bps):
 
 def suitability(stress_rows, var_block, tolerance_pct):
     """The binding drawdown (the worse of the worst scenario and -VaR99) against the
-    user's tolerance, surfaced as a headline finding."""
-    worst = min((r["loss_pct"] for r in stress_rows), default=None) if stress_rows else None
+    user's tolerance, surfaced as a headline finding. `binding_source` says which one
+    binds (review W2, P8), so the screen never shows a 5-year VaR99 as a plain or
+    "stress" drawdown: {"kind": "scenario", "key", "label"} or {"kind": "var99",
+    "method": "bootstrap" | "parametric", "horizon_days"}; a tie goes to the scenario."""
+    rows = [r for r in (stress_rows or []) if r.get("loss_pct") is not None]
+    worst_row = min(rows, key=lambda r: r["loss_pct"]) if rows else None
+    worst = worst_row["loss_pct"] if worst_row else None
     var99 = var_block.get("var99_pct")
-    candidates = [x for x in (worst, (-var99 if var99 else None)) if x is not None]
-    binding = min(candidates) if candidates else None
+    v = -var99 if var99 else None
+    source = None
+    if v is not None and (worst is None or v < worst):
+        binding = v
+        source = {"kind": "var99",
+                  "method": ("bootstrap" if str(var_block.get("method") or "").startswith("block bootstrap")
+                             else "parametric"),
+                  "horizon_days": var_block.get("horizon_days")}
+    elif worst is not None:
+        binding = worst
+        source = {"kind": "scenario", "key": worst_row.get("key"), "label": worst_row.get("label")}
+    else:
+        binding = None
     ok = (binding is not None and tolerance_pct is not None and binding >= -tolerance_pct)
     return {
         "tolerance_pct": tolerance_pct,
         "binding_drawdown_pct": binding,
+        "binding_source": source,
         "within_tolerance": ok,
         "verdict": ("ภายในระดับที่รับได้" if ok else
                     "เกินระดับที่ผู้ใช้รับได้ — FINDING หลัก" if binding is not None else

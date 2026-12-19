@@ -28,7 +28,7 @@ from .portfolio import (add_blocker, beta_risk_contribution, capital_weights, co
                         trades_from_targets)
 from .stress import (HISTORICAL, PROXY_ETF, SCENARIOS, bootstrap_var, effective_duration,
                      historical_replay, horizon_days,
-                     historical_var, proxy_for,
+                     historical_var, log_sigma, proxy_for,
                      rate_stress, reverse_stress, stress_test, suitability, var_cvar)
 from .correlation import (downside_beta, downside_corr, pair_corr_dated, rolling_corr,
                           semideviation, sector_corr, sortino, top_pairs)

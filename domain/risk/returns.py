@@ -110,16 +110,21 @@ def compound_onto(returns, dates, calendar):
     calendar day d_k gets prod(1 + r) - 1 over the series' days in (d_{k-1}, d_k], so a
     7-day asset's Saturday and Sunday moves land in Monday's return instead of being
     dropped (review N3). The first calendar day collects the days since the weekday
-    before it; days after the last calendar day are left out (their move belongs to a
-    trading day that has not happened yet). Returns (returns, dates) on the calendar days
-    the series reaches. Only for RETURN series: a level change (a yield in bps) adds, it
-    does not compound. A series whose dates do not match its returns comes back unchanged."""
+    before it, and only when the series starts after that weekday: when the series
+    reaches further back, the calendar starts inside it and the day before cal[0] is
+    unknown (an exchange holiday would drop that day's move from cal[0]'s return), so
+    cal[0] is left out for this series (review P3 minor). Days after the last calendar
+    day are left out (their move belongs to a trading day that has not happened yet).
+    Returns (returns, dates) on the calendar days the series reaches. Only for RETURN
+    series: a level change (a yield in bps) adds, it does not compound. A series whose
+    dates do not match its returns comes back unchanged."""
     import bisect
     returns, dates = list(returns or []), list(dates or [])
     cal = sorted(set(calendar or []))
     if not cal or not dates or len(dates) != len(returns):
         return returns, dates
     start = _weekday_before(cal[0])
+    cut_first = any(d <= start for r, d in zip(returns, dates) if r is not None)
     growth = {}
     for r, d in zip(returns, dates):
         if r is None or d <= start:
@@ -128,6 +133,8 @@ def compound_onto(returns, dates, calendar):
         if k >= len(cal):
             continue
         growth[cal[k]] = growth.get(cal[k], 1.0) * (1.0 + r)
+    if cut_first:
+        growth.pop(cal[0], None)
     out = sorted(growth)
     return [growth[d] - 1.0 for d in out], out
 
