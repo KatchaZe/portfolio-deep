@@ -62,7 +62,9 @@ def test_a_holding_without_history_is_never_cash():
     assert h["method"] == "parametric" and h["reason"] == "no_history", h
     assert h["holdings"] == [{"ticker": "NOHIST", "days": 0}], h
     assert st["var"] == st["var_param"], st["var"]
-    assert st["var_boot"]["var95_pct"] is None and st["var_hist"]["var95_pct"] is None, st
+    # round 5 (X3): the comparisons read the holdings with history, scaled up, never NOHIST as cash
+    assert st["var_boot"]["var95_pct"] is not None and st["var_hist"]["var95_pct"] is not None, st
+    assert h["comparison_scope"]["left_out"] == [{"ticker": "NOHIST", "days": 0}], h
     # the THB view measures the holdings with history and names NOHIST (round 4, review W3)
     thb = p["thb_view"]
     assert thb["left_out"] == [{"ticker": "NOHIST", "days": 0}] and "NOHIST" not in thb["covered"], thb

@@ -52,8 +52,9 @@ def test_zero_history_alone_carries_the_cash_clause():
     if not shutil.which("node"):
         return
     html = render_stress(p)
-    assert "เพราะ NOHIST ไม่มีประวัติราคา — ถ้าใช้ Bootstrap / Historical ตัวนั้นจะถูกนับเป็นเงินสด" in html, html
-    assert "THIN มีประวัติราคา" not in html, html
+    # round 5 (X3): no cash clause any more; THIN is named only in the scope line
+    assert "เพราะ NOHIST ไม่มีประวัติราคา — Bootstrap คิดตัวที่ไม่มีประวัติราคาไม่ได้" in html, html
+    assert "THIN มีประวัติราคา 30 วัน —" not in html and CASH not in html, html
     assert "NOHIST, THIN ใช้ vol สมมติของกลุ่มสินทรัพย์" in html or "THIN, NOHIST ใช้ vol สมมติ" in html, html
 
 
@@ -93,7 +94,7 @@ def test_the_cash_clause_never_starts_without_a_name():
     p["stress"]["headline"]["holdings"] = []
     html = render_stress(p)
     assert "เพราะ  —" not in html and "เพราะ —" not in html, html
-    assert "มีตัวที่ไม่มีประวัติราคา — ถ้าใช้ Bootstrap" in html, html
+    assert "มีตัวที่ไม่มีประวัติราคา — Bootstrap" in html, html
 
 
 COMMON = "สมมุติ log-normal จาก vol และ correlation บนช่วงที่ทุกตัวมีราคาร่วมกัน"

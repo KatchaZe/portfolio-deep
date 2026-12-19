@@ -59,10 +59,10 @@ def test_the_covered_weights_add_to_the_invested_share():
     w = riskeng.capital_weights(book.positions)
     inv = 1 - p["snapshot"]["cash_pct"] / 100
     cov = {t: w[t] for t in ("AAA", "BBB", "CCC")}
-    k = inv / sum(cov.values())
+    k = 1 / sum(cov.values())          # round 5 (Q2): the invested book, cash held as invested=
     rd = _provider(_rets())(["AAA", "BBB", "CCC"])[0]
     pr, pd = riskeng.portfolio_returns_dated(rd, ["AAA", "BBB", "CCC"], {t: x * k for t, x in cov.items()})
-    want = riskeng.thb_view(pr, pd, _fx(), 1.0)
+    want = riskeng.thb_view(pr, pd, _fx(), 1.0, invested=inv)
     check(abs(v["vol_usd_pct"] - want["vol_usd_pct"]) < 0.11 and v["var95_usd_pct"] == want["var95_usd_pct"],
           "scaled to the invested share", f"{v['vol_usd_pct']} vs {want['vol_usd_pct']}")
     diluted = riskeng.portfolio_returns_dated(rd, ["AAA", "BBB", "CCC"], {t: x * inv for t, x in cov.items()})

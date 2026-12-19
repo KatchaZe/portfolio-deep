@@ -449,6 +449,28 @@ def _window_setters(rdata, tickers):
 _WITHHELD = {"var95_pct": None, "var99_pct": None, "cvar95_pct": None}
 
 
+def _measured_book(rdata, tickers, weights):
+    """The holdings the realized-return measures read, one policy for section 5's
+    Bootstrap / Historical rows and the THB view (review X3): those with at least
+    MIN_REALIZED returns of their own. A holding with no history (or a thin one) is left
+    out and the others' invested-book weights are scaled up to add to 1, i.e. the
+    left-out holdings are assumed to move like the measured ones, never counted as cash.
+    Returns (covered, weights over covered adding to 1, scope); scope["left_out"] names
+    the others with their day count, `covered_weight_pct` the covered share of the
+    invested book before the scaling. With nothing left out the weights are unchanged."""
+    days = {t: _history_days(rdata, t) for t in tickers}
+    covered = [t for t in tickers if days[t] >= MIN_REALIZED]
+    left = [{"ticker": t, "days": days[t]} for t in tickers if days[t] < MIN_REALIZED]
+    w_all = sum(weights.get(t, 0.0) for t in tickers)
+    w_cov = sum(weights.get(t, 0.0) for t in covered)
+    scope = {"covered": covered, "left_out": left, "min_days": MIN_REALIZED,
+             "covered_weight_pct": round(w_cov / w_all * 100, 1) if w_all > 0 else None}
+    if not left:
+        return covered, {t: weights.get(t, 0.0) for t in tickers}, scope
+    w = {t: weights.get(t, 0.0) / w_cov for t in covered} if w_cov > 0 else {}
+    return [t for t in covered if w.get(t)], w, scope
+
+
 def _var_blocks(rdata, tickers, weights, w_total, cash_frac, horizon_years, cov_mode,
                 var_param, proxy_tickers=()):
     """(headline, bootstrap, historical, headline info) for the Stress section.
@@ -457,39 +479,46 @@ def _var_blocks(rdata, tickers, weights, w_total, cash_frac, horizon_years, cov_
     "realized") AND the window they all share is at least BOOT_HEADLINE_MIN_DAYS
     (review C1, C2); otherwise the parametric VaR is the headline and `info` names why
     (review N7):
-      no_history    holding(s) with NO returns. Such a holding would add 0 to every
-                    simulated day, i.e. count as cash, so neither the bootstrap nor the
-                    historical VaR is shown; `holdings` lists only those names.
+      no_history    holding(s) with NO returns; `holdings` lists only those names.
       thin_history  holding(s) with 1..MIN_REALIZED-1 returns: their vol is an asset-class
-                    proxy and they cut the shared window (nothing counts as cash, so the
-                    bootstrap and historical VaR stay as comparisons).
+                    proxy and they cut the shared window.
       short_window  every holding has its own history but the shared window is short;
                     `holdings` are the name(s) that start it.
       bootstrap_error
-    `info["proxy"]` lists the holdings whose vol in the parametric VaR is an asset-class
-    proxy (review V3), so the note never claims each name's own history for them."""
+    The bootstrap and historical rows (comparisons whenever they are not the headline)
+    are measured on the holdings with at least MIN_REALIZED returns, weights scaled up
+    to the invested book (_measured_book, review X3), the same policy as the THB view:
+    a no-history or thin holding is left out and assumed to move like the others, never
+    counted as cash. `info["comparison_scope"]` carries the scope when anything is left
+    out. The parametric headline still covers every holding (asset-class proxy vol for
+    the short ones). `info["proxy"]` lists the holdings whose vol in the parametric VaR
+    is an asset-class proxy (review V3), so the note never claims each name's own
+    history for them."""
     info = {"method": "parametric", "reason": None, "holdings": [], "window_days": 0,
             "min_days": BOOT_HEADLINE_MIN_DAYS, "proxy": list(proxy_tickers or [])}
     fallback = None
     if cov_mode != "realized":
         days = {t: _history_days(rdata, t) for t in tickers}
         empty = [t for t in tickers if days[t] == 0]
-        if empty:
-            info.update(reason="no_history",
-                        holdings=[{"ticker": t, "days": 0} for t in empty])
-            note = "withheld: holding without history"
-            return (var_param, {**_WITHHELD, "n": 0, "p_loss": {}, "method": f"bootstrap ({note})"},
-                    {**_WITHHELD, "n": 0, "method": f"historical ({note})"}, info)
-        thin = [t for t in tickers if days[t] < MIN_REALIZED]
-        fallback = (("thin_history", [{"ticker": t, "days": days[t]} for t in thin]) if thin
+        thin = [t for t in tickers if 0 < days[t] < MIN_REALIZED]
+        fallback = (("no_history", [{"ticker": t, "days": 0} for t in empty]) if empty
+                    else ("thin_history", [{"ticker": t, "days": days[t]} for t in thin]) if thin
                     else ("short_window", _window_setters(rdata, tickers)))
     try:
         prets, _d = riskeng.portfolio_returns_dated(rdata, tickers, weights)
     except Exception:
         prets = []
     info["window_days"] = len(prets)
-    var_hist = _historical_var(rdata, tickers, weights, horizon_years, invested=1 - cash_frac)
-    var_boot = _bootstrap_var(rdata, tickers, weights, horizon_years, invested=1 - cash_frac)
+    covered, w_cov, scope = _measured_book(rdata, tickers, weights)
+    if scope["left_out"]:
+        info["comparison_scope"] = scope
+    if covered:
+        var_hist = _historical_var(rdata, covered, w_cov, horizon_years, invested=1 - cash_frac)
+        var_boot = _bootstrap_var(rdata, covered, w_cov, horizon_years, invested=1 - cash_frac)
+    else:
+        note = "withheld: no holding with history"
+        var_hist = {**_WITHHELD, "n": 0, "method": f"historical ({note})"}
+        var_boot = {**_WITHHELD, "n": 0, "p_loss": {}, "method": f"bootstrap ({note})"}
     if fallback:
         info.update(reason=fallback[0], holdings=fallback[1])
         return var_param, var_boot, var_hist, info
@@ -705,33 +734,27 @@ def _correlation(rdata, tickers, weights, book, cov, cov_c, cov_info,
     }
 
 
-def _thb_view(rdata, tickers, w_total, fx, horizon_years):
+def _thb_view(rdata, tickers, weights, cash_frac, fx, horizon_years):
     """Risk in baht beside risk in dollars, or a status block.
 
-    Measured on the holdings with at least MIN_REALIZED returns of their own (review W3):
-    a holding with no history (or a thin one) gave the dates every holding shares 0 (or
-    30) days and blanked the whole section. The covered holdings' weights are scaled up so
-    they add to the same invested share (cash unchanged): the left-out holdings are
-    assumed to move like the covered ones, never counted as cash. `covered` lists the
-    holdings measured, `covered_weight_pct` their share of the invested book before the
-    scaling, `left_out` the others with their day count."""
+    Same holdings and same cash basis as section 5's Historical row (review Q2/X2, X3):
+    the holdings with at least MIN_REALIZED returns of their own (_measured_book: a
+    no-history or thin holding is left out and the others' weights scaled up, never
+    counted as cash), their invested-book returns, and the invested share 1 - cash with
+    the cash HELD for the horizon, not rebalanced daily. The cash is USD: flat in the
+    USD column, moving with USD/THB in the THB column (fx_view.thb_view). `covered` lists
+    the holdings measured, `covered_weight_pct` their share of the invested book before
+    the scaling, `left_out` the others with their day count."""
     if not fx:
         return {"status": "unavailable", "note": "ไม่มีข้อมูล USD/THB"}
     try:
-        days = {t: _history_days(rdata, t) for t in tickers}
-        covered = [t for t in tickers if days[t] >= MIN_REALIZED]
-        left = [{"ticker": t, "days": days[t]} for t in tickers if days[t] < MIN_REALIZED]
-        inv_all = sum(w_total.get(t, 0.0) for t in tickers)
-        inv_cov = sum(w_total.get(t, 0.0) for t in covered)
-        scope = {"covered": covered, "left_out": left, "min_days": MIN_REALIZED,
-                 "covered_weight_pct": round(inv_cov / inv_all * 100, 1) if inv_all > 0 else None}
-        if not covered or inv_cov <= 0:
+        covered, w, scope = _measured_book(rdata, tickers, weights)
+        if not covered:
             return {"status": "insufficient", "n": 0, **scope,
                     "note": f"ไม่มีตัวไหนมีประวัติราคาอย่างน้อย {MIN_REALIZED} วัน จึงคิดมุมเงินบาทไม่ได้"}
-        k = inv_all / inv_cov
-        w = {t: w_total.get(t, 0.0) * k for t in covered}
         prets, pdates = riskeng.portfolio_returns_dated(rdata, covered, w)
-        return {**riskeng.thb_view(prets, pdates, fx.get("points"), horizon_years), **scope}
+        return {**riskeng.thb_view(prets, pdates, fx.get("points"), horizon_years,
+                                   invested=1 - cash_frac), **scope}
     except Exception as e:
         log.warning("THB view failed: %s", e)
         return {"status": "error", "note": f"THB view error: {type(e).__name__}"}
@@ -904,7 +927,7 @@ def build(s, fmp_key, quota_used, quota_cap, tolerance_pct, horizon_years,
     fx = _fx_usdthb(fetch_fx) if fetch_fx else None
     if fx and correlation.get("status") != "error":
         correlation["fx_usdthb"] = fx
-    thb = _thb_view(rdata, tickers, w_total, fx, horizon_years)
+    thb = _thb_view(rdata, tickers, weights, cash_frac, fx, horizon_years)
 
     snapshot = {
         "as_of": s.get("updated", {}).get("_daily") or None,
