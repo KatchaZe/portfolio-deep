@@ -19,7 +19,7 @@ from . import scenarios as scenarios_mod
 from . import financial as financial_mod
 from . import uncertainty as uncertainty_mod
 from .contract import DeepEngine, Valuation
-from domain.facts import NONOP_NONE_FILED, NONOP_CURRENT_ONLY
+from domain.facts import NONOP_NONE_FILED, NONOP_NONE_FILED_LEGACY, NONOP_CURRENT_ONLY
 from sources.damodaran import MARGINAL_TAX_US as _MARGINAL_TAX  # noqa: E402
 
 # Functions read config.ERP / config.ERP_AS_OF at call time so the dashboard's
@@ -234,7 +234,7 @@ def _nonop_note(f, ctype):
         return
     if getattr(f, "nonop_investments_to_assets", None) is None:
         src = (getattr(f, "provenance", None) or {}).get("nonop_investments_to_assets")
-        if src == NONOP_NONE_FILED:
+        if src in (NONOP_NONE_FILED, NONOP_NONE_FILED_LEGACY):
             _add_flag(f, NONOP_UNAVAILABLE)
         elif src == NONOP_CURRENT_ONLY:
             _add_flag(f, NONOP_CURRENT_ONLY_NOTE)

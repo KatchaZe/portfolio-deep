@@ -7,13 +7,13 @@ da39a3ee5e6b  domain/__init__.py
 cdfc285e7e42  domain/contracts.py
 20a18e546d7c  domain/engine/__init__.py
 19623a44ff3e  domain/engine/contract.py
-ac03a19e6dd2  domain/engine/deep_v82.py
+b8cb76ee2459  domain/engine/deep_v82.py
 522ef99c15b9  domain/engine/fcff_dcf.py
 8a275e6d13ca  domain/engine/financial.py
 a91866c82047  domain/engine/scenarios.py
 e1976141f457  domain/engine/uncertainty.py
 5c07f9ddb9ba  domain/engine/young_dcf.py
-199d09704dcd  domain/facts.py
+a061222819ea  domain/facts.py
 7d90b146089b  domain/fv_outlier.py
 33fbd0283650  domain/labels.py
 de22440b8b0a  domain/one_time.py
