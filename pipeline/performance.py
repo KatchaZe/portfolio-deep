@@ -13,7 +13,9 @@ total-return level chained from the dividend-adjusted series the daily run fetch
 spy_tr(d) = spy_tr(anchor) x adj(d) / adj(anchor), both closes from the same fetch.
 With no level the fetch covers, the chain starts at the oldest entry it does cover
 (its close as the level) and back-fills from there (round 2, C6): a log older than
-the ~2y fetch gets total return from that date on instead of never.
+the ~2y fetch gets total return from that date on instead of never. That entry is
+marked spy_tr_start: a level before it is on another chain, so view() never chains
+across it (round 3).
 
 view() compares the periods inside the last unbroken run of at least two levels
 (benchmark_tr_from .. benchmark_tr_to) against total return, and every period outside
@@ -85,6 +87,7 @@ def _fill_total_return(log, day, spy_adj):
         if not covered:
             return
         first = covered[0]
+        first["spy_tr_start"] = True     # a new chain: its level is not comparable to the one before
         scale, targets = first["spy"] / adj[first["date"]], [e for e in log if e["date"] >= first["date"]]
     for e in targets:
         if e["date"] in adj:
@@ -140,14 +143,17 @@ def record(s, spy_adj=None):
 
 
 def _tr_run(rows):
-    """(i0, i1): the last unbroken run of at least two entries with a SPY level, or None."""
+    """(i0, i1): the last unbroken run of at least two entries with a SPY level on one
+    chain, or None. A run never reaches back past an entry that started a new chain
+    (spy_tr_start): the level before it came from another anchor, so the ratio across
+    them would be a price move labelled total return."""
     i = len(rows) - 1
     while i > 0:
         if not rows[i].get("spy_tr"):
             i -= 1
             continue
         j = i
-        while j > 0 and rows[j - 1].get("spy_tr"):
+        while j > 0 and rows[j - 1].get("spy_tr") and not rows[j].get("spy_tr_start"):
             j -= 1
         if j < i:
             return j, i
