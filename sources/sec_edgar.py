@@ -979,17 +979,21 @@ def _fresh(x, ladder, at):
 #     so a group takes its largest value, never the sum);
 #   * the aggregate line, when filed on that date and at least the components' sum, is the
 #     reading (it already holds them); otherwise the components' sum is.
-# The date: the newest balance sheet that carries a reading, EXCEPT a PARTIAL one. A date is
-# partial when a line filed on an older date within a year (NONOP_AGGREGATE_WINDOW_DAYS) is
-# missing on it AND its reading is smaller than that older one: the 10-Q re-tagged only some
-# of the lines. A filer that tags LongTermInvestments only in its 10-K and the equity-method
-# line in every 10-Q would otherwise swing from the full line to a third of it each quarter
-# (MSFT with its 2026-03-31 aggregate removed: 33.7B -> 11.1B); a filer with components only
-# swings the same way when a 10-Q drops one component (round 3, review N1/C9: ORCL-style
-# 3.0B equity-method + 0.42B non-marketable read as 3.1B). A date that carries only the
-# current equity-securities leg has no reading at all (the leg is only subtracted); it is
-# skipped, never read as "nothing". Every value in a reading is from that one date; dates
-# are never mixed. Skipped dates are named in the provenance.
+# The date: the newest balance sheet that carries a reading. A date that carries only the
+# current equity-securities leg has no reading (the leg is only subtracted); it is skipped,
+# never read as "nothing". When a line that made up the reading on an older date within a
+# year (NONOP_AGGREGATE_WINDOW_DAYS) is not filed on the newest date at all (a 10-Q that
+# re-tags only some lines), the lines present are read at their newest values and ONLY the
+# missing line is carried forward from its latest date (round 4, review P2; round 3's rule
+# kept the whole older reading, so a sale or an impairment never showed). Of an older
+# aggregate, only the part the newest lines do not hold is carried (MSFT tagging
+# LongTermInvestments only in its 10-K: 11.1B + 9.3B now + the 10-K's 6.5B of other
+# securities). When the newest filing still tags the missing line for its comparative date,
+# the line ended (sold or written off): it is zero now and nothing is carried. Only the
+# lines that make up a reading count (review P1: a debt leg that
+# MarketableSecuritiesNoncurrent subsumes is not missing when only the 10-K tags it). The
+# provenance names every carried or ended line and every skipped date, and a card flag
+# names each carried line with its date and amount (in the filer's currency).
 NONOP_AGGREGATE_TAGS = ("LongTermInvestments",)
 NONOP_EQUITY_METHOD = ("EquityMethodInvestments",
                        "InvestmentsInAffiliatesSubsidiariesAssociatesAndJointVentures",
@@ -1029,13 +1033,67 @@ NONOP_NONE_FILED = "sec: no investment line filed"
 NONOP_CURRENT_ONLY = "sec: only current equity securities filed"
 
 
+# Which lines a reading is made of. Each line covers some of four disjoint holdings; the
+# aggregate covers them all and MarketableSecuritiesNoncurrent covers both securities legs.
+# A line on an older date is "missing" on the newest date only when none of the newest
+# date's filed lines covers it (round 4, review P1: an unused line, such as a debt leg that
+# MarketableSecuritiesNoncurrent subsumes, never makes a date partial).
+_NONOP_COVERS = {
+    "equity-method": frozenset({"equity-method"}),
+    "non-marketable": frozenset({"non-marketable"}),
+    "debt": frozenset({"debt"}),
+    "equity-fv": frozenset({"equity-fv"}),
+    "marketable": frozenset({"debt", "equity-fv"}),
+    "aggregate": frozenset({"equity-method", "non-marketable", "debt", "equity-fv"}),
+}
+_NONOP_KIND_TAGS = {
+    "equity-method": NONOP_EQUITY_METHOD + NONOP_IFRS_EQUITY_METHOD_PARTS,
+    "non-marketable": NONOP_NONMARKETABLE,
+    "debt": NONOP_DEBT_NONCURRENT,
+    "equity-fv": (NONOP_EQUITY_FV_NONCURRENT, NONOP_EQUITY_FV_TOTAL),
+    "marketable": NONOP_MARKETABLE_NONCURRENT,
+    "aggregate": NONOP_AGGREGATE_TAGS,
+}
+
+
 class _NonopReading:
     """The cross holdings filed on one date: `value` (None when the date carries no
-    reading), `lines` (the groups filed, as tag names, for the partial-date test), `used`
-    (the tags the value is made of) and `note` (an aggregate below its components)."""
+    reading), `filed` ({line kind: (value, tags)}, every line filed on the date), `used`
+    (the line kinds the value is made of, in order) and `note` (an aggregate below its
+    components)."""
 
-    def __init__(self, value, lines, used, note=None):
-        self.value, self.lines, self.used, self.note = value, lines, used, note
+    def __init__(self, value, filed, used, note=None):
+        self.value, self.filed, self.used, self.note = value, filed, used, note
+
+    def tags(self, kinds=None):
+        return [self.filed[k][1] for k in (self.used if kinds is None else kinds)]
+
+
+def _nonop_combine(filed):
+    """(value, used kinds, aggregate-below-components amounts or None) from {kind: (value,
+    tags)}: the components are the disjoint lines summed (the securities part is the larger
+    of MarketableSecuritiesNoncurrent and its two legs, never both); the aggregate, when
+    filed and at least the components, is the value instead."""
+    parts, used = [], []
+    for k in ("equity-method", "non-marketable"):
+        if k in filed:
+            parts.append(filed[k][0])
+            used.append(k)
+    split = [k for k in ("debt", "equity-fv") if k in filed]
+    split_sum = sum(filed[k][0] for k in split)
+    if "marketable" in filed and filed["marketable"][0] >= split_sum:
+        parts.append(filed["marketable"][0])
+        used.append("marketable")
+    elif split:
+        parts.append(split_sum)
+        used += split
+    comp = sum(parts) if parts else None
+    if "aggregate" not in filed:
+        return comp, used, None
+    agg = filed["aggregate"][0]
+    if comp is None or agg >= comp:
+        return agg, ["aggregate"], None
+    return comp, used, (agg, comp)
 
 
 def _nonop_reading(vals, date):
@@ -1056,72 +1114,70 @@ def _nonop_reading(vals, date):
             hits.append((sum(v for v, _ in legs), " + ".join(t for _, t in legs)))
         return max(hits) if hits else (None, None)
 
-    used, parts, lines = [], [], set()
-    for name, (v, t) in (("equity-method", equity_method()),
-                         ("non-marketable", group(NONOP_NONMARKETABLE))):
-        if v is not None:
-            parts.append(v)
-            used.append(t)
-            lines.add(t if name == "non-marketable" else "equity-method investments")
+    filed = {}
     eq_fv, eq_tag = at(NONOP_EQUITY_FV_NONCURRENT), NONOP_EQUITY_FV_NONCURRENT
     if eq_fv is None and at(NONOP_EQUITY_FV_TOTAL) is not None:
         cur = at(NONOP_EQUITY_FV_CURRENT)
         eq_fv = max(0, at(NONOP_EQUITY_FV_TOTAL) - (cur or 0))
         eq_tag = NONOP_EQUITY_FV_TOTAL + (" - " + NONOP_EQUITY_FV_CURRENT if cur else "")
-    debt, debt_tag = group(NONOP_DEBT_NONCURRENT)
-    mkt, mkt_tag = group(NONOP_MARKETABLE_NONCURRENT)
-    split = [(v, t) for v, t in ((debt, debt_tag), (eq_fv, eq_tag)) if v is not None]
-    split_sum = sum(v for v, _ in split)
-    lines |= {("equity securities at fair value" if t == eq_tag else t) for _, t in split}
-    if mkt is not None:
-        lines.add(mkt_tag)
-    if mkt is not None and mkt >= split_sum:
-        parts.append(mkt)
-        used.append(mkt_tag)
-    elif split:
-        parts.append(split_sum)
-        used += [t for _, t in split]
-    comp = sum(parts) if parts else None
-    agg, agg_tag = group(NONOP_AGGREGATE_TAGS)
-    if agg is None:
-        return _NonopReading(comp, lines, used)
-    lines.add(agg_tag)
-    if comp is None or agg >= comp:
-        return _NonopReading(agg, lines, [agg_tag])
-    # Review N12: an aggregate below its components cannot hold them all; it may be a
-    # separate line (long-term debt securities beside an equity-method stake). The larger
-    # (the components) is read, and the card says the reading may be a lower bound.
-    note = ("non-operating investments: %s %s is smaller than its components' sum %s on %s - "
-            "the larger (the components) is used; the aggregate may be a separate line, so "
-            "cross holdings may be understated" % (agg_tag, _fmt_amount(agg), _fmt_amount(comp), date))
-    return _NonopReading(comp, lines, used, note)
+    for kind, (v, t) in (("equity-method", equity_method()),
+                         ("non-marketable", group(NONOP_NONMARKETABLE)),
+                         ("debt", group(NONOP_DEBT_NONCURRENT)),
+                         ("equity-fv", (eq_fv, eq_tag)),
+                         ("marketable", group(NONOP_MARKETABLE_NONCURRENT)),
+                         ("aggregate", group(NONOP_AGGREGATE_TAGS))):
+        if v is not None:
+            filed[kind] = (v, t)
+    value, used, small = _nonop_combine(filed)
+    note = None
+    if small:
+        # Review N12: an aggregate below its components cannot hold them all; it may be a
+        # separate line (long-term debt securities beside an equity-method stake). The
+        # larger (the components) is read, and the card says the reading may be a lower bound.
+        note = ("non-operating investments: %s %s is smaller than its components' sum %s on %s - "
+                "the larger (the components) is used; the aggregate may be a separate line, so "
+                "cross holdings may be understated" % (filed["aggregate"][1], _fmt_amount(small[0]),
+                                                       _fmt_amount(small[1]), date))
+    return _NonopReading(value, filed, used, note)
 
 
 def _fmt_amount(v):
-    """A filed amount in the filer's own currency, short: 33.68B, 417M."""
-    return "%.2fB" % (v / 1e9) if abs(v) >= 1e9 else "%.0fM" % (v / 1e6)
+    """A filed amount in the filer's own currency, short: 33.68B, 417M (an amount below
+    one million, as in a hand-built test, in units: 417)."""
+    if abs(v) >= 1e9:
+        return "%.2fB" % (v / 1e9)
+    return "%.0fM" % (v / 1e6) if abs(v) >= 1e6 else "%.0f" % v
 
 
-def _partial_lines(readings, d, valid):
-    """The lines an older full reading within NONOP_AGGREGATE_WINDOW_DAYS had that date `d`
-    lacks, when that older reading is larger (`d` is then partial), else ()."""
-    r = readings[d]
-    for e in valid:
-        if e >= d or _days(e, d) > NONOP_AGGREGATE_WINDOW_DAYS:
-            continue
-        missing = readings[e].lines - r.lines
-        if missing and readings[e].value > r.value:
-            return tuple(sorted(missing))
-    return ()
+def _nonop_ended_lines(x, unit, newest):
+    """The line kinds the newest filing (the accession numbers of the investment facts
+    dated `newest`, +-6 days) tags only for an earlier date, its comparative column: a line
+    the filing still shows for the prior period but no longer for this one was sold or
+    written off (round 4, review P2), so it is zero now, not a line the 10-Q left out."""
+    def facts(tags):
+        for t in tags:
+            node = x.ns.get(t) or {}
+            for e in (node.get("units") or {}).get(unit) or ():
+                if (e.get("end") and not e.get("start") and e.get("val") is not None
+                        and (not x.periodic_only or _periodic(e, x.foreign))):
+                    yield e
+    accns = {e.get("accn") for e in facts(NONOP_INVESTMENT_TAGS)
+             if abs(_days(newest, e["end"])) <= 6 and e.get("accn")}
+    if not accns:
+        return set()
+    return {k for k, tags in _NONOP_KIND_TAGS.items()
+            if any(e.get("accn") in accns and _days(e["end"], newest) > 6 for e in facts(tags))}
 
 
 def _share_of_assets(x, ladder, at):
-    """Cross holdings over total assets on one balance-sheet date (rule above), or None.
+    """Cross holdings over total assets (rule above), or None.
 
-    Sets at.nonop_source to what was read ("<tags> at <date>", plus any newer date it
-    skipped and why), to NONOP_NONE_FILED when the filer has a recent balance sheet but
-    none of the tags at all (review C10), or to NONOP_CURRENT_ONLY when the only line filed
-    is the current equity-securities leg (review N1)."""
+    Sets at.nonop_source to what was read ("<tags> at <date>", any line carried from an
+    older date, any line counted as ended, and any newer date skipped and why), to
+    NONOP_NONE_FILED when the filer has a recent balance sheet but none of the tags in its
+    own currency (review C10), or to NONOP_CURRENT_ONLY when the only line filed is the
+    current equity-securities leg (review N1). A line carried from an older date also
+    raises a card flag that names it and that date (round 4, review P2)."""
     assets_ccy = x.currency("Assets")
     vals = {}
     for t, p in _tag_units(ladder):
@@ -1151,15 +1207,10 @@ def _share_of_assets(x, ladder, at):
         return out
 
     readings = {d: _nonop_reading(matched(d), d) for d in dates}
-    valid = [d for d in dates if readings[d].value is not None]
     skipped, pick = [], None
     for d in dates:
         if readings[d].value is None:
             skipped.append("%s skipped: only %s (a current asset)" % (d, NONOP_EQUITY_FV_CURRENT))
-            continue
-        missing = _partial_lines(readings, d, valid)
-        if missing:
-            skipped.append("%s skipped: partial, no %s" % (d, ", ".join(missing)))
             continue
         pick = d
         break
@@ -1174,11 +1225,56 @@ def _share_of_assets(x, ladder, at):
     a = _fresh(x, ("Assets",), at)
     if not a or a <= 0:
         return None
-    at.nonop_source = "%s at %s" % (" + ".join(r.used), pick) + "".join(
-        "; " + s for s in skipped)
+    value = r.value
+    counted = [(_NONOP_COVERS[k], r.filed[k][0]) for k in r.used]
+    covered = frozenset().union(*(_NONOP_COVERS[k] for k in r.filed))
+    ended = _nonop_ended_lines(x, assets_ccy or "USD", pick)
+    extra, carried = [], []     # provenance parts; card flags for the carried lines
+    for e in dates:
+        re_ = readings[e]
+        if e >= pick or re_.value is None or _days(e, pick) > NONOP_AGGREGATE_WINDOW_DAYS:
+            continue
+        for k in re_.used:
+            cov = _NONOP_COVERS[k]
+            if cov <= covered:
+                continue
+            old, tag = re_.filed[k]
+            if k in ended:
+                extra.append("%s tagged for an earlier date but not at %s in the same filing: "
+                             "counted as 0 (sold or written off)" % (tag, pick))
+                covered |= cov
+                continue
+            overlap = cov & covered
+            part, whole = old, True
+            if overlap:
+                # Only the part of an older aggregate the newest lines do not hold is
+                # carried: the older date's own lines for that part when it filed them,
+                # else what the newer date already counts there.
+                sub_v, sub_used, _ = _nonop_combine(
+                    {j: re_.filed[j] for j in re_.filed if j != k and _NONOP_COVERS[j] <= overlap})
+                if sub_v is not None and frozenset().union(
+                        *(_NONOP_COVERS[j] for j in sub_used)) == overlap:
+                    base = sub_v
+                else:
+                    base = sum(v for c, v in counted if c <= overlap)
+                part, whole = max(0, old - base), False
+            covered |= cov
+            if part <= 0:
+                continue
+            counted.append((cov - overlap, part))
+            value += part
+            label = tag if whole else "rest of %s" % tag
+            extra.append("+ %s %s carried from %s (not tagged at %s)"
+                         % (label, _fmt_amount(part), e, pick))
+            carried.append("non-operating investments: %s %s is carried from the %s balance "
+                           "sheet - the %s filing does not tag that line, so this part may be "
+                           "out of date" % (label, _fmt_amount(part), e, pick))
+    at.nonop_source = "%s at %s" % (" + ".join(r.tags()), pick) + "".join(
+        "; " + s for s in extra + skipped)
     if r.note:
         at.notes.append(r.note)
-    return round(r.value / a, 6)
+    at.notes.extend(carried)
+    return round(value / a, 6)
 
 
 PRIOR_TOLERANCE_DAYS = 45
