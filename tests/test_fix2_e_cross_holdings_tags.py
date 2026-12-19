@@ -118,7 +118,10 @@ def test_no_double_count_with_the_aggregate():
 def test_one_date_never_mixed():
     got = _synthetic({"EquityMethodInvestments": {"2026-03-31": 5_000, "2025-12-31": 4_800},
                       "EquitySecuritiesWithoutReadilyDeterminableFairValueAmount": {"2025-12-31": 2_000}})
-    check(got == 5_000, "the newest date's lines only: 5,000, not 5,000 + an older 2,000", str(got))
+    # round 3 (review N1): 2026-03-31 lacks the non-marketable line and is smaller, so it is
+    # partial; the older full date is read whole, still never 5,000 + an older 2,000
+    check(got == 6_800, "one date's lines only: 2025-12-31's 4,800 + 2,000, not 5,000 + an older 2,000",
+          str(got))
     newer_full = _synthetic({"LongTermInvestments": {"2025-12-31": 6_000},
                              "EquityMethodInvestments": {"2026-03-31": 4_000},
                              "EquitySecuritiesWithoutReadilyDeterminableFairValueAmount": {"2026-03-31": 3_000}})

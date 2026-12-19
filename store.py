@@ -41,7 +41,10 @@ _DEFAULT = {"holdings": {}, "watchlist": [], "facts": {}, "results": {},
             # transactions; once started, holdings and cash are derived from it (domain/ledger)
             "ledger": {},
             # D16: per ticker, the FV, its inputs and the price per refresh day (domain/fv_track)
-            "fv_history": {}}
+            "fv_history": {},
+            # per ticker, values the user set on the dashboard that a refresh applies to the
+            # facts: {TICKER: {field: {value, set_on, reason}}} (domain.facts.OVERRIDE_FIELDS)
+            "overrides": {}}
 
 _PER_TICKER = ("holdings", "facts", "results", "momentum", "rev_snapshots", "rev_surprises",
                "refreshed_at", "skipped")
@@ -193,6 +196,44 @@ def set_revenue_mix(s, ticker, mix):
     a["updated"] = today()
     _apply_assumptions(s)
     return mixes
+
+
+# --- per-ticker overrides (review C17) -------------------------------------- #
+# Kept apart from the per-ticker caches (_PER_TICKER): like a revenue mix, the user's
+# setting outlives a removal or a sold-out holding and applies again if the name returns.
+OVERRIDE_REASON_MAX = 200
+
+
+def set_override(s, ticker, field_name, value, reason=""):
+    """Save a per-ticker override, stamped today. Raises ValueError for an invalid ticker,
+    a field that cannot be overridden or a value it cannot take. Returns the stored entry."""
+    from domain.facts import override_value
+    t = clean_ticker(ticker)
+    if not t:
+        raise ValueError("invalid ticker")
+    v = override_value(field_name, value)
+    store_sync.mark_local_edit()
+    entry = {"value": v, "set_on": today(), "reason": str(reason or "").strip()[:OVERRIDE_REASON_MAX]}
+    s.setdefault("overrides", {}).setdefault(t, {})[field_name] = entry
+    return entry
+
+
+def clear_override(s, ticker, field_name):
+    """Remove one per-ticker override (the default applies again at the next refresh)."""
+    from domain.facts import OVERRIDE_FIELDS
+    if field_name not in OVERRIDE_FIELDS:
+        raise ValueError("no override for %s" % field_name)
+    t = clean_ticker(ticker)
+    store_sync.mark_local_edit()
+    ov = s.setdefault("overrides", {})
+    (ov.get(t) or {}).pop(field_name, None)
+    if t in ov and not ov[t]:
+        del ov[t]
+
+
+def overrides_of(s, ticker):
+    """The stored overrides of one ticker, {field: entry} (empty when none)."""
+    return dict((s.get("overrides") or {}).get(clean_ticker(ticker)) or {})
 
 
 # --- holdings -------------------------------------------------------------- #

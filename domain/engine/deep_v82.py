@@ -3,6 +3,7 @@ DEEP Framework v8.2 engine — implements the DeepEngine contract.
 Free-data limits handled per skill invariant 17 (skip + flag, never fabricate).
 """
 import decimal as _decimal
+import math
 import re
 import datetime
 from typing import NamedTuple, Optional
@@ -18,7 +19,7 @@ from . import scenarios as scenarios_mod
 from . import financial as financial_mod
 from . import uncertainty as uncertainty_mod
 from .contract import DeepEngine, Valuation
-from domain.facts import NONOP_NONE_FILED
+from domain.facts import NONOP_NONE_FILED, NONOP_CURRENT_ONLY
 from sources.damodaran import MARGINAL_TAX_US as _MARGINAL_TAX  # noqa: E402
 
 # Functions read config.ERP / config.ERP_AS_OF at call time so the dashboard's
@@ -173,6 +174,9 @@ def _nci(f):
 NONOP_UNAVAILABLE = ("non-operating investments: SEC data has no investment line the app reads "
                      "(long-term, equity-method, non-marketable equity or noncurrent "
                      "securities) - the equity bridge adds none")
+NONOP_CURRENT_ONLY_NOTE = ("non-operating investments: SEC data files only current equity "
+                           "securities (a current asset, not a cross holding) - the equity "
+                           "bridge adds none")
 
 
 # Damodaran adds cross holdings to the equity bridge only when their income is NOT in the
@@ -219,7 +223,8 @@ def _nonop_note(f, ctype):
     already holds its investments, so it gets neither.
 
     "No line" only when SEC data was read for this field and had none (provenance
-    NONOP_NONE_FILED, review C10 / U5). Stored facts from before the field existed and
+    NONOP_NONE_FILED, review C10 / U5), or that only current equity securities were filed
+    (NONOP_CURRENT_ONLY, round 3 review N1). Stored facts from before the field existed and
     facts not from SEC get no note: nothing looked, so nothing is known to be missing."""
     if ctype is CompanyType.FINANCIAL:
         return
@@ -228,8 +233,11 @@ def _nonop_note(f, ctype):
             _add_flag(f, NONOP_OPERATING)
         return
     if getattr(f, "nonop_investments_to_assets", None) is None:
-        if (getattr(f, "provenance", None) or {}).get("nonop_investments_to_assets") == NONOP_NONE_FILED:
+        src = (getattr(f, "provenance", None) or {}).get("nonop_investments_to_assets")
+        if src == NONOP_NONE_FILED:
             _add_flag(f, NONOP_UNAVAILABLE)
+        elif src == NONOP_CURRENT_ONLY:
+            _add_flag(f, NONOP_CURRENT_ONLY_NOTE)
     elif _nonop(f) > 0:
         _add_flag(f, (f"non-operating investments ${_nonop(f)/1e9:.2f}B (book, "
                       f"{f.nonop_investments_to_assets*100:.1f}% of total assets) added to "
@@ -3222,11 +3230,27 @@ def _young_margin_year(f):
     y = getattr(f, "young_margin_year", None)
     if y is None:
         return young_dcf.MARGIN_YEAR_DEFAULT
-    if isinstance(y, bool) or not isinstance(y, (int, float)) or y != int(y) or not 1 <= y <= 10:
+    # math.isfinite first: int(nan) / int(inf) raised and removed the young DCF (review N11)
+    if (isinstance(y, bool) or not isinstance(y, (int, float)) or not math.isfinite(y)
+            or y != int(y) or not 1 <= y <= 10):
         _add_flag(f, (f"young DCF: margin-target year {y!r} is not a year 1-10 - "
                       f"year {young_dcf.MARGIN_YEAR_DEFAULT} used"))
         return young_dcf.MARGIN_YEAR_DEFAULT
     return int(y)
+
+
+def _young_margin_year_src(f, year):
+    """Where the margin-target year in use came from, for the card (review C17):
+    {"kind": "override", "set_on", "reason"} when it is the user's override,
+    {"kind": "facts"} when the facts carried it otherwise, {"kind": "default"} for 10
+    (with "refused" when a value was there but could not be used)."""
+    ov = (getattr(f, "overrides", None) or {}).get("young_margin_year")
+    raw = getattr(f, "young_margin_year", None)
+    if raw is not None and year == raw and not isinstance(raw, bool):
+        if isinstance(ov, dict) and ov.get("value") == year:
+            return {"kind": "override", "set_on": ov.get("set_on"), "reason": ov.get("reason") or ""}
+        return {"kind": "facts"}
+    return {"kind": "default", **({"refused": repr(raw)} if raw is not None else {})}
 
 
 def _young_company_anchor(f, cap, fcff, gr, dil_rate, pi, own_target=None):
@@ -3261,6 +3285,7 @@ def _young_company_anchor(f, cap, fcff, gr, dil_rate, pi, own_target=None):
             growth_rows=ntm_rebase(f, f.rev_growth_path or []),
             margin_cap=peak_line(cyc) if cyc is not None else None,
             margin_year=_young_margin_year(f))
+        ydcf["inputs"]["margin_year_src"] = _young_margin_year_src(f, ydcf["inputs"]["margin_year"])
     except Exception as e:          # a young-company model must never kill a row
         _add_flag(f, f"young-company DCF unavailable ({type(e).__name__})")
     if (ydcf and own_target is not None and ydcf.get("model")

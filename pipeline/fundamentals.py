@@ -15,7 +15,7 @@ from sources import sec_edgar, sec_gap, yahoo, fmp, finnhub, alphavantage, damod
 from domain import pricing
 from domain import fv_outlier
 from domain import fiscal_quarter
-from domain.facts import FinancialFacts
+from domain.facts import FinancialFacts, apply_overrides
 from domain.engine import get_engine
 from pipeline import (normalize, rev_track, consensus, surprise_backfill,
                       dataquality, batch)
@@ -45,13 +45,16 @@ def refresh_implied_erp():
         log.warning("implied ERP refresh failed: %s", e)
 
 
-def analyze(ticker, rf, fmp_key="", rf_live=True, roc_table=None, quota_left=None, prev=None):
+def analyze(ticker, rf, fmp_key="", rf_live=True, roc_table=None, quota_left=None, prev=None,
+            overrides=None):
     """Fetch -> normalize -> validate -> engine. Returns (facts, valuation, fmp_calls).
     NETWORK ONLY, never touches the store, safe to run outside store.LOCK.
 
     `quota_left` is a batch.Budget for the OPTIONAL FMP spend (the stale-financials
     fallback); None = unlimited (single-ticker paths). `prev` is the ticker's facts
-    dict from the last refresh (read-only), for the 30-day last-good consensus."""
+    dict from the last refresh (read-only), for the 30-day last-good consensus.
+    `overrides` is the ticker's stored per-ticker overrides {field: entry} (read-only),
+    put on the facts before the engine runs (review C17)."""
     t = ticker.upper().strip()
     cik, name = resolve_cik(t)
     sec_cf = sec_edgar.fetch_companyfacts(
@@ -98,6 +101,7 @@ def analyze(ticker, rf, fmp_key="", rf_live=True, roc_table=None, quota_left=Non
     _plan_refusal_flags(ff, t, fmp_key)
     _own_pe_percentile(ff, t)
     finish.finish(ff, t, rf, roc_table, filing_mix=lambda: _auto_revenue_mix(ff, t, cik))
+    apply_overrides(ff, overrides)
     val = get_engine().evaluate(ff, rf=rf)
     return ff, val, fmp_calls
 
@@ -806,13 +810,14 @@ def compute_peer_medians(fetched):
 
 
 def fetch_fundamentals(tickers, fmp_key="", quota_used=0, quota_cap=250, prev_facts=None,
-                       prev_results=None, refreshed_at=None):
+                       prev_results=None, refreshed_at=None, overrides=None):
     """NETWORK PHASE, run OUTSIDE store.LOCK. Tickers are analysed in parallel:
     analyze() is network+pure, the SEC throttle is global, and the FMP quota is
     partitioned up front. Returns (fetched {ticker: (FinancialFacts, Valuation)},
     errors, fmp_calls, rf_pct, rf_live). `prev_facts` {ticker: facts dict} is the
     store's last refresh, read-only, for the 30-day last-good consensus; `prev_results`
-    the same for the weekly peer fit."""
+    the same for the weekly peer fit; `overrides` {ticker: {field: entry}} the store's
+    per-ticker overrides (review C17), applied to each ticker's facts."""
     rf, rf_live = yahoo.fetch_treasury_10y()
     refresh_implied_erp()
     roc = fetch_roc_table()
@@ -822,10 +827,11 @@ def fetch_fundamentals(tickers, fmp_key="", quota_used=0, quota_cap=250, prev_fa
     todo, errors = batch.partition_by_quota(tickers, cost, quota_used, quota_cap)
     # whatever the guaranteed spend does not claim, the optional fallback may draw on
     spare = batch.Budget(max(0, batch.usable_quota(quota_used, quota_cap) - len(todo) * cost)) if fmp_key else None
-    prev_facts = prev_facts or {}
+    prev_facts, overrides = prev_facts or {}, overrides or {}
     futs = batch.run_parallel(
         lambda t: analyze(t, rf, fmp_key, rf_live, roc, spare,
-                          **({"prev": prev_facts[t]} if prev_facts.get(t) else {})), todo)
+                          **({"prev": prev_facts[t]} if prev_facts.get(t) else {}),
+                          **({"overrides": overrides[t]} if overrides.get(t) else {})), todo)
     for t in todo:
         try:
             ff, val, c = futs[t].result()
