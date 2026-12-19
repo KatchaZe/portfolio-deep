@@ -131,7 +131,9 @@ def test_the_screen_names_the_log_normal_model():
     src = open(os.path.join(ROOT, "static", "js", "risk.js"), encoding="utf-8").read()
     check("สมมุติ normal จาก vol" not in src, "no 'normal' parametric left on the screen")
     check(src.count("สมมุติ log-normal จาก vol") == 5, "every parametric note says log-normal")
-    check(len(re.findall(r"ขยาย log return เป็น", src)) == 2, "both historical notes say log return")
+    # round 5: the Historical note says the mean scales with the days and the spread with √
+    check("และความผันผวนคูณ" in src and "ขยายความผันผวนของ log return" in src,
+          "both historical notes say how the log return is stretched")
 
 
 if __name__ == "__main__":
