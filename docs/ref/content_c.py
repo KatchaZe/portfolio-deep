@@ -87,7 +87,7 @@ RISK = S("risk", "Risk Desk", "อยู่ในแท็บ Allocation · Capi
     "ผลตอบแทนช่วงนี้ · Vol (ต่อปี) · Hist VaR 95% · Max drawdown แบบ USD เทียบ THB",
     calc="r_THB = (1 + r_USD)(1 + Δ USD/THB) − 1 · corr(พอร์ต, USD/THB)",
     read="corr ติดลบ = บาทมักอ่อนตอนหุ้นสหรัฐลง ช่วยรองรับขาดทุน · Hist VaR 95% ระยะตาม Horizon เหมือนส่วน 5 (ขยายด้วย √(252 × ปี)) · มีตัวที่ไม่มีประวัติราคาเลย = Hist VaR 95% ไม่แสดง (ถ้าคิด ตัวนั้นจะถูกนับเป็นเงินสด) ชื่ออยู่ในบรรทัด Hist VaR ไม่แสดง · ตัวที่แค่ประวัติสั้นไม่ทำให้ซ่อน แต่ช่วงร่วมที่ไม่ถึง 60 วันคิด Hist VaR ไม่ได้ (—)",
-    covers=("Hist VaR ไม่แสดง:", "USD", "THB", "ผลตอบแทนช่วงนี้", "Vol (ต่อปี)", "Hist VaR 95%", "Max drawdown")),
+    covers=("Hist VaR ไม่แสดง:", "USD", "THB", "ผลตอบแทนช่วงนี้", "Vol (ต่อปี)", "Hist VaR 95%…", "Max drawdown")),
   E("suitability", "6 · Suitability", "แสดงผล", "Risk Desk ส่วน 6",
     "drawdown ที่ผูกพัน (แย่สุดจาก stress หรือ −VaR99) เทียบ Max loss ที่รับได้",
     rule="drawdown ≥ −Max loss = ภายในระดับที่รับได้ ✅ · ต่ำกว่า = เกินระดับที่รับได้ ⛔ (FINDING หลัก)",
