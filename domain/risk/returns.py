@@ -97,6 +97,41 @@ def align_on_dates(rdata, tickers):
     return aligned, "dates"
 
 
+def _weekday_before(iso):
+    import datetime as _dt
+    d = _dt.date.fromisoformat(iso[:10]) - _dt.timedelta(days=1)
+    while d.weekday() >= 5:
+        d -= _dt.timedelta(days=1)
+    return d.isoformat()
+
+
+def compound_onto(returns, dates, calendar):
+    """A return series moved onto the trading days in `calendar` by COMPOUNDING: each
+    calendar day d_k gets prod(1 + r) - 1 over the series' days in (d_{k-1}, d_k], so a
+    7-day asset's Saturday and Sunday moves land in Monday's return instead of being
+    dropped (review N3). The first calendar day collects the days since the weekday
+    before it; days after the last calendar day are left out (their move belongs to a
+    trading day that has not happened yet). Returns (returns, dates) on the calendar days
+    the series reaches. Only for RETURN series: a level change (a yield in bps) adds, it
+    does not compound. A series whose dates do not match its returns comes back unchanged."""
+    import bisect
+    returns, dates = list(returns or []), list(dates or [])
+    cal = sorted(set(calendar or []))
+    if not cal or not dates or len(dates) != len(returns):
+        return returns, dates
+    start = _weekday_before(cal[0])
+    growth = {}
+    for r, d in zip(returns, dates):
+        if r is None or d <= start:
+            continue
+        k = bisect.bisect_left(cal, d)
+        if k >= len(cal):
+            continue
+        growth[cal[k]] = growth.get(cal[k], 1.0) * (1.0 + r)
+    out = sorted(growth)
+    return [growth[d] - 1.0 for d in out], out
+
+
 def align_pair(a_rets, a_dates, b_rets, b_dates):
     """Two return series restricted to the dates they SHARE -> (a, b). Falls back to the
     common tail when either side has no dates (or dates of the wrong length)."""

@@ -31,7 +31,7 @@ def test_a_new_listing_names_itself_and_its_day_count():
     assert LEAD + "Parametric VaR 95%" in html, html
     assert "เพราะ ช่วงที่ทุกตัวมีราคาร่วมกันมี 130 วัน (NEW มีประวัติราคา 130 วัน)" in html, html
     assert "อย่างน้อย 120 วัน" not in html and "เทียบ: parametric" not in html, html
-    assert ">Bootstrap (130 วัน)</th>" in html, html          # kept, as a comparison
+    assert ">Bootstrap 1 ปี (ข้อมูล 130 วัน)</th>" in html, html   # kept, as a comparison (V1 label)
 
 
 def test_no_history_says_so_and_shows_no_cash_counted_var():
@@ -39,7 +39,8 @@ def test_no_history_says_so_and_shows_no_cash_counted_var():
         return
     html = _html(["AAA", "BBB", "CCC", "NOHIST"], _rets())
     assert "NOHIST ไม่มีประวัติราคา" in html and "นับเป็นเงินสด" in html, html
-    assert ">Bootstrap (" not in html and ">Historical (" not in html, html
+    assert '<th scope="row" class="l">Bootstrap' not in html, html
+    assert '<th scope="row" class="l">Historical' not in html, html
 
 
 def test_a_bootstrap_error_is_not_called_short_history():
@@ -61,7 +62,7 @@ def test_the_headline_tile_is_led_once():
     assert html.count(LEAD) == 1 and LEAD + "Bootstrap VaR 95% (1 ปี)" in html, html
     lead = html[html.index('<div class="kpi" style="border:2px solid var(--bear)">'):]
     assert 'style="font-size:var(--t-xl)"' in lead[:400], lead[:400]
-    assert "เทียบวิธีอื่น (ไม่ใช่ตัวเลขหลัก)" in html and ">Parametric</th>" in html, html
+    assert "เทียบวิธีอื่น (ไม่ใช่ตัวเลขหลัก) · ระยะ 1 ปี" in html and ">Parametric 1 ปี</th>" in html, html
     assert ">Parametric VaR 95%</span>" not in html, html       # no second row of equal tiles
 
 

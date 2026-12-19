@@ -70,7 +70,7 @@ def test_a_7_day_vol_is_measured_on_trading_days_in_the_pairwise_path():
     tk = ["AAA", "BBB", "BTC-USD", "NEW"]
     _cov, mode, tag, _px, _n, raw, shrink = risk_report._covariance(_rdata(tk), tk, None)
     assert mode == "realized" and "pairwise: NEW 100 วัน · ตัวอื่น 400 วัน" in tag and "BTC-USD" not in tag, tag
-    btc = [r for r, d in zip(*SERIES["BTC-USD"]) if d in set(WK)]
+    btc = riskeng.compound_onto(*SERIES["BTC-USD"], WK)[0]      # weekends compounded (N3)
     i = tk.index("BTC-USD")
     assert abs(raw[i][i] - riskeng.annualized_vol(btc) ** 2) < 1e-12, (raw[i][i], btc[:3])
     assert shrink["short"]["tickers"] == ["NEW"], shrink
