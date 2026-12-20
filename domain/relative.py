@@ -247,9 +247,13 @@ def implied(model, target, net_debt, shares):
            "target_growth": None if target.get("growth") is None else round(target["growth"], 4),
            "implied_ev_sales": round(mult, 3),
            "value_regression": None, "value_median": None, "flags": flags}
+    # Round 7 (live check): a fit read outside the peers' own range is a guess about
+    # firms the panel does not hold. HIMS at margin -7.1% against peers from about 0%
+    # read 0.02x and "7,506% dearer than the group". No value or premium from it.
+    out["extrapolated"] = bool(flags)
     if mult <= 0:
         flags.append("the fit implies a non-positive multiple at this margin")
-    else:
+    elif not out["extrapolated"]:
         out["value_regression"] = round(per_share(mult), 2)
     out["value_median"] = round(per_share(model["peer_median_ev_sales"]), 2)
     for k in ("value_regression", "value_median"):
