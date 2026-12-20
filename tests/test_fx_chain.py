@@ -126,3 +126,8 @@ def test_c7_growth_disagrees_with_the_records_own_last_year():
     assert "fx_path_vs_record" in _codes(ff)
     ff.rev_growth_path = [[5473 / 3809.05 - 1, 22]]
     assert "fx_path_vs_record" not in _codes(ff)
+
+
+if __name__ == "__main__":
+    from tests._harness import run_suite
+    run_suite(globals(), "ALL test_fx_chain PASSED")

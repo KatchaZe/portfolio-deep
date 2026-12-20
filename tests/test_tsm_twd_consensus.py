@@ -104,3 +104,8 @@ def test_fmp_record_carries_twd_and_is_converted_for_per_share():
     assert rec.currency == "TWD"
     usd = to_price_currency(rec, fu.rate_to_usd(ff, rec.currency))
     assert abs(usd.years[1].eps.mean - 220.0 * RATE) < 1e-6
+
+
+if __name__ == "__main__":
+    from tests._harness import run_suite
+    run_suite(globals(), "ALL test_tsm_twd_consensus PASSED")

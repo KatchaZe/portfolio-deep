@@ -70,3 +70,8 @@ def test_no_cross_check_for_a_full_clean_window_or_a_non_cyclical(monkeypatch):
     assert E.cycle_cross_check(_F()) is None
     monkeypatch.setattr(E, "cycle_of", lambda f: None)
     assert E.cycle_cross_check(_F()) is None
+
+
+if __name__ == "__main__":
+    from tests._harness import run_suite
+    run_suite(globals(), "ALL test_d39_cyclical PASSED")
