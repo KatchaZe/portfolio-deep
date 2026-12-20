@@ -41,6 +41,26 @@ def isolate_store():
     return path
 
 
+def full_store(path=None):
+    """The user's store at `path` (data/portfolio.json by default) when it is a whole
+    store, else None. Suites that also check an invariant on the real store read it only
+    through this: a missing, partial or old-shaped file (a sample with holdings as a list,
+    no facts or results) is skipped with a note, never a failure of the suite."""
+    path = path or REAL_STORE
+    if not os.path.exists(path):
+        return None
+    try:
+        with open(path, encoding="utf-8") as fh:
+            s = json.load(fh)
+    except ValueError:
+        print("  SKIP real-store check: %s is not JSON" % path)
+        return None
+    if not (isinstance(s, dict) and all(isinstance(s.get(k), dict) for k in ("holdings", "facts", "results"))):
+        print("  SKIP real-store check: %s is not a whole store (holdings, facts, results)" % path)
+        return None
+    return s
+
+
 def check(ok, label, detail=""):
     print(("  ok   " if ok else "  FAIL ") + label + (("  -> " + detail) if detail and not ok else ""))
     if not ok:

@@ -126,11 +126,12 @@ def test_cell_matches_line_on_every_stored_holding():
     from pipeline import portfolio
     path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                         "data", "portfolio.json")
-    if not os.path.exists(path):
+    from tests._harness import full_store
+    stored = full_store(path)
+    if stored is None:
         print("  SKIP: no stored portfolio")
         return
-    with open(path, encoding="utf-8") as fh:
-        rows = portfolio.view(json.load(fh))["rows"]
+    rows = portfolio.view(stored)["rows"]
     bad = [r["ticker"] for r in rows
            if r.get("action") and not (r.get("advice") or "").endswith(advice.ACTIONS[r["action"]])]
     assert not bad, bad

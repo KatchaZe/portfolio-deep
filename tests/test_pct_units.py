@@ -28,10 +28,10 @@ def _js():
 
 
 def _drawer_rows():
-    if not os.path.exists(peer.STORE):
+    from tests._harness import full_store
+    s = full_store(peer.STORE)
+    if s is None:
         return {}
-    with open(peer.STORE, encoding="utf-8") as fh:
-        s = json.load(fh)
     out = {}
     for t, r in (s.get("results") or {}).items():
         out[t] = rows_mod.valuation_row(t, (s.get("facts") or {}).get(t) or {}, r, {}, {},

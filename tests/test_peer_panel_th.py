@@ -130,15 +130,15 @@ def test_the_marker_fires_on_an_unmapped_reason():
 
 
 def _store_cases():
-    if not os.path.exists(R.STORE):
+    from tests._harness import full_store
+    s = full_store(R.STORE)
+    if s is None:
         return {}
     import config
     from tools import panel_probe
     from pipeline import peers
     import datetime as dt
     from types import SimpleNamespace
-    with open(R.STORE, encoding="utf-8") as fh:
-        s = json.load(fh)
     u = panel_probe._offline_universe(config.CACHE_DIR) if os.path.exists(
         os.path.join(config.CACHE_DIR, "damodaran_indname.json")) else None
     cases = {}
