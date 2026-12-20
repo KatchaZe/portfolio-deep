@@ -567,9 +567,15 @@ def _targets(tickers, cov, weights, value, sizing, cash_frac, total):
         return {"status": "error", "note": f"targets error: {type(e).__name__}"}
 
 
-def _after_rebalance(reb, tickers, cov, betas, sectors, industries=None):
+def _after_rebalance(reb, tickers, cov, betas, sectors, industries=None, replay_got=None):
     """Post-trade re-validation on the proposed weights (same covariance). Weights are
-    of the whole portfolio, so vol and stress are total-portfolio numbers."""
+    of the whole portfolio, so vol and stress are total-portfolio numbers.
+
+    The worst stress after the trades is read the way "Severe drawdown now" is: the
+    hypothetical scenarios plus the historical episodes REPLAYED on what each holding did
+    (`replay_got`, the window returns _replay fetched for today's book). It used to take
+    the beta x market version of the episodes, so the -54.7% after vs -49.4% now on the
+    live desk (2026-12-20) compared two methods, not two books."""
     if reb["no_trade"]:
         return None
     pw = reb["proposed_weights"]
@@ -586,8 +592,8 @@ def _after_rebalance(reb, tickers, cov, betas, sectors, industries=None):
         "top_risk": (a_rc[0]["ticker"] if a_rc else None),
         "stress_worst_pct": min([r["loss_pct"] for r in
                                  riskeng.stress_test(proposed, betas, sectors, industries=industries)
-                                 + riskeng.stress_test(proposed, betas, sectors, scenarios=riskeng.HISTORICAL,
-                                                       industries=industries)], default=None),
+                                 + riskeng.historical_replay(proposed, replay_got or {}, betas, sectors,
+                                                             industries=industries or {})], default=None),
     }
 
 
@@ -794,14 +800,15 @@ def _crisis(cov, tickers, asset_class, fetch_long):
 
 
 def _replay(w_total, betas, sectors, industries, fetch_window):
-    """Historical episodes replayed on what each holding (or its sector ETF) did."""
+    """Historical episodes replayed on what each holding (or its sector ETF) did.
+    Returns (rows, window returns); the returns are reused for the book after the trades."""
     proxies = {riskeng.proxy_for(sectors.get(t), industries.get(t)) for t in w_total} - {None}
     try:
         got = replay.window_returns(list(w_total) + sorted(proxies), fetch=fetch_window)
     except Exception as e:
         log.warning("historical replay data unavailable (beta x market used): %s", e)
         got = {}
-    return riskeng.historical_replay(w_total, got, betas, sectors, industries=industries)
+    return riskeng.historical_replay(w_total, got, betas, sectors, industries=industries), got
 
 
 def _factor_exposure(weights, long_series, rdata, fetch_factors):
@@ -886,7 +893,7 @@ def build(s, fmp_key, quota_used, quota_cap, tolerance_pct, horizon_years,
     rate_risk, pricing_assets = _rate_risk(rdata, tickers, w_total, asset_class)
 
     stress = riskeng.stress_test(w_total, betas, sectors, industries=book.industries)
-    historical = _replay(w_total, betas, sectors, book.industries or {}, fetch_window)
+    historical, replay_got = _replay(w_total, betas, sectors, book.industries or {}, fetch_window)
     port_vol_total = port_vol * (1 - cash_frac)
     # log-normal on the invested book, cash held (review W1): bounded at 100% at any horizon
     var_param = riskeng.var_cvar(port_vol, horizon_years, invested=1 - cash_frac)
@@ -914,7 +921,7 @@ def build(s, fmp_key, quota_used, quota_cap, tolerance_pct, horizon_years,
     if reb["status"] != "ok":
         reb["note"] = targets.get("note") or "targets unavailable"
     reb["vol_now_pct"] = round(port_vol_total * 100, 1) if port_vol else None
-    after = _after_rebalance(reb, tickers, cov, betas, sectors, book.industries)
+    after = _after_rebalance(reb, tickers, cov, betas, sectors, book.industries, replay_got)
 
     try:                                # the Correlation tab must NEVER break the payload
         correlation = _correlation(rdata, tickers, weights, book, cov_raw, cov_c,

@@ -196,7 +196,8 @@ def bootstrap_var(port_returns, horizon_years=1.0, sims=BOOT_SIMS, block=BOOT_BL
 
     Scaling a one-day percentile by sqrt(252 * horizon) assumes days are independent;
     real losses cluster (a bad week follows a bad week). A block bootstrap keeps that:
-    each simulated year is stitched from random runs of `block` consecutive real days,
+    each simulated year is stitched from random runs of `block` consecutive real days
+    (circular, so every day is equally likely),
     compounded, and the loss quantiles are read from `sims` such years. The days are
     demeaned first: the window's own drift (a bull run, a bear market) is luck, not
     risk, and would otherwise move the VaR by the window's return. Seeded, so the same
@@ -216,14 +217,17 @@ def bootstrap_var(port_returns, horizon_years=1.0, sims=BOOT_SIMS, block=BOOT_BL
     mu = sum(rs) / n
     rs = [r - mu for r in rs]
     rng = random.Random(seed)
-    starts = n - block + 1
+    # Circular blocks: a block may run off the end and wrap to the start, so every day
+    # is drawn equally often. Without the wrap the first and last block-1 days are
+    # drawn less, the sampled mean is no longer the demeaned zero, and the window's
+    # uneven drift leaks back in as a bias in the median and the VaR.
     out = []
     for _ in range(sims):
         g, left = 1.0, days
         while left > 0:
-            k = rng.randrange(starts)
-            for r in rs[k:k + min(block, left)]:
-                g *= max(0.0, 1 + r)        # a demeaned day below -100% is still -100%
+            k = rng.randrange(n)
+            for i in range(min(block, left)):
+                g *= max(0.0, 1 + rs[(k + i) % n])   # a demeaned day below -100% is still -100%
             left -= block
         out.append(invested * (g - 1))
     out.sort()

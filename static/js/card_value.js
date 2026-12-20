@@ -445,13 +445,15 @@ function relativeScatter(x){
   if(c.length)s+=`<line x1="${X(mn)}" y1="${clipY(line(mn))}" x2="${X(mx)}" y2="${clipY(line(mx))}" stroke="var(--accent)" stroke-dasharray="5 4" stroke-width="1.5"/>`;
   const labs=[];
   pts.forEach(p=>{const e=X(p.margin)>W-70;s+=`<circle cx="${X(p.margin)}" cy="${Y(p.ev_sales)}" r="4" fill="var(--muted)"><title>${esc(p.symbol)} · margin ${(p.margin*100).toFixed(1)}% · EV/Sales ${p.ev_sales.toFixed(2)}×</title></circle>`;labs.push({x:X(p.margin)+(e?-6:6),y:Y(p.ev_sales)+4,px:X(p.margin),py:Y(p.ev_sales),a:e?'end':'start',t:p.symbol});});
-  if(r.implied_ev_sales!=null&&r.target_ev_sales!=null)s+=`<line x1="${X(r.target_margin)}" x2="${X(r.target_margin)}" y1="${Y(r.implied_ev_sales)}" y2="${Y(r.target_ev_sales)}" stroke="var(--ink)" stroke-dasharray="2 2"/><circle cx="${X(r.target_margin)}" cy="${Y(r.implied_ev_sales)}" r="5" fill="none" stroke="var(--accent)" stroke-width="2"/>`;
+  // a fit read outside the peers' range (r.extrapolated) gives no group level: no circle, no premium
+  const ext=!!r.extrapolated||(r.flags||[]).some(f=>/extrapolated/.test(f));
+  if(!ext&&r.implied_ev_sales!=null&&r.target_ev_sales!=null)s+=`<line x1="${X(r.target_margin)}" x2="${X(r.target_margin)}" y1="${Y(r.implied_ev_sales)}" y2="${Y(r.target_ev_sales)}" stroke="var(--ink)" stroke-dasharray="2 2"/><circle cx="${X(r.target_margin)}" cy="${Y(r.implied_ev_sales)}" r="5" fill="none" stroke="var(--accent)" stroke-width="2"/>`;
   if(r.target_ev_sales!=null){const e=X(r.target_margin)>W-70;s+=`<circle cx="${X(r.target_margin)}" cy="${Y(r.target_ev_sales)}" r="6.5" fill="var(--accent)"/>`;labs.unshift({x:X(r.target_margin)+(e?-10:10),y:Y(r.target_ev_sales)+4,a:e?'end':'start',t:x.ticker,c:'strong'});}
   s+=placeLabels(labs);
-  const gap=r.implied_ev_sales&&r.target_ev_sales?(r.target_ev_sales/r.implied_ev_sales-1)*100:null;
+  const gap=!ext&&r.implied_ev_sales&&r.target_ev_sales?(r.target_ev_sales/r.implied_ev_sales-1)*100:null;
   return svgChart(W,H,`กราฟกระจาย EV/Sales กับ operating margin ของ peer ${pts.length} ตัว เทียบ ${x.ticker}`,s)
-    +`<div style="font-size:var(--t-sm)">กลุ่มให้ EV/Sales <b class="num">${nf(r.implied_ev_sales,2)}×</b> ที่ margin <span class="num">${nf(r.target_margin*100,1)}%</span>${hasG?` และ growth <span class="num">${nf((r.target_growth||0)*100,1)}%</span>`:''} → ราคาเทียบกลุ่ม <b class="num">${usd(r.value_regression)}</b> · ${esc(x.ticker)} ซื้อขายที่ <b class="num">${nf(r.target_ev_sales,2)}×</b>${gap!=null?` <span class="${upcls(-gap)}">(${gap>=0?'แพงกว่า':'ถูกกว่า'}กลุ่ม ${nf(Math.abs(gap),0)}%)</span>`:''}</div>
-    <p class="note" style="margin:0">จุดทึบ = ${esc(x.ticker)} ตอนนี้ · วงกลม = ระดับที่เส้นกลุ่มให้ · เส้นประ = ถดถอยของ peer${hasG?' ที่ growth ของ '+esc(x.ticker):''}</p>`;
+    +(ext?`<div style="font-size:var(--t-sm)">${esc(x.ticker)} ซื้อขายที่ EV/Sales <b class="num">${nf(r.target_ev_sales,2)}×</b> ที่ margin <span class="num">${nf(r.target_margin*100,1)}%</span>${hasG?` และ growth <span class="num">${nf((r.target_growth||0)*100,1)}%</span>`:''} · <span class="warnc">อยู่นอกช่วงของ peer เส้นกลุ่มจึงใช้เทียบราคาไม่ได้</span></div>`:`<div style="font-size:var(--t-sm)">กลุ่มให้ EV/Sales <b class="num">${nf(r.implied_ev_sales,2)}×</b> ที่ margin <span class="num">${nf(r.target_margin*100,1)}%</span>${hasG?` และ growth <span class="num">${nf((r.target_growth||0)*100,1)}%</span>`:''} → ราคาเทียบกลุ่ม <b class="num">${usd(r.value_regression)}</b> · ${esc(x.ticker)} ซื้อขายที่ <b class="num">${nf(r.target_ev_sales,2)}×</b>${gap!=null?` <span class="${upcls(-gap)}">(${gap>=0?'แพงกว่า':'ถูกกว่า'}กลุ่ม ${nf(Math.abs(gap),0)}%)</span>`:''}</div>`)
+    +`<p class="note" style="margin:0">จุดทึบ = ${esc(x.ticker)} ตอนนี้ ·${ext?'':' วงกลม = ระดับที่เส้นกลุ่มให้ ·'} เส้นประ = ถดถอยของ peer${hasG?' ที่ growth ของ '+esc(x.ticker):''}</p>`;
 }
 function relativePanel(x){
   const r=x.relative; if(!r)return '';
@@ -467,7 +469,7 @@ function relativePanel(x){
   const eq=`EV/Sales = ${m.coef[0]} ${m.coef[1]>=0?'+':'−'} ${Math.abs(m.coef[1])}×margin${m.terms.includes('growth')?` ${m.coef[2]>=0?'+':'−'} ${Math.abs(m.coef[2])}×growth`:''}`;
   const weak=m.weak?` ${chip('fit อ่อน','--warn','R² ต่ำ หรือ peer น้อย — อ่านอย่างระวัง')}`:'';
   const rowsP=(m.peers||[]).map(p=>`<tr title="${esc((p.source==='fmp'?'จากรายชื่อ FMP · ':'จากรายชื่อ Damodaran · ')+(p.sic?'SIC '+p.sic[0]+' '+(p.sic[1]||''):'SIC ไม่ทราบ')+(p.addback?' · บวกคืนรายการพิเศษ '+(p.addback*100).toFixed(1)+'% ของรายได้':''))}"><td class="l">${esc(p.symbol)}${p.addback?'*':''}${p.source==='fmp'?'<sup>f</sup>':''}</td><td class="n">${p.ev_sales.toFixed(1)}×</td><td class="n">${pct(p.margin)}</td><td class="n">${pct(p.growth)}</td></tr>`).join('');
-  const tgt=r.target_ev_sales!=null?`<tr class="tot"><td class="l">${esc(x.ticker)}</td><td class="n">${r.target_ev_sales.toFixed(1)}× <span class="note">→ ${r.implied_ev_sales}×</span></td><td class="n">${pct(r.target_margin)}</td><td class="n">${pct(r.target_growth)}</td></tr>`:'';
+  const tgt=r.target_ev_sales!=null?`<tr class="tot"><td class="l">${esc(x.ticker)}</td><td class="n">${r.target_ev_sales.toFixed(1)}×${r.extrapolated||(r.flags||[]).some(f=>/extrapolated/.test(f))||r.implied_ev_sales==null?'':` <span class="note">→ ${r.implied_ev_sales}×</span>`}</td><td class="n">${pct(r.target_margin)}</td><td class="n">${pct(r.target_growth)}</td></tr>`:'';
   const flags=(r.flags||[]).concat(r.target_excluded?[r.target_excluded]:[]).concat(m.industry_note?[m.industry_note]:[]).map(f=>`<div class="note warnc">${esc(f)}</div>`).join('');
   return `<div class="box"><h3>Relative · EV/Sales เทียบ margin ของกลุ่ม <span class="note">n=${m.n} · R² ${m.r2??'–'}</span>${weak}</h3>
     ${relativeScatter(x)}
