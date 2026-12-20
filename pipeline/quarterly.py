@@ -41,6 +41,12 @@ GAP_DAYS = (80, 100)             # consecutive fiscal quarters
 FY_MATCH_DAYS = 10               # the AV window must end on the filed fiscal year end
 REVENUE_TOL, FIELD_TOL, YAHOO_TOL = 0.01, 0.05, 0.02
 SPIKE = 1.5
+# Round 9 (plan step 3): a quarter of interest expense or D&A that is negative, or above
+# LINE_SPIKE x the median of the other three, is a booking artefact, not a run rate (NVO:
+# D&A Q2 2026 DKK 10.3B against ~3.6B around it, interest Q4 2025 -8.37, D&A Q4 2024 -5.36).
+# The TTM of that line is not used; the filed fiscal-year figure stands in, with a note.
+LINE_SPIKE = 2.0
+CHECKED_LINES = ("interestExpense", "depreciationDepletionAndAmortization")
 
 INCOME = {"revenue": "totalRevenue", "operating_income": "operatingIncome",
           "net_income": "netIncome", "income_before_tax": "incomeBeforeTax",
@@ -124,6 +130,23 @@ def spikes(inc, w):
     med = sorted(m.values())[1:3]
     med = sum(med) / 2
     return [e for e, v in m.items() if med > 0 and v > SPIKE * med]
+
+
+def odd_quarter(quarters, w, key):
+    """(quarter, reason) of the first quarter in `w` whose `key` is negative or above
+    LINE_SPIKE x the median of the others, else None."""
+    vals = {e: (quarters.get(e) or {}).get(key) for e in w}
+    for e, v in vals.items():
+        if v is None:
+            continue
+        if v < 0:
+            return e, f"{e} is negative ({v:,.0f})"
+        others = sorted(x for q, x in vals.items() if q != e and x is not None and x >= 0)
+        if len(others) >= 2:
+            med = others[len(others) // 2] if len(others) % 2 else sum(others[len(others) // 2 - 1:len(others) // 2 + 1]) / 2
+            if med > 0 and v > LINE_SPIKE * med:
+                return e, f"{e} is {v / med:.1f}x the other quarters' ({v:,.0f} vs {med:,.0f})"
+    return None
 
 
 def _remove_one_off(alt, inc, w, e, ccy, moved):
@@ -210,9 +233,23 @@ def build(ff, inc, bs, cf, yq, ccy, fx_rate, label="Alpha Vantage", src_id="alph
     alt.currency, alt.fiscal_year = ccy, w_now[0]
     src = f"{src_id} quarterly TTM to {w_now[0]}"
     moved, skipped = [], []
+    odd_lines = []
+
+    def _odd(quarters, w, name, key, filed):
+        """True when the line's TTM is not used (odd quarter); the filed year stands in."""
+        hit = odd_quarter(quarters, w, key) if (key in CHECKED_LINES and w) else None
+        if not hit:
+            return False
+        if filed is not None:
+            alt.set(name, abs(filed), f"filed {fy} (quarterly {hit[0]} odd)")
+        odd_lines.append(f"{name} {hit[1]}")
+        return True
+
     for name, key in INCOME.items():
         filed, mine = local(getattr(ff, name, None)), _sum(inc, w_fy, key)
         tol = REVENUE_TOL if name == "revenue" else FIELD_TOL
+        if _odd(inc, w_now, name, key, filed):
+            continue
         if filed is not None and _close(mine, filed, tol):
             alt.set(name, _sum(inc, w_now, key), src)
             moved.append(name)
@@ -222,6 +259,8 @@ def build(ff, inc, bs, cf, yq, ccy, fx_rate, label="Alpha Vantage", src_id="alph
     cw_fy, cw_now = window(cfq, fy) if cfq else None, window(cfq) if cfq else None
     for name, key in CASH.items():
         filed = local(getattr(ff, name, None))
+        if _odd(cfq, cw_now, name, key, filed):
+            continue
         mine = _sum(cfq, cw_fy, key) if cw_fy else None
         if cw_now and cw_now[0] == w_now[0] and filed is not None and _close(abs(mine or 0) or None, abs(filed), FIELD_TOL):
             alt.set(name, abs(_sum(cfq, cw_now, key)), src)
@@ -246,6 +285,8 @@ def build(ff, inc, bs, cf, yq, ccy, fx_rate, label="Alpha Vantage", src_id="alph
             # definition (ASML's Q3 2026 balance sheet leaves its debt lines blank).
             alt.set(name, local(filed_usd), f"filed {fy} (quarterly not reproducible)")
             kept.append(name)
+    if odd_lines:
+        notes.append(f"as filed at {fy}, the quarterly TTM has an odd quarter: " + "; ".join(odd_lines))
     if kept:
         notes.append(f"balance as filed at {fy} (the quarter could not be read on the filed "
                      f"definition): {', '.join(kept)}")
