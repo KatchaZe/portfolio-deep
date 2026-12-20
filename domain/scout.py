@@ -30,12 +30,24 @@ from domain.facts import DEFAULT_TAX_RATE
 
 QW = {"spread": 30, "cap": 15, "inc": 15, "fcfconv": 15, "sbc": 10, "dil": 15}
 PEN_AR, PEN_CAP = 10, 20
-# O1: one-off gains inside operating income with documented evidence. Kept until a refetch
-# shows the shared reader (E79, sec_edgar.GAIN_TAGS) takes the gain out itself.
-ONE_OFF_GAINS = {
-    "NVST": "กำไรไม่ใช่เงินสด $428.1M จากการรับรู้ผลต่างการแปลงค่าเงินสะสม (CTA release) อยู่ใน EBIT TTM "
-            "ไตรมาส 3/2026 (ข่าวผลประกอบการ 2026-11-04)",
-}
+# O1: one-off gains inside operating income with documented evidence, read from
+# data/one_off_gains.json (S-04: ticker data is not code). Each entry has an 'until' day,
+# the last day the gain sits in TTM operating income, so a stale entry drops by itself.
+ONE_OFF_FILE = "one_off_gains.json"
+
+
+def one_off_gains(doc, today):
+    """{ticker: note} of the entries still in force on `today` (until >= today)."""
+    out = {}
+    for t, e in ((doc or {}).get("entries") or {}).items():
+        try:
+            if e.get("note") and dt.date.fromisoformat(str(e.get("until"))[:10]) >= today:
+                out[t] = e["note"]
+        except ValueError:
+            continue                      # an entry with no readable date never counts
+    return out
+
+
 COVER_MIN = 0.8
 RECOVERY_PP = 2.0
 TAX = 0.25
@@ -222,7 +234,7 @@ def moat_class_of(m, wacc):
     return E.moat_class(_fy_roic_map(rows), wacc, asset_light=TR.asset_light_years(oi, ic))
 
 
-def oneoff_status(t, rev, ebit, raw, add, f0, rows):
+def oneoff_status(t, rev, ebit, raw, add, f0, rows, one_offs=None):
     """v1 and v2 one-off reasons. v2 flags only evidence of a one-time item: O1 a
     documented non-operating or non-cash gain inside operating income, O2 an add-back
     larger than half of raw EBIT while raw EBIT itself did not recover, O3 the 25% cap.
@@ -241,8 +253,8 @@ def oneoff_status(t, rev, ebit, raw, add, f0, rows):
     if jump is not None and jump > 10:
         v1.append("margin กระโดด > 10 จุด")
     recovered = raw_m is not None and m0 is not None and (raw_m - m0) * 100 > RECOVERY_PP
-    if t in ONE_OFF_GAINS:
-        v2.append("O1 " + ONE_OFF_GAINS[t])
+    if t in (one_offs or {}):
+        v2.append("O1 " + one_offs[t])
     if half and not recovered:
         v2.append(f"O2 add-back ${add / 1e6:,.0f}M มากกว่าครึ่งของ EBIT ดิบ ${raw / 1e6:,.0f}M และ margin ดิบ TTM "
                   f"{'—' if raw_m is None else format(raw_m, '.1%')} ไม่ฟื้นเกิน FY{f0['end'][:4] if f0 else '—'} "
@@ -414,9 +426,10 @@ def metric(val, src, per=None, why=None):
     return {"v": val, "src": src, "per": per, "why": None if val is not None else (why or "ไม่มีข้อมูล")}
 
 
-def build(D, holdings, today=None, book=None, defaults=None):
+def build(D, holdings, today=None, book=None, defaults=None, one_offs=None):
     """The payload for one industry. `holdings` the store's tickers; `book` {ticker: (beta,
-    date)} the holdings' own regression beta from Run Daily (E82), shown on their rows."""
+    date)} the holdings' own regression beta from Run Daily (E82), shown on their rows.
+    `one_offs` {ticker: note}: the O1 entries in force (one_off_gains())."""
     key = slug(D["industry"])
     holdings = sorted(holdings)
     today = today or dt.date.today()
@@ -469,7 +482,7 @@ def build(D, holdings, today=None, book=None, defaults=None):
         flags = []
         if ck.get("stale_base") and m["domicile"] != "us":
             flags.append(("F3", f"ผู้ยื่นงบรายปีต่างประเทศ งวดล่าสุด {tt.get('period_end')} (ข้อมูลเก่าราว {age} วัน)"))
-        oo = oneoff_status(t, rev, ebit, raw, add, f0, fyrows)
+        oo = oneoff_status(t, rev, ebit, raw, add, f0, fyrows, one_offs)
         if oo["v2"]:
             flags.append(("F5", "one-off: " + "; ".join(oo["v2"])))
         elif oo["watch"]:
@@ -725,7 +738,7 @@ def caveats(ind):
     ifrs = sorted(r["t"] for r in rows if any(IFRS_TH in f[1] for f in r["flags"]))
     if ifrs:
         out.append(IFRS_TH + ": " + ", ".join(ifrs))
-    o1 = sorted(t for t in ONE_OFF_GAINS if any(r["t"] == t for r in rows))
+    o1 = sorted(r["t"] for r in rows if any(f[0] == "F5" and "O1 " in f[1] for f in r["flags"]))
     if o1:
         out.append("one-off O1 มาจากหลักฐานในข่าวผลประกอบการ (" + ", ".join(o1) + ") ไม่ได้มาจากตัวอ่าน SEC")
     return out

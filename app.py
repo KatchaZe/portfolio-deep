@@ -351,7 +351,8 @@ def api_scout_view(industry: str):
     book = {t: ((m.get("v2") or {}).get("beta_calc"), (m.get("v2") or {}).get("price_date"))
             for t, m in (s.get("momentum") or {}).items() if (m.get("v2") or {}).get("beta_calc") is not None}
     return JSONResponse(scout.slim(scout.build(d, list(s.get("holdings") or {}), book=book,
-                                               defaults=scout_job.industry_defaults(d.get("industry")))))
+                                               defaults=scout_job.industry_defaults(d.get("industry")),
+                                               one_offs=scout_job.one_offs())))
 
 
 @app.post("/api/scout/run")
