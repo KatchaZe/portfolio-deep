@@ -1,0 +1,72 @@
+{
+ "assumptions": {},
+ "cash": {
+  "updated": "2026-12-01",
+  "usd": 2500.0
+ },
+ "facts": {
+  "FIXA": {
+   "beta": 1.2,
+   "currency": "USD",
+   "name": "Fixture A Corp",
+   "price": 150.0,
+   "sector": "Technology"
+  },
+  "FIXB": {
+   "beta": 0.7,
+   "currency": "USD",
+   "name": "Fixture B Corp",
+   "price": 31.5,
+   "sector": "Health Care"
+  },
+  "FIXC": {
+   "beta": 1.0,
+   "currency": "USD",
+   "name": "Fixture C Corp",
+   "price": 240.0,
+   "sector": "Industrials"
+  }
+ },
+ "fmp_usage": {},
+ "fv_history": {},
+ "holdings": {
+  "FIXA": {
+   "added": "2026-06-01",
+   "avg_cost": 120.0,
+   "shares": 40
+  },
+  "FIXB": {
+   "added": "2026-06-01",
+   "avg_cost": 35.0,
+   "shares": 100
+  },
+  "FIXC": {
+   "added": "2026-06-01",
+   "avg_cost": 210.0,
+   "shares": 25
+  }
+ },
+ "ledger": {},
+ "momentum": {
+  "FIXA": {
+   "price": 150.0,
+   "price_date": "2026-12-01"
+  },
+  "FIXB": {
+   "price": 31.5,
+   "price_date": "2026-12-01"
+  },
+  "FIXC": {
+   "price": 240.0,
+   "price_date": "2026-12-01"
+  }
+ },
+ "performance": {},
+ "results": {},
+ "rev_snapshots": {},
+ "rev_surprises": {},
+ "updated": {},
+ "watchlist": [
+  "FIXW"
+ ]
+}

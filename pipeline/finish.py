@@ -162,8 +162,9 @@ def resolve_growth(ff):
     were valued on historical revenue CAGR, NVO on 19.5% while its 2026 guidance was a
     5-13% sales decline. Ladder:
       1. Yahoo +5y analyst growth (already set by normalize), or FMP's own estimate.
-      2. FMP consensus revenue: the mean of next-FY growth (vs the last actual year) and
-         the year after, each used only with >= MIN_ANALYSTS_FOR_PATH analysts. The
+      2. Consensus revenue (FMP, the import file, Yahoo, Alpha Vantage or the last good
+         path, named in the label): the mean of next-FY growth (vs the last actual year)
+         and the year after, each used only with >= MIN_ANALYSTS_FOR_PATH analysts. The
          final, thinly covered out-year is not used.
       3. Otherwise historical revenue CAGR, CAPPED by the one-year EPS growth analysts
          expect (forward EPS / core trailing EPS - 1, floored at 0). Continuous: a
@@ -171,13 +172,17 @@ def resolve_growth(ff):
          The pair mixes adjusted and GAAP bases, so it may only pull growth down."""
     if ff.provenance.get("growth_lt") not in (None, HISTORICAL_GROWTH):
         return
-    path = [g for g, n in ((ff.fwd_growth_y1, ff.n_analysts), (ff.fwd_growth_near, ff.n_analysts_y2))
+    used = [(g, n, k) for g, n, k in ((ff.fwd_growth_y1, ff.n_analysts, "fwd_growth_y1"),
+                                      (ff.fwd_growth_near, ff.n_analysts_y2, "fwd_growth_near"))
             if g is not None and (n or 0) >= MIN_ANALYSTS_FOR_PATH]
-    if path:
-        g = sum(path) / len(path)
-        ff.set("growth_lt", round(g, 4),
-               "consensus revenue path (fmp, " + " / ".join(f"{x:+.1%}" for x in path)
-               + f", {ff.n_analysts} analysts)")
+    if used:
+        path = [g for g, _, _ in used]
+        src = " + ".join(dict.fromkeys(_path_source(ff.provenance.get(k)) for _, _, k in used))
+        # the count behind each year used, in the same order as the growth figures
+        counts = list(dict.fromkeys(f"{n:g}" for _, n, _ in used))
+        ff.set("growth_lt", round(sum(path) / len(path), 4),
+               f"consensus revenue path ({src}, " + " / ".join(f"{x:+.1%}" for x in path)
+               + f", {' / '.join(counts)} analysts)")
         return
     hist = ff.growth_lt
     fwd, core = ff.forward_eps, _core_eps(ff)
@@ -193,6 +198,13 @@ def resolve_growth(ff):
         return
     if hist is not None:
         ff.flags.append(f"growth = historical revenue CAGR {hist:.1%} (no forward estimate found)")
+
+
+def _path_source(prov):
+    """The feed a consensus growth field came from, as the DEEP tab names it:
+    'fmp/estimates' -> 'fmp', 'yahoo/estimates' -> 'yahoo'; an import or last-good tag
+    ('import:bigdata.com (2026-11-01)', 'last-good yahoo (2026-11-15)') as it is."""
+    return (prov or "source unknown").removesuffix("/estimates")
 
 
 def _core_eps(ff):

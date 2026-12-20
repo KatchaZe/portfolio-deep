@@ -200,7 +200,7 @@ svg.ch text.bull{fill:color-mix(in srgb,var(--bull) 72%,var(--ink))} svg.ch text
 .stile{background:var(--surface);border:1px solid var(--line);border-left-width:3px;border-radius:var(--r-sm);padding:8px 11px;min-width:0}
 .stile>b{display:block;font-size:var(--t-md);font-weight:700}
 .stile .sub{font-size:var(--t-xs);color:var(--muted);line-height:1.5}
-@media (max-width:720px){.strip{grid-template-columns:repeat(2,minmax(0,1fr))}.stile .sub{display:none}}
+@media (max-width:720px){.strip{grid-template-columns:repeat(2,minmax(0,1fr))}.stile .sub:not(.basis){display:none}}
 .synth{display:block;background:var(--ink);color:var(--surface);border-radius:var(--r-sm);padding:7px 12px;font-size:var(--t-sm);margin:0 0 12px}
 .toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:16px 0 10px}
 .toolbar .grow{flex:1 1 40px}

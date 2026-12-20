@@ -41,7 +41,10 @@ _DEFAULT = {"holdings": {}, "watchlist": [], "facts": {}, "results": {},
             # transactions; once started, holdings and cash are derived from it (domain/ledger)
             "ledger": {},
             # D16: per ticker, the FV, its inputs and the price per refresh day (domain/fv_track)
-            "fv_history": {}}
+            "fv_history": {},
+            # per ticker, values the user set on the dashboard that a refresh applies to the
+            # facts: {TICKER: {field: {value, set_on, reason}}} (domain.facts.OVERRIDE_FIELDS)
+            "overrides": {}}
 
 _PER_TICKER = ("holdings", "facts", "results", "momentum", "rev_snapshots", "rev_surprises",
                "refreshed_at", "skipped")
@@ -195,6 +198,44 @@ def set_revenue_mix(s, ticker, mix):
     return mixes
 
 
+# --- per-ticker overrides (review C17) -------------------------------------- #
+# Kept apart from the per-ticker caches (_PER_TICKER): like a revenue mix, the user's
+# setting outlives a removal or a sold-out holding and applies again if the name returns.
+OVERRIDE_REASON_MAX = 200
+
+
+def set_override(s, ticker, field_name, value, reason=""):
+    """Save a per-ticker override, stamped today. Raises ValueError for an invalid ticker,
+    a field that cannot be overridden or a value it cannot take. Returns the stored entry."""
+    from domain.facts import override_value
+    t = clean_ticker(ticker)
+    if not t:
+        raise ValueError("invalid ticker")
+    v = override_value(field_name, value)
+    store_sync.mark_local_edit()
+    entry = {"value": v, "set_on": today(), "reason": str(reason or "").strip()[:OVERRIDE_REASON_MAX]}
+    s.setdefault("overrides", {}).setdefault(t, {})[field_name] = entry
+    return entry
+
+
+def clear_override(s, ticker, field_name):
+    """Remove one per-ticker override (the default applies again at the next refresh)."""
+    from domain.facts import OVERRIDE_FIELDS
+    if field_name not in OVERRIDE_FIELDS:
+        raise ValueError("no override for %s" % field_name)
+    t = clean_ticker(ticker)
+    store_sync.mark_local_edit()
+    ov = s.setdefault("overrides", {})
+    (ov.get(t) or {}).pop(field_name, None)
+    if t in ov and not ov[t]:
+        del ov[t]
+
+
+def overrides_of(s, ticker):
+    """The stored overrides of one ticker, {field: entry} (empty when none)."""
+    return dict((s.get("overrides") or {}).get(clean_ticker(ticker)) or {})
+
+
 # --- holdings -------------------------------------------------------------- #
 def _book_shares(s, t, d_shares):
     """Money moved by buying (+) or selling (-) `d_shares`, for the performance log.
@@ -295,7 +336,7 @@ def ledger_start(s, usdthb=None):
     the cash. Baht principal is left to estimate at today's rate until edited."""
     from domain import ledger as L
     if ledger_active(s):
-        raise L.LedgerError("ledger already started")
+        raise L.LedgerError("ledger เริ่มไปแล้ว — บันทึกรายการเพิ่มที่แท็บ Performance")
     store_sync.mark_local_edit()
     day, txns, n = today(), [], 0
     for t, h in sorted((s.get("holdings") or {}).items()):
@@ -319,8 +360,10 @@ def ledger_start(s, usdthb=None):
 
 def ledger_save(s, txn):
     """Add a transaction (or replace the one with the same id). Validated, then the
-    whole ledger is replayed before anything is kept: a sell of more than is held
-    raises LedgerError and leaves the store as it was. Returns the stored txn."""
+    whole ledger is replayed before anything is kept: a sell of more than is held, or
+    an entry that leaves cash below zero after any withdrawal (earlier or later) by
+    more than before, raises LedgerError and leaves the store as it was. Returns the
+    stored txn."""
     from domain import ledger as L
     t = {k: v for k, v in dict(txn).items() if v not in (None, "")}
     t["type"] = str(t.get("type") or "").upper()
@@ -337,16 +380,18 @@ def ledger_save(s, txn):
     if led.get("started") and t["type"] != "OPEN" and t["date"] < led["started"]:
         raise L.LedgerError(f"วันที่ {t['date']} อยู่ก่อนวันเริ่ม ledger ({led['started']}) — "
                             "รายการก่อนหน้านั้นรวมอยู่ในยอดยกมาแล้ว")
-    txns = list(led.get("txns") or [])
+    before = list(led.get("txns") or [])
+    txns = list(before)
     if t.get("id") is not None:
         t["id"] = int(t["id"])
         if not any(x["id"] == t["id"] for x in txns):
-            raise L.LedgerError(f"no transaction {t['id']}")
+            raise L.LedgerError(f"ไม่พบรายการ #{t['id']} — โหลดหน้าใหม่แล้วลองอีกครั้ง")
         txns = [t if x["id"] == t["id"] else x for x in txns]
     else:
         t["id"] = int(led.get("next_id") or (max([x["id"] for x in txns], default=0) + 1))
         txns.append(t)
-    L.replay(txns, config.DIVIDEND_WITHHOLDING)            # raises before anything is kept
+    # raises before anything is kept: an oversell, or cash below zero after any withdrawal
+    L.check_overdraw(before, txns, config.DIVIDEND_WITHHOLDING, cause=t)
     store_sync.mark_local_edit()
     led["txns"] = txns
     led["next_id"] = max(int(led.get("next_id") or 0), t["id"] + 1)
@@ -359,10 +404,12 @@ def ledger_save(s, txn):
 def ledger_delete(s, txn_id):
     from domain import ledger as L
     led = s.get("ledger") or {}
-    txns = [x for x in (led.get("txns") or []) if x["id"] != int(txn_id)]
-    if len(txns) == len(led.get("txns") or []):
-        raise L.LedgerError(f"no transaction {txn_id}")
-    L.replay(txns, config.DIVIDEND_WITHHOLDING)
+    before = list(led.get("txns") or [])
+    gone = [x for x in before if x["id"] == int(txn_id)]
+    txns = [x for x in before if x["id"] != int(txn_id)]
+    if not gone:
+        raise L.LedgerError(f"ไม่พบรายการ #{txn_id} — โหลดหน้าใหม่แล้วลองอีกครั้ง")
+    L.check_overdraw(before, txns, config.DIVIDEND_WITHHOLDING, cause=gone[0], removed=True)
     store_sync.mark_local_edit()
     led["txns"] = txns
     _apply_ledger(s)

@@ -11,7 +11,8 @@ function renderMomBanner(mm){
 // Command strip: four tiles (regime S9, market value S32/33, vs S&P S16/S35, philosophy
 // S1/S42) and one line that turns them into today's action.
 // tok = the tile's tone ('--bull' ...); the value is coloured by it, the edge shows it
-function stripTile(label,val,sub,tok){const t=tok||'--line';return `<div class="stile" style="border-left-color:var(${t})"><div class="cap">${label}</div><b style="${tok?`color:color-mix(in srgb,var(${tok}) 75%,var(--ink))`:''}">${val}</b><div class="sub">${sub||''}</div></div>`;}
+// basis = a short line under the value that stays on phones (the sub-line hides at <=720px)
+function stripTile(label,val,sub,tok,basis){const t=tok||'--line';return `<div class="stile" style="border-left-color:var(${t})"><div class="cap">${label}</div><b style="${tok?`color:color-mix(in srgb,var(${tok}) 75%,var(--ink))`:''}">${val}</b>${basis?`<div class="sub basis">${basis}</div>`:''}<div class="sub">${sub||''}</div></div>`;}
 // the strip slot for one renderer: reveals the strip, lets the tiles join its grid
 function stripSlot(id){
   const el=document.getElementById(id); if(!el)return null;
@@ -37,6 +38,38 @@ function renderMarket(mk){
   }else t2=stripTile('Market value (S32/33)','&mdash;','ERP/PE ยังคำนวณไม่ได้ — เช็ค config');
   el.innerHTML=t1+t2;
 }
+// Which SPY return the realized comparison uses (pipeline/performance.view), said in a few
+// words wherever "vs SPY" is shown (review C6/U4, round 3 V2): the basis that covers most
+// of the calendar days leads, the price-return part follows in brackets. The longer notes
+// (withholding, from which date, the newest days without a level, unlogged dividends) are
+// on the Performance tab only (spyNotes).
+const TH_MON=['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'];
+// "2026-12-15" -> "15 ธ.ค."; the year only when it is not the year of `ref`
+function thDay(d,ref){
+  const m=/^(\d{4})-(\d{2})-(\d{2})/.exec(String(d||'')); if(!m)return esc(d||'');
+  return `${+m[3]} ${TH_MON[+m[2]-1]}`+(ref&&String(ref).slice(0,4)!==m[1]?` ${m[1]}`:'');
+}
+function spyBasis(p){
+  if(p.benchmark==='total_return')return 'SPY รวมปันผล';
+  if(p.benchmark!=='mixed'||!p.benchmark_tr_from)return 'SPY ราคาอย่างเดียว';
+  const ref=p.end, from=thDay(p.benchmark_tr_from,ref), head=!!p.start&&p.benchmark_tr_from>p.start, n=p.benchmark_tail||0;
+  if(p.benchmark_tr_share>=0.5)
+    return 'SPY รวมปันผล (ราคา'+[head?`ก่อน ${from}`:'',n?` ${n} วันล่าสุด`:''].filter(Boolean).join(' และ')+')';
+  if(!n)return `SPY ราคา→รวมปันผล (ตั้งแต่ ${from})`;
+  const to=p.benchmark_tr_to||'', same=to.slice(0,7)===p.benchmark_tr_from.slice(0,7);
+  return `SPY ราคา (รวมปันผล ${same?+p.benchmark_tr_from.slice(8,10):from}–${thDay(to,ref)})`;
+}
+// the Performance tab's notes under the TWR card, one line each (server text, escaped)
+function spyNotes(p){
+  const out=[], w=p.benchmark_withholding;
+  if(p.benchmark==='price_return')out.push('SPY ราคาอย่างเดียว = ไม่รวมปันผล'+(p.benchmark_note?' — '+p.benchmark_note:''));
+  else{
+    if(w)out.push(`SPY รวมปันผล = ปันผลของ SPY ลงทุนต่อหลังหักภาษี ${Math.round(w*100)}% เท่ากับที่ ledger หักปันผลหุ้นสหรัฐของคุณ`);
+    if(p.benchmark_note)out.push(p.benchmark_note);
+  }
+  if(p.dividend_note)out.push(p.dividend_note);
+  return out.map(esc);
+}
 function renderBenchmark(b,perf){
   const el=stripSlot('benchmark'); if(!el)return;
   const p=perf||{};
@@ -44,7 +77,7 @@ function renderBenchmark(b,perf){
     const te=p.tracking_error_pct!=null?` · TE ${nf(p.tracking_error_pct,1)}% · IR ${nf(p.information_ratio,2)}`:` · ${esc(p.note||'')}`;
     el.innerHTML=stripTile('ผลจริง vs SPY (TWR)',signed(p.active_pp)+'%',
       `พอร์ต ${signed(p.twr_pct)}% vs SPY ${signed(p.spy_pct)}% ตั้งแต่ ${esc(p.start)} (${p.days} วัน)${te}`,
-      p.active_pp<0?'--warn':'--bull');
+      p.active_pp<0?'--warn':'--bull','vs '+spyBasis(p));
     return;
   }
   if(!b||(b.portfolio_12m==null&&b.market_12m==null)){el.innerHTML=stripTile('vs S&P 12M (S16/S35)','&mdash;','กด &#9654; Run Daily เพื่อคำนวณ');return;}

@@ -5,6 +5,7 @@ Every value carries its source in `provenance` so any number can be traced. A
 ticker-level `confidence` (0-100) and `flags` are filled by pipeline/validate.py.
 Plain values + a provenance dict keep it JSON-serialisable for the store.
 """
+import math
 from dataclasses import dataclass, field
 from typing import Optional
 
@@ -61,6 +62,61 @@ def filed_rate_capped(income_before_tax, tax_expense):
     return None
 
 
+# Provenance of nonop_investments_to_assets when SEC data WAS read for it and the filer has
+# a recent balance sheet but no investment line at all (review C10). Only this marker lets
+# the card say "SEC data has no ... line"; a missing field (stored facts from before the
+# field existed, or facts not from SEC) says nothing. sources/sec_edgar.py writes the same
+# literal (sources may not import domain); tests/test_fix2_e_nonop_flag.py pins them equal.
+NONOP_NONE_FILED = "sec: no investment line the app reads"
+# The same marker as stored before round 4 (review P5); facts saved with it still say so.
+NONOP_NONE_FILED_LEGACY = "sec: no investment line filed"
+# ... and when every recent date carries only the current equity-securities leg, a current
+# asset that is not a cross holding (round 3, review N1): the bridge adds none, and the card
+# says why instead of saying nothing. sources/sec_edgar.py writes the same literal.
+NONOP_CURRENT_ONLY = "sec: only current equity securities filed"
+
+
+# Per-ticker overrides set on the dashboard (round 3, review C17). The store keeps
+# store["overrides"][TICKER][field] = {"value", "set_on" (YYYY-MM-DD), "reason"};
+# apply_overrides puts each value on the facts whenever they are built or refreshed, so a
+# refresh never drops it. Only the fields below can be overridden, each checked by
+# override_value; a later "per-ticker overrides" feature adds fields here.
+OVERRIDE_FIELDS = ("young_margin_year",)
+
+
+def override_value(field_name, value):
+    """The value to keep for an override of `field_name`; ValueError when it cannot be used.
+    young_margin_year: a whole year 1-10 ("5", 5 and 5.0 are year 5; 5.5, 0, 11, NaN, inf
+    and True are refused)."""
+    if field_name == "young_margin_year":
+        try:
+            v = None if isinstance(value, bool) else float(value)
+        except (TypeError, ValueError):
+            v = None
+        if v is None or not math.isfinite(v) or v != int(v) or not 1 <= v <= 10:
+            raise ValueError("young_margin_year must be a whole year 1-10")
+        return int(v)
+    raise ValueError("no override for %s" % field_name)
+
+
+def apply_overrides(ff, entries):
+    """Put the stored overrides `entries` ({field: {value, set_on, reason}}) on facts `ff`:
+    the field takes the value (provenance "override (set <date>)") and ff.overrides keeps
+    the entry. An entry that no longer validates is left out, with a flag."""
+    for name in OVERRIDE_FIELDS:
+        e = (entries or {}).get(name)
+        if not isinstance(e, dict):
+            continue
+        try:
+            v = override_value(name, e.get("value"))
+        except ValueError:
+            ff.flags.append("override %s %r not used (not a valid value)" % (name, e.get("value")))
+            continue
+        ff.set(name, v, "override (set %s)" % (e.get("set_on") or "?"))
+        ff.overrides[name] = {"value": v, "set_on": e.get("set_on"), "reason": e.get("reason") or ""}
+    return ff
+
+
 @dataclass
 class FinancialFacts:
     ticker: str
@@ -96,6 +152,10 @@ class FinancialFacts:
     operating_leases: Optional[float] = None    # P1-5: lease liability (SEC ASC 842) — treated as debt
     operating_leases_prior: Optional[float] = None  # REV-4: prior-year lease liability (like-for-like IC trend)
     minority_interest: Optional[float] = None   # NCI at book (balance sheet); a claim on the firm ahead of common equity
+    # E4: cross holdings (long-term / equity-method investments, non-marketable equity,
+    # noncurrent securities) at book, divided by total_assets so the number carries no
+    # currency; the engine adds share x total_assets to equity (sources/sec_edgar.py rule)
+    nonop_investments_to_assets: Optional[float] = None
 
     # cash flow
     capex: Optional[float] = None
@@ -162,6 +222,13 @@ class FinancialFacts:
     # DCF's target margin and the FCFF DCF's reinvestment band for any new name.
     industry_margin: Optional[float] = None
     industry_sales_to_capital: Optional[float] = None
+    # Young-company DCF: the year (1-10) the operating margin reaches its target (B3, review
+    # C17). An input like the facts above, read by the engine; None = 10, the old t/10 ramp.
+    # Set by the user on the young-company card (a per-ticker override, apply_overrides).
+    young_margin_year: Optional[int] = None
+    # The per-ticker overrides applied to these facts, {field: {value, set_on, reason}}
+    # (apply_overrides), so the card can say a value is the user's and since when.
+    overrides: dict = field(default_factory=dict)
     # D23: the Damodaran industry's market debt ratio D/(D+E) and its pre-tax cost of debt
     # over the riskfree rate (wacc.html): the stable phase's financing
     industry_debt_ratio: Optional[float] = None

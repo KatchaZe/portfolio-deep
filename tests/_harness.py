@@ -1,6 +1,7 @@
 """Shared runner for the suites run_tests.py starts as `python -m tests.<suite>`.
 
 check() records a failure and keeps going, so one run reports every broken check.
+Under pytest, which never calls run_suite, a failed check raises at once instead.
 A plain `assert` still stops the suite at the first failure, as it always has.
 """
 import atexit
@@ -44,6 +45,8 @@ def check(ok, label, detail=""):
     print(("  ok   " if ok else "  FAIL ") + label + (("  -> " + detail) if detail and not ok else ""))
     if not ok:
         FAIL.append(label)
+        if os.environ.get("PYTEST_CURRENT_TEST"):   # review C18: pytest never reaches run_suite
+            raise AssertionError(label + (("  -> " + detail) if detail else ""))
 
 
 _LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1", None, ""}

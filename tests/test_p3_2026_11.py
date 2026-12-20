@@ -138,7 +138,7 @@ def test_ledger_math():
         L.replay(TX + [{"id": 10, "type": "SELL", "date": "2026-09-01", "ticker": "BBB", "shares": 41, "price": 1}])
         check(False, "overselling raises")
     except L.LedgerError as e:
-        check("only 40 held" in str(e), "overselling raises, naming the holding", str(e))
+        check("เกินที่ถือ (40 หุ้น)" in str(e), "overselling raises, naming the holding", str(e))
     check(abs(L.xirr([("2025-01-01", -100), ("2026-01-01", 110)]) - 0.10) < 1e-6, "XIRR of +10% in a year")
     check(L.xirr([("2026-01-01", -100)]) is None, "XIRR needs flows both ways")
     for bad in ({"type": "BUY", "date": "2026-01-01", "ticker": "X", "shares": 0, "price": 1},
@@ -250,7 +250,7 @@ def test_api():
         r = app.api_ledger_txn(app.Txn(type="DEPOSIT", date="2026-11-11", amount=200, thb=6600))
         check(body(r)["ledger"]["cash"] == 1200.0, "deposit via API")
         r = app.api_ledger_txn(app.Txn(type="SELL", date="2026-11-11", ticker="AAA", shares=99, price=1))
-        check(r.status_code == 422 and "only 10 held" in body(r)["error"], "oversell -> 422 with the reason")
+        check(r.status_code == 422 and "เกินที่ถือ (10 หุ้น)" in body(r)["error"], "oversell -> 422 with the reason")
         r = app.api_set_cash(5)
         check(r.status_code == 409, "old cash editor -> 409 once the ledger runs")
         r = app.api_ledger_delete(999)

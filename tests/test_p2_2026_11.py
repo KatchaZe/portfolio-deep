@@ -107,7 +107,8 @@ def test_ref_and_howto_quote_the_numbers_the_code_runs():
     assert f"WACC + {E.WIDE_SPREAD * 100:g}%" in html and f"โต {hi} ปี + fade ถึงปีที่ {tot}" in html
     cap, band = RP.SECTOR_CAP * 100, (RP.SECTOR_CAP + RP.SECTOR_BAND) * 100
     assert f"Sector cap {cap:g}% (band {band:g}%)" in html and f"เกิน {band:g}%" in html
-    assert f"band {TG.BAND_TRIGGER * 100:g} / {TG.BAND_DEST * 100:g}%" in html
+    assert (f"band = min({TG.BAND_TRIGGER_MAX * 100:g}%, {TG.BAND_TRIGGER_FRAC * 100:g}% ของ target)" in html
+            and f"{TG.BAND_DEST_RATIO * 100:g}% ของ band" in html and f"{TG.MIN_TRADE * 100:g}% ของพอร์ต" in html)
     print("Ref / How-to carry the code's numbers OK")
 
 

@@ -147,10 +147,10 @@ def test_f5_advice_never_buys_what_it_just_called_expensive():
 
 def test_n1_spread_table_is_january_2026():
     from domain.engine import deep_v82 as E
-    check(E._spread_from_coverage(9.0) == 0.0040, "coverage >= 8.5 -> Aaa 0.40% (Jan 2026)")
-    check(E._spread_from_coverage(3.5) == 0.0089, "coverage 3.0-4.25 -> A3 0.89%")
-    check(E._spread_from_coverage(2.7) == 0.0111, "coverage 2.5-3.0 -> Baa2 1.11%")
-    check(E._spread_from_coverage(0.1) == 0.19, "coverage < 0.2 -> D 19%")
+    check(E.synthetic_rating(9.0)[1] == 0.0040, "coverage >= 8.5 -> Aaa 0.40% (Jan 2026)")
+    check(E.synthetic_rating(3.5)[1] == 0.0089, "coverage 3.0-4.25 -> A3 0.89%")
+    check(E.synthetic_rating(2.7)[1] == 0.0111, "coverage 2.5-3.0 -> Baa2 1.11%")
+    check(E.synthetic_rating(0.1)[1] == 0.19, "coverage < 0.2 -> D 19%")
 
 
 def test_n2_bottom_up_beta():

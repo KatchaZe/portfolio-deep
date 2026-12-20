@@ -175,6 +175,16 @@ def _av_usage():
             "last_refusal": (refused[-1]["result"][:80] if refused else None)}
 
 
+def _view(s):
+    """portfolio.view(s), with each holding row carrying its per-ticker overrides
+    ({field: {value, set_on, reason}}, review C17) so the card can show a setting that the
+    next refresh will apply."""
+    view = portfolio.view(s)
+    for row in view.get("rows") or []:
+        row["overrides"] = st.overrides_of(s, row.get("ticker"))
+    return view
+
+
 def _holding_tickers():
     return list(st.load().get("holdings", {}).keys())
 
@@ -195,7 +205,8 @@ def _fetch_and_commit(tickers):
     sent0 = fmp.LEDGER.used()
     fetched, errors, calls, rf_pct, rf_live = fundamentals.fetch_fundamentals(
         tickers, config.FMP_API_KEY, used, config.QUOTA_CAP, prev_facts=before.get("facts"),
-        prev_results=before.get("results"), refreshed_at=before.get("refreshed_at"))
+        prev_results=before.get("results"), refreshed_at=before.get("refreshed_at"),
+        overrides=before.get("overrides"))
     daily = daily_mod.fetch_daily(tickers, config.FMP_API_KEY, prev_market=before.get("market"))
     with st.transaction() as s:
         fundamentals.commit_fundamentals(s, fetched,
@@ -242,7 +253,7 @@ def index():
 @app.get("/api/portfolio")
 def api_portfolio():
     s = st.load()
-    view = portfolio.view(s)
+    view = _view(s)
     view["quota"] = _quota(s)
     view["version"] = config.DEEP_VERSION
     return JSONResponse(view)
@@ -429,6 +440,36 @@ def api_set_revenue_mix(ticker: str, mix: str = ""):
 
 
 # --------------------------------------------------------------------------- #
+#  Per-ticker overrides (review C17): values the user sets on a card             #
+# --------------------------------------------------------------------------- #
+YOUNG_YEAR_INVALID = "ปีที่ margin ถึงเป้าต้องเป็นปีเต็ม 1–10"
+
+
+@app.post("/api/override/young_margin_year")
+def api_set_young_margin_year(ticker: str, year: str = "", reason: str = ""):
+    """Set the young-company DCF's margin-target year for one ticker (a whole year 1-10),
+    or clear it with an empty year (year 10, the default, applies again). Kept in the
+    store and applied to the facts at every refresh, so a refresh never drops it."""
+    from domain.facts import override_value
+    t = st.clean_ticker(ticker)
+    if not t:
+        return _invalid("invalid ticker")
+    if year.strip():
+        try:
+            override_value("young_margin_year", year.strip())
+        except ValueError:
+            return _invalid(YOUNG_YEAR_INVALID)
+    with st.transaction() as s:
+        if year.strip():
+            entry = st.set_override(s, t, "young_margin_year", year.strip(), reason)
+        else:
+            st.clear_override(s, t, "young_margin_year")
+            entry = None
+    return JSONResponse({"ok": True, "ticker": t, "override": entry,
+                         "note": "มีผลกับมูลค่าเมื่อกด Run Fundamental Refresh ครั้งถัดไป"})
+
+
+# --------------------------------------------------------------------------- #
 #  Holdings                                                                    #
 # --------------------------------------------------------------------------- #
 @app.post("/api/holding")
@@ -448,7 +489,7 @@ def api_set_holding(ticker: str, shares: float = None, avg_cost: float = None):
     meta = None
     if t not in s["facts"]:                     # new name: slow fetch OUTSIDE the lock
         meta, s = _fetch_and_commit([t])
-    return JSONResponse({"view": portfolio.view(s),
+    return JSONResponse({"view": _view(s),
                          "quota": _quota(s), "result": meta})
 
 
@@ -463,7 +504,7 @@ def api_set_cash(usd: float):
         return _ledger_conflict(e)
     except ValueError as e:
         return _invalid(str(e))
-    return JSONResponse({"view": portfolio.view(s)})
+    return JSONResponse({"view": _view(s)})
 
 
 @app.post("/api/holding/remove")
@@ -473,7 +514,7 @@ def api_remove_holding(ticker: str):
             st.remove_holding(s, ticker)
     except LedgerError as e:
         return _ledger_conflict(e)
-    return JSONResponse(portfolio.view(s))
+    return JSONResponse(_view(s))
 
 
 # --------------------------------------------------------------------------- #
@@ -498,7 +539,7 @@ class Txn(BaseModel):
 
 
 def _ledger_payload(s, meta=None):
-    return {"ledger": perf_pipe.ledger_view(s), "view": portfolio.view(s),
+    return {"ledger": perf_pipe.ledger_view(s), "view": _view(s),
             "quota": _quota(s), "result": meta}
 
 
@@ -549,7 +590,7 @@ def api_ledger_delete(id: int):
 @app.post("/api/refresh")
 def api_refresh():
     meta, s = _fetch_and_commit(_holding_tickers())
-    return {"result": meta, "view": portfolio.view(s), "quota": _quota(s)}
+    return {"result": meta, "view": _view(s), "quota": _quota(s)}
 
 
 @app.post("/api/daily")
@@ -559,7 +600,7 @@ def api_daily():
     with st.transaction() as s:
         daily_mod.commit_daily(s, daily)
         st.sync_fmp_usage(s)
-    return JSONResponse(portfolio.view(s))
+    return JSONResponse(_view(s))
 
 
 # --------------------------------------------------------------------------- #
@@ -618,7 +659,7 @@ def api_watch_promote(ticker: str, shares: float = None, avg_cost: float = None)
     except LedgerError as e:
         return _ledger_conflict(e)
     meta, s = _fetch_and_commit([t])
-    return {"view": portfolio.view(s), "names": s.get("watchlist", []),
+    return {"view": _view(s), "names": s.get("watchlist", []),
             "quota": _quota(s), "result": meta}
 
 

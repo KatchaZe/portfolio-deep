@@ -69,7 +69,7 @@ CLOCK = {
     "price": SPOT, "market_cap": SPOT, "beta": SPOT, "own_pe_pctile": SPOT,
     "beta_unlevered_industry": SPOT, "beta_industry": STATIC,
     "industry": STATIC, "country": STATIC, "damodaran_industry": STATIC, "industry_basis": STATIC,
-    "industry_margin": STATIC, "industry_sales_to_capital": STATIC, "industry_debt_ratio": STATIC, "industry_kd_spread": STATIC, "crp": SPOT, "crp_basis": STATIC, "crp_mix": STATIC, "crp_mix_source": STATIC, "accounting_standard": STATIC,
+    "industry_margin": STATIC, "industry_sales_to_capital": STATIC, "young_margin_year": STATIC, "overrides": STATIC, "industry_debt_ratio": STATIC, "industry_kd_spread": STATIC, "crp": SPOT, "crp_basis": STATIC, "crp_mix": STATIC, "crp_mix_source": STATIC, "accounting_standard": STATIC,
 
     # --- income statement, TTM (sec_edgar.ttm sums the last four quarters) ----
     "revenue": TTM, "operating_income": TTM, "net_income": TTM, "eps_gaap": TTM,
@@ -87,6 +87,7 @@ CLOCK = {
     "receivables_prior": INSTANT, "inventory_prior": INSTANT,
     "accounts_payable_prior": INSTANT, "operating_leases_prior": INSTANT,
     "deferred_revenue_prior": INSTANT, "minority_interest": INSTANT,
+    "nonop_investments_to_assets": INSTANT,
 
     # --- fiscal-year series (newest first, NO date attached) ------------------
     "revenue_annuals": FY, "operating_income_annuals": FY, "rnd_annuals": FY,
@@ -174,13 +175,15 @@ UNIT = {
     # provenance record: the providers' own numbers as read, never FX-converted or scored
     "consensus_sources": TEXT,
     # dimensionless
+    # E4: investments / total assets on one balance sheet - currency-free by construction
+    "nonop_investments_to_assets": RATIO,
     "beta": RATIO, "beta_unlevered_industry": RATIO, "beta_industry": TEXT,
     "industry": TEXT, "country": TEXT, "damodaran_industry": TEXT, "industry_basis": TEXT,
     "industry_margin": RATIO, "industry_sales_to_capital": RATIO, "industry_debt_ratio": RATIO, "industry_kd_spread": RATIO, "crp": RATIO, "crp_basis": TEXT, "crp_mix": TEXT, "crp_mix_source": TEXT, "accounting_standard": TEXT, "growth_lt": RATIO, "fwd_growth_near": RATIO, "fwd_growth_far": RATIO,
     "peer_median_growth": RATIO, "terminal_roic_sector": RATIO, "own_pe_pctile": RATIO,
     "forward_eps_spread_pct": RATIO, "confidence": RATIO,
     # counts
-    "n_analysts": COUNT, "forward_eps_n": COUNT, "n_analysts_y2": COUNT, "fwd_growth_y1": RATIO,
+    "n_analysts": COUNT, "forward_eps_n": COUNT, "young_margin_year": COUNT, "overrides": TEXT, "n_analysts_y2": COUNT, "fwd_growth_y1": RATIO,
     "rev_growth_path": RATIO,
     # text / structures
     "ticker": TEXT, "company": TEXT, "sector": TEXT, "currency": TEXT,
