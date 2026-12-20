@@ -1272,6 +1272,7 @@ class DeepV82Engine(DeepEngine):
         pv = _point_values(f, cap, gr, dil.fwd_eps)
         pi = _priced_in(f, cap, gr, rf, ctype)
         anc = _anchor(f, cap, fcff, gr, dil.rate, pv, pi, rf, ctype)
+        pi = _young_priced_in(f, pi, anc, gr)
         range_low, range_high, fv_disagreement = _fv_range(f, anc)
         ex = _execution_inputs(f, cap, acq, gr, notes, ctype)
         # the value range sets how deep a discount the Price pillar asks for
@@ -3119,6 +3120,76 @@ def reverse_dcf_ginzu(kw, enterprise_value, actual_growth=None, roic_term=None):
             "funding_ratio": None if (base is None or not roic_t) else round(base / roic_t, 2),
             "roic_terminal_pct": round(roic_t * 100, 1) if roic_t else None,
             "sensitivity": sens}
+
+
+def reverse_dcf_young(ydcf, price, actual_growth=None):
+    """Reverse DCF on the young-company model itself, for a row the young DCF anchors.
+
+    The card's value is the young DCF's failure-adjusted, floored per-share value, so the
+    growth the price implies must come from the same model: the starting revenue growth
+    x (fading to the stable rate as the model fades it) at its own margin path,
+    sales-to-capital, WACC path, survival and distress floor, such that the value per
+    share equals the price. The FCFF reverse DCF charged growth at a ROIC fading to the
+    terminal one, so HIMS read "no growth rate justifies this price" beside a young DCF
+    worth 34% more than the price (live check 2026-12-20). Reported as the 10-year
+    revenue CAGR of the solved path, the unit the card shows."""
+    d = (ydcf or {}).get("model")
+    if not d or not price or price <= 0:
+        return {"triggered": False}
+    n = int(d.get("horizon", 10))
+
+    def implied(dm):
+        tgt = d["target_margin"] + dm
+
+        def pv(x):
+            gc = young_dcf.going_concern(dict(d, g_high=x, target_margin=tgt))
+            if gc is None:
+                return None
+            return young_dcf.floored_value(gc["going_concern_per_share"], d["p_survival"],
+                                           d["distress_value_per_share"])[0]
+        if tgt <= 0:
+            return None, "no margin"
+        x, why = _implied_cagr(pv, price)
+        if x is None:
+            return None, why
+        gc = young_dcf.going_concern(dict(d, g_high=x, target_margin=tgt))
+        cagr = (gc["rows"][-1]["revenue"] / d["current_revenue"]) ** (1 / n) - 1
+        return cagr, None
+
+    base, why = implied(0.0)
+    a1 = actual_growth
+    accel = (base / a1) if (base and a1 and a1 > 0) else None
+    sens = {}
+    for k, dm in (("bear", -0.05), ("base", 0.0), ("bull", 0.05)):
+        x, _ = implied(dm)
+        sens[k] = round(x * 100, 1) if x is not None else None
+    return {"triggered": True, "model": "young",
+            "implied_cagr_pct": round(base * 100, 1) if base is not None else None,
+            "actual_1y_pct": round(a1 * 100, 1) if a1 is not None else None,
+            "acceleration": round(accel, 2) if accel else None,
+            "verdict": _rdcf_verdict(base, why, a1, accel),
+            "out_of_band": base is None, "funding_ratio": None,
+            "roic_terminal_pct": round(d["roic_stable"] * 100, 1) if d.get("roic_stable") else None,
+            "sensitivity": sens}
+
+
+# flags _priced_in wrote about the FCFF reverse DCF; dropped when the young model replaces it
+_OLD_RDCF_FLAGS = ("reverse DCF:", "RevDCF margin ramps")
+
+
+def _young_priced_in(f, pi, anc, gr):
+    """Swap the price-in to the young model's own reverse DCF when the young DCF anchors."""
+    if not (anc.method.startswith("Young-Company") and (anc.ydcf or {}).get("model")):
+        return pi
+    rd = reverse_dcf_young(anc.ydcf, f.price, actual_growth=gr.rev_growth_yoy)
+    if not rd.get("triggered"):
+        return pi
+    f.flags[:] = [x for x in f.flags
+                  if not (str(x).startswith(_OLD_RDCF_FLAGS) or "RevDCF verdict approximate" in str(x)
+                          or "far beyond self-funding" in str(x))]
+    if rd.get("out_of_band"):
+        _add_flag(f, "reverse DCF: " + (rd.get("verdict") or "no implied growth"))
+    return pi._replace(rdcf=rd)
 
 
 def _excess_return(f, cap, gr):
