@@ -27,7 +27,7 @@ import logging
 from typing import List, Optional
 
 from fastapi import FastAPI, Query, Request
-from fastapi.responses import HTMLResponse, JSONResponse, FileResponse
+from fastapi.responses import HTMLResponse, JSONResponse, FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -91,6 +91,26 @@ def auth_ok(supplied: Optional[str], expected: Optional[str] = None) -> bool:
     return bool(supplied) and hmac.compare_digest(str(supplied), exp)
 
 
+def _is_https(request: Request) -> bool:
+    """HTTPS as the browser sees it: behind Render's proxy the app itself speaks HTTP and
+    the proxy says so in X-Forwarded-Proto."""
+    proto = (request.headers.get("x-forwarded-proto") or request.url.scheme or "").split(",")[0]
+    return proto.strip().lower() == "https"
+
+
+def _strip_token(request: Request):
+    """303 to the same path and query minus `token`, with the session cookie set."""
+    from urllib.parse import urlencode
+    rest = [(k, v) for k, v in request.query_params.multi_items() if k != "token"]
+    target = request.url.path + ("?" + urlencode(rest) if rest else "")
+    resp = RedirectResponse(target, status_code=303)
+    resp.set_cookie("app_token", APP_TOKEN, httponly=True, secure=True,
+                    samesite="lax", max_age=30 * 86400)
+    resp.headers["Cache-Control"] = "no-store"
+    resp.headers["Referrer-Policy"] = "no-referrer"
+    return resp
+
+
 @app.middleware("http")
 async def _auth_middleware(request: Request, call_next):
     # /static holds only code (no portfolio data). Serving it without a token keeps the
@@ -104,6 +124,15 @@ async def _auth_middleware(request: Request, call_next):
                     or request.cookies.get("app_token"))
         if not auth_ok(supplied):
             return JSONResponse(_UNAUTHORIZED, status_code=401)
+        # A10: a page opened with ?token= over HTTPS gets the cookie and is sent straight
+        # to the same address without the token, so the secret leaves the address bar and
+        # browser history, and later page loads stop writing it into the host's access log.
+        # Only for pages (an API client keeps its ?token=) and only over HTTPS, where the
+        # secure cookie sticks (on http://localhost it would loop back to "unauthorized").
+        if (request.method == "GET" and APP_TOKEN and _is_https(request)
+                and not request.url.path.startswith("/api/")
+                and auth_ok(request.query_params.get("token"))):
+            return _strip_token(request)
     resp = await call_next(request)
     if is_static:
         # revalidate every load (cheap: ETag -> 304), so a deploy never mixes the new
