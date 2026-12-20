@@ -41,6 +41,26 @@ def isolate_store():
     return path
 
 
+def full_store(path=None):
+    """The user's store at `path` (data/portfolio.json by default) when it is a whole
+    store, else None. Suites that also check an invariant on the real store read it only
+    through this: a missing, partial or old-shaped file (a sample with holdings as a list,
+    no facts or results) is skipped with a note, never a failure of the suite."""
+    path = path or REAL_STORE
+    if not os.path.exists(path):
+        return None
+    try:
+        with open(path, encoding="utf-8") as fh:
+            s = json.load(fh)
+    except ValueError:
+        print("  SKIP real-store check: %s is not JSON" % path)
+        return None
+    if not (isinstance(s, dict) and all(isinstance(s.get(k), dict) for k in ("holdings", "facts", "results"))):
+        print("  SKIP real-store check: %s is not a whole store (holdings, facts, results)" % path)
+        return None
+    return s
+
+
 def check(ok, label, detail=""):
     print(("  ok   " if ok else "  FAIL ") + label + (("  -> " + detail) if detail and not ok else ""))
     if not ok:
@@ -102,15 +122,45 @@ def _report_blocked():
         print("(offline) blocked: " + ", ".join(sorted(set(NET_ATTEMPTS))), file=sys.stderr)
 
 
+class MonkeyPatch:
+    """The part of pytest's monkeypatch fixture the suites use (setattr, undo), so a
+    pytest-style test also runs under run_tests.py, where pytest is not a dependency."""
+
+    def __init__(self):
+        self._saved = []
+
+    def setattr(self, target, name, value):
+        self._saved.append((target, name, getattr(target, name)))
+        setattr(target, name, value)
+
+    def undo(self):
+        while self._saved:
+            target, name, value = self._saved.pop()
+            setattr(target, name, value)
+
+
+def _call(fn):
+    import inspect
+    params = inspect.signature(fn).parameters
+    if "monkeypatch" not in params:
+        return fn()
+    mp = MonkeyPatch()
+    try:
+        return fn(**{"monkeypatch": mp})
+    finally:
+        mp.undo()
+
+
 def run_suite(ns, ok_msg):
-    """Run the module's own test_* functions in definition order, then report."""
+    """Run the module's own test_* functions in definition order, then report.
+    A test that asks for `monkeypatch` gets MonkeyPatch, undone after it."""
     module = ns["__name__"]
     before = store_sha()
     saved = open(REAL_STORE, "rb").read() if before else None
     try:
         for name, fn in list(ns.items()):
             if name.startswith("test_") and callable(fn) and getattr(fn, "__module__", None) == module:
-                fn()
+                _call(fn)
     finally:
         if store_sha() != before:              # E161: put the user's store back, then fail
             if saved is not None:

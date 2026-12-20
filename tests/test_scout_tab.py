@@ -237,6 +237,17 @@ class Api(unittest.TestCase):
             shutil.copy(FIX, os.path.join(config.CACHE_DIR, "scout", "semiconductor.json"))
             for k in ("RENDER", "RENDER_EXTERNAL_URL", "PUBLIC_DEPLOY", "APP_TOKEN"):
                 os.environ.pop(k, None)
+            # the default list is the industries of the store's holdings: give the suite its
+            # own store with one Semiconductor holding instead of reading whatever is on disk
+            import json as _json
+            import store as _store
+            old_path, old_env = _store.PATH, os.environ.get("PORTFOLIO_STORE_PATH")
+            own = os.path.join(config.CACHE_DIR, "portfolio.json")
+            with open(own, "w", encoding="utf-8") as fh:
+                _json.dump({"holdings": {"NVDA": {"shares": 1, "avg_cost": 100}},
+                            "facts": {"NVDA": {"damodaran_industry": "Semiconductor"}}}, fh)
+            _store.PATH = own
+            os.environ["PORTFOLIO_STORE_PATH"] = own
             import app
             importlib.reload(app)
             c = TestClient(app.app)
@@ -266,6 +277,12 @@ class Api(unittest.TestCase):
                 J.run_one = old_run
         finally:
             config.CACHE_DIR = old
+            if "old_path" in locals():
+                _store.PATH = old_path
+                if old_env is None:
+                    os.environ.pop("PORTFOLIO_STORE_PATH", None)
+                else:
+                    os.environ["PORTFOLIO_STORE_PATH"] = old_env
 
 
 if __name__ == "__main__":

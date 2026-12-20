@@ -154,9 +154,10 @@ def test_valuation_beta_label_matches_the_beta_used():
     from domain.engine.deep_v82 import DeepV82Engine
     from domain.facts import FinancialFacts
     path = os.path.join(config.DATA_DIR, "portfolio.json")
-    if not os.path.exists(path):
+    from tests._harness import full_store
+    store = full_store(path)
+    if store is None:
         print("label check skipped: no stored portfolio"); return
-    store = json.load(open(path, encoding="utf-8"))
     fields = set(FinancialFacts.__dataclass_fields__)
     eng, bad, n = DeepV82Engine(), [], 0
     for t, fd in sorted((store.get("facts") or {}).items()):
@@ -248,9 +249,10 @@ def test_exposure_mix_is_the_one_the_crp_was_priced_on():
     import config
     from sources import country_risk as cr
     path = os.path.join(config.DATA_DIR, "portfolio.json")
-    if not os.path.exists(path):
+    from tests._harness import full_store
+    s = full_store(path)
+    if s is None:
         print("crp parity skipped: no stored portfolio"); return
-    s = json.load(open(path, encoding="utf-8"))
     tks = list(s.get("holdings") or {})
     mixes, src = risk_report._revenue_mixes(s, tks)
     table = cr.fetch_crp_table(cache_dir=config.CACHE_DIR)

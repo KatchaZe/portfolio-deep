@@ -154,12 +154,12 @@ def _cases():
                                 flags=["hints: no excess return (ROIC − WACC ≤ 0)"]))
     cases = {"EMPTY": {}, "SYN": SYNTH, "SYN_NOEX": noex, "XSS": _xss(), "FIN": _fin(),
              "OLD_FIN": _old_fin(), "NO_SIC": _no_sic()}
-    if os.path.exists(STORE):
+    from tests._harness import full_store
+    s = full_store(STORE)
+    if s is not None:
         from tools import moat_replay
-        with open(STORE, encoding="utf-8") as fh:
-            s = json.load(fh)
         new = {t: n for t, (_o, n) in moat_replay.rebuild(s).items()}
-        for t in TICKERS:
+        for t in [t for t in TICKERS if t in new]:
             cases[t] = _row(t, s)
             cases[t + "_new"] = _row(t, s, new[t])
         cases.update(_v3(s))

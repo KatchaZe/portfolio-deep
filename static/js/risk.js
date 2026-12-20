@@ -198,12 +198,16 @@ function leadKpisHTML(list){
 }
 // one release note under the VaR tiles (X4/Q8): the VaR method changed on this date, so the
 // figures are lower with no change in holdings. Shown for this release only: set to '' to drop it
-const VAR_METHOD_CHANGED='19 ธ.ค. 2026';
-function varMethodNoteHTML(boot){
-  if(!VAR_METHOD_CHANGED)return '';
-  // one wording for both headlines (round-5 recheck R1): against the earlier build the
-  // methods and the cash basis changed, so no figure is claimed unchanged
-  return `<p class="note" style="margin:4px 0 0">ตั้งแต่ ${VAR_METHOD_CHANGED} วิธีคิด VaR เปลี่ยน: Parametric เป็น log-normal, Historical ขยาย returns จริงแบบ log และทุกวิธีถือเงินสดไว้ทั้งช่วง ตัวเลขส่วนใหญ่จึงต่ำกว่าเดิมทั้งที่พอร์ตไม่เปลี่ยน โดย VaR 99% ลดมากสุด · ${boot?'ตัวเลขหลัก (Bootstrap)':'ตัวเลขหลัก (Parametric)'} และ Suitability ก็เปลี่ยนตาม พอร์ตเดิมจึงอาจเปลี่ยนเป็น “อยู่ในขีดที่รับได้”</p>`;
+const VAR_METHOD_CHANGED='20 ธ.ค. 2026';   // the release that shipped the new VaR methods (merged and deployed 20 Dec)
+const VAR_NOTE_UNTIL='2027-01-31';          // the note drops itself after this day; '' on either drops it now
+// one wording for both headlines (round-5 recheck R1): against the earlier build the methods,
+// the cash basis and (round 6 S4) the headline method itself changed, and a figure can move
+// either way, so no figure is claimed unchanged and no direction is promised
+function varMethodNoteHTML(boot,now){
+  if(!VAR_METHOD_CHANGED||!VAR_NOTE_UNTIL)return '';
+  if((now||new Date())>new Date(VAR_NOTE_UNTIL+'T23:59:59+07:00'))return '';
+  const head=boot?'ตัวเลขหลักเป็น Bootstrap เมื่อข้อมูลพอ (เดิมเป็น Parametric เสมอ) จึงเปลี่ยนทั้งวิธีและตัวเลข':'ตัวเลขหลัก (Parametric) เปลี่ยนตาม';
+  return `<p class="note" style="margin:4px 0 0">ตั้งแต่ ${VAR_METHOD_CHANGED} วิธีคิด VaR เปลี่ยน: Parametric เป็น log-normal, Historical ขยาย returns จริงแบบ log, Bootstrap สุ่มทุกวันเท่ากัน และทุกวิธีถือเงินสดไว้ทั้งช่วง ตัวเลขส่วนใหญ่จึงต่ำกว่าเดิมทั้งที่พอร์ตไม่เปลี่ยน โดย VaR 99% ลดมากสุด แต่พอร์ตที่หางอ้วนอาจสูงขึ้นได้ · ${head} Suitability จึงอาจเปลี่ยนได้ทั้งสองทาง: พอร์ตเดิมอาจเปลี่ยนเป็น “อยู่ในขีดที่รับได้” หรือ “เกินระดับที่รับได้”</p>`;
 }
 // parametric as the headline, with the real reason (U9); log-normal, so never above 100% (W1)
 function paramLeadHTML(vp,h,covMode,covTag){
