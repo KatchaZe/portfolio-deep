@@ -24,9 +24,11 @@ SPY_ADJ_KEY = "_spy_adj"
 
 
 def spy_series(fmp_key):
-    """SPY adjusted closes; ~2y is enough for SMA200 and the regression beta."""
+    """SPY adjusted closes; ~2y is enough for SMA200, the regression beta and the weekly
+    stage (104 weeks)."""
     s = prices.fetch_daily_adjusted("SPY", fmp_key, rng="2y")
-    s["closes"], s["dates"] = pricing.completed_bars(s.get("closes"), s.get("dates"))
+    vols = s.get("volumes") if len(s.get("volumes") or []) == len(s.get("closes") or []) else None
+    s["closes"], s["dates"], s["volumes"] = pricing.completed_bars(s.get("closes"), s.get("dates"), None, vols)
     return s
 
 
@@ -59,14 +61,51 @@ def composite_momentum(t, fmp_key, market=None):
     Raises when no price source answers."""
     lc = prices.fetch_daily_adjusted(t, fmp_key, rng="5y", full_bars=780)
     # the T-1 rule: today's partial bar is a live quote, not a close
-    closes, dates = pricing.completed_bars(lc["closes"], lc["dates"])
+    closes, dates, vols = pricing.completed_bars(lc["closes"], lc["dates"], None, lc.get("volumes"))
     mv = momentum.compute(t, closes, dates, lc["dividend_adjusted"], market=market)
     if "error" in mv:
         return None, lc
+    mv["stage"] = _stage(closes, dates, vols, market, t)
     mv["src"] = lc.get("source")
     mv["price_date"] = str(dates[-1])[:10] if dates else None
     mv["quality"] = lc.get("quality")
     return mv, lc
+
+
+def _stage(closes, dates, vols, market, t):
+    """Weinstein stage (plan 5b, phase A: a readout only). Never breaks the momentum row."""
+    from domain import stage as stage_mod
+    try:
+        return stage_mod.compute(closes, dates, vols, market)
+    except Exception as e:
+        log.warning("%s stage failed: %s", t, e)
+        return {"stage": None, "reason": "คำนวณ stage ไม่ได้"}
+
+
+# Market context for the strip (plan 5b): SPY, gold and bitcoin, quota-free (Yahoo/Stooq)
+STAGE_ASSETS = (("SPY", "S&P 500 (SPY)"), ("GLD", "ทองคำ (GLD)"), ("BTC-USD", "Bitcoin (BTC)"))
+
+
+def market_stages(sp):
+    """{symbol: stage payload + label} for SPY (its own series, no RS) and GLD / BTC-USD
+    (RS vs SPY). A failed fetch leaves that asset out with the reason."""
+    out = {}
+    for sym, label in STAGE_ASSETS:
+        try:
+            if sym == "SPY":
+                if not sp:
+                    raise RuntimeError("no SPY series")
+                c, d, v = sp.get("closes"), sp.get("dates"), sp.get("volumes")
+                mk = None
+            else:
+                lc = prices.fetch_daily_adjusted(sym, "", rng="5y", full_bars=780)
+                c, d, v = pricing.completed_bars(lc["closes"], lc["dates"], None, lc.get("volumes"))
+                mk = sp
+            out[sym] = dict(_stage(c, d, v, mk, sym), label=label)
+        except Exception as e:
+            log.warning("%s market stage failed: %s", sym, e)
+            out[sym] = {"stage": None, "label": label, "reason": "ดึงราคาไม่ได้รอบนี้"}
+    return out
 
 
 def _daily_one(t, fmp_key, sp):
@@ -114,6 +153,7 @@ def store_today():
 def _market_overview(sp, prev_market=None):
     """S9 regime + S16/S35 12m benchmark + S32/33 valuation overlay from SPY."""
     mkt = momentum.market_state(sp["closes"])
+    mkt["stages"] = market_stages(sp)
     mkt["ret_12m"] = momentum.roc(sp["closes"], 252)
     mkt["as_of"] = sp["dates"][-1] if sp.get("dates") else None
     mkt["spy_close"] = sp["closes"][-1] if sp.get("closes") else None
