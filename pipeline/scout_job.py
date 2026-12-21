@@ -77,6 +77,20 @@ def slug(industry):
     return _slug(industry)
 
 
+def one_offs(today=None, path=None):
+    """The scout's O1 one-off gains in force today, from data/one_off_gains.json ({} if absent)."""
+    from domain import scout
+    import datetime as _dt
+    path = path or os.path.join(config.BASE_DIR, "data", scout.ONE_OFF_FILE)
+    try:
+        with open(path, encoding="utf-8") as fh:
+            doc = json.load(fh)
+    except (OSError, ValueError) as e:
+        log.warning("scout one-off gains unavailable: %s", e)
+        return {}
+    return scout.one_off_gains(doc, today or _dt.date.today())
+
+
 def holding_industries(store):
     """The Damodaran industries of the current holdings, {industry: [tickers]}."""
     out = collections.defaultdict(list)

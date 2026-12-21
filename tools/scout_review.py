@@ -62,7 +62,8 @@ def main(out_dir, store_path, files):
     datas = [json.load(open(f, encoding="utf-8")) for f in files]
     views, runs = {}, {}
     for D in datas:
-        views[D["industry"]] = scout.slim(scout.build(D, holdings, dt.date.fromisoformat(D["as_of"]), book))
+        views[D["industry"]] = scout.slim(scout.build(D, holdings, dt.date.fromisoformat(D["as_of"]), book,
+                                                     one_offs=scout_job.one_offs(dt.date.fromisoformat(D["as_of"]))))
         runs[D["industry"]] = {"finished": D["as_of"] + "T00:00:00+00:00", "as_of": D["as_of"],
                                "members": len(D["members"]), "secs": 0, "requests": {"sec": 0, "companyfacts": 0,
                                                                                     "price": 0, "history": 0, "fmp": 0}}

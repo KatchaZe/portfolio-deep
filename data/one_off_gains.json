@@ -1,0 +1,10 @@
+{
+  "_note": "Scout O1: one-off gains inside a company's operating income, from documented evidence the SEC reader does not take out by itself. Each entry stops counting after 'until' (the last day the gain sits in TTM operating income, about four quarters after the quarter it was booked). Remove an entry once a refetch shows the shared reader takes the gain out.",
+  "entries": {
+    "NVST": {
+      "note": "กำไรไม่ใช่เงินสด $428.1M จากการรับรู้ผลต่างการแปลงค่าเงินสะสม (CTA release) อยู่ใน EBIT TTM ไตรมาส 3/2026 (ข่าวผลประกอบการ 2026-11-04)",
+      "booked": "2026-09-30",
+      "until": "2027-11-15"
+    }
+  }
+}
