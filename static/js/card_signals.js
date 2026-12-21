@@ -58,6 +58,65 @@ function rankCell(x){
   return `<td title="Rank by 12-1 ÷ volatility vs the other names on this tab${pctile!=null?` — ${pctile}th percentile (higher = stronger)`:''}. vs SPY = 12-1 minus SPY over the same dates (same on every tab)">`
     +`${tag(m.mom_bucket,RANK_COLOR[m.mom_bucket])}${sub}</td>`;
 }
+// Weinstein stage (domain/stage.py, plan 5b phase A): a readout beside momentum. It changes
+// no Action. Tones: 1 base = muted, 2 advance = bull, 3 top = warn, 4 decline = bear.
+const STAGE_TOK={1:'--muted',2:'--bull',3:'--warn',4:'--bear'};
+const STAGE_SHORT={1:'ฐาน',2:'ขาขึ้น',3:'ยอด',4:'ขาลง'};
+// stage and the momentum composite point opposite ways: '' when they agree
+function stageConflict(st,label){
+  if(!st||!st.stage||!label)return '';
+  if(st.stage===2&&(label==='Weak'||label==='Negative'))return `Stage 2 ขาขึ้น แต่ momentum รวมเป็น ${label} — สัญญาณยังไม่ตรงกัน`;
+  if(st.stage===4&&(label==='Positive'||label==='Strong'))return `Stage 4 ขาลง แต่ momentum รวมเป็น ${label} — สัญญาณยังไม่ตรงกัน`;
+  return '';
+}
+// weeks in the current stage; held for the whole history window means at least that long
+function stageWeeks(st){return st.since_weeks>=(st.history||[]).length?`${st.since_weeks}+`:`${st.since_weeks}`;}
+function stageTip(st){
+  if(!st.stage)return st.reason||'ยังไม่มี stage';
+  return [`${st.name} มา ${stageWeeks(st)} สัปดาห์ (ณ ${st.as_of})`].concat(st.reasons||[]).concat([st.basis||'']).filter(Boolean).join(' · ');
+}
+// the chip on a card's signal row; '' when the row has no stage field yet
+function stageChip(x){
+  const m=x.momentum_v2||{}, st=m.stage;
+  if(!st)return '';
+  if(!st.stage)return `<span>Stage ${chip('&mdash;','--muted',esc(st.reason||'ประวัติราคาไม่พอ'))}</span>`;
+  const why=stageConflict(st,m.mom_label);
+  const mark=why?` <span class="warnc" title="${esc(why)}" aria-hidden="true">&#8644;</span><span class="sr">${esc(why)}</span>`:'';
+  return `<span>${chip(`Stage ${st.stage} · ${stageWeeks(st)} สัปดาห์`,STAGE_TOK[st.stage],esc(stageTip(st)))}${mark}</span>`;
+}
+// 52 weekly stages as a colour strip; the text alternative counts the runs
+function stageStrip(hist){
+  if(!hist||!hist.length)return '';
+  const runs=[]; hist.forEach(s=>{const r=runs[runs.length-1]; if(r&&r.s===s)r.n++; else runs.push({s,n:1});});
+  const alt=runs.map(r=>`Stage ${r.s} ${r.n} สัปดาห์`).join(', ');
+  return `<div class="stg-strip" role="img" aria-label="Stage ย้อนหลัง ${hist.length} สัปดาห์ เก่าไปใหม่: ${esc(alt)}">`
+    +hist.map(s=>`<i style="background:var(${STAGE_TOK[s]||'--line'})"></i>`).join('')+`</div>`
+    +`<div class="stg-axis note" aria-hidden="true"><span>${hist.length} สัปดาห์ก่อน</span><span>ล่าสุด</span></div>`
+    +`<p class="note stg-runs" aria-hidden="true">${runs.length>3?'… → ':''}${runs.slice(-3).map(r=>`Stage ${r.s} ${r.n} สัปดาห์`).join(' → ')}</p>`
+    +`<ul class="stg-key note" aria-hidden="true">${[1,2,3,4].map(s=>`<li><i style="background:var(${STAGE_TOK[s]})"></i>${s} ${STAGE_SHORT[s]}</li>`).join('')}</ul>`;
+}
+// the drawer box: stage, why, breakout, RS, history
+function stagePanel(x){
+  const m=x.momentum_v2||{}, st=m.stage;
+  if(!st)return '';
+  if(!st.stage)return `<div class="box"><h3>Stage (Weinstein)</h3><p class="note" style="margin:0">${esc(st.reason||'ยังไม่มี stage')}</p></div>`;
+  const why=stageConflict(st,m.mom_label);
+  const bo=st.breakout;
+  const boTxt=!bo?'ไม่มีใน 8 สัปดาห์ล่าสุด'
+    :`${bo.kind==='new_high'?'high ใหม่ 52 สัปดาห์':'ข้ามเส้น 30 สัปดาห์'} ${esc(bo.date)}`+(bo.vol_ratio==null?' · ไม่มี volume':` · volume ${nf(bo.vol_ratio,1)} เท่า${bo.vol_ok?'':' (ต่ำกว่าเกณฑ์)'}`);
+  return `<div class="box"><h3>Stage (Weinstein) ${chip(`Stage ${st.stage} ${STAGE_SHORT[st.stage]}`,STAGE_TOK[st.stage])}</h3>
+    ${why?`<p class="note warn" role="note" style="margin:0">&#8644; ${esc(why)}</p>`:''}
+    <ul class="lines">
+      <li><span>อยู่ใน stage นี้</span><b>${stageWeeks(st)} สัปดาห์</b></li>
+      <li><span>ราคาเทียบเส้น 30 สัปดาห์</span><b class="${upcls(st.dist_pct)}">${sgn(st.dist_pct,1)}</b></li>
+      <li><span>ความชันเส้น 30 สัปดาห์ (10 สัปดาห์)</span><b class="${upcls(st.slope_pct)}">${sgn(st.slope_pct,1)}</b></li>
+      <li><span>แรงเทียบ SPY (Mansfield)</span><b class="${upcls(st.rs_mansfield_pct)}">${st.rs_mansfield_pct==null?'–':sgn(st.rs_mansfield_pct,1)}</b></li>
+      <li><span>ห่างจาก high 52 สัปดาห์</span><b>${sgn(st.high52_dist_pct,1)}</b></li>
+      <li><span>Breakout</span><b>${boTxt}</b></li></ul>
+    ${stageStrip(st.history)}
+    ${(st.reasons||[]).length?`<ul class="note stg-why">${st.reasons.map(r=>`<li>${esc(r)}</li>`).join('')}</ul>`:''}
+    <p class="note" style="margin:0">ณ สัปดาห์ ${esc(st.as_of||'')}${st.partial_week_dropped?' · ตัดสัปดาห์นี้ที่ยังไม่ครบออก':''} · ใช้อ่านประกอบเท่านั้น ไม่เปลี่ยน Action · ${esc(st.basis||'')}</p></div>`;
+}
 function flagIcon(x){const fl=x.flags||[];if(!fl.length)return '';return ` <span class="tag" style="${tone('--warn')};cursor:help" title="${esc(fl.map(pp2pct).join('\n'))}">&#9873; ${fl.length}</span>`}
 // a ticker the last refresh skipped (FMP quota): say so on the card, not only in a toast
 function skippedBadge(x){if(!x.skipped)return '';return ` ${chip('ข้อมูลรอบก่อน','--warn',esc((x.flags||[])[0]||''))}`}

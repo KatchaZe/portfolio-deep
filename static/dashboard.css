@@ -604,3 +604,13 @@ ul.pp-hints{margin:0;padding-left:18px;display:grid;gap:6px;font-size:var(--t-sm
 .refbasis.b-damodaran-data{background:color-mix(in srgb,var(--accent) 14%,var(--surface));color:color-mix(in srgb,var(--accent) 72%,var(--ink))}
 .refbasis.b-morningstar{background:color-mix(in srgb,var(--violet,#6a4ce2) 14%,var(--surface));color:color-mix(in srgb,var(--violet,#6a4ce2) 72%,var(--ink))}
 .refbasis.b-app{background:color-mix(in srgb,var(--warn) 16%,var(--surface));color:color-mix(in srgb,var(--warn) 70%,var(--ink))}
+/* Stage (Weinstein) history strip, plan 5b phase A */
+.stg-strip{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:1px;height:14px;margin:10px 0 2px;border-radius:3px;overflow:hidden}
+.stg-strip i{display:block}
+.stg-axis{display:flex;justify-content:space-between;margin:0}
+.stg-key{display:flex;flex-wrap:wrap;gap:4px 12px;list-style:none;padding:0;margin:4px 0 6px}
+.stg-key li{display:flex;align-items:center;gap:4px}
+.stg-key i{display:inline-block;width:10px;height:10px;border-radius:2px}
+.stg-why{margin:4px 0 6px;padding-left:18px}
+.stile .stg-mkt{font-size:var(--t-xs);color:var(--ink);margin-top:2px}
+.stg-runs{margin:2px 0 0}

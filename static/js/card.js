@@ -73,7 +73,7 @@ function cardSignals(x){
   const mc=momCell(x), rc=rankCell(x);
   return `<div class="sig"><span>${dispAction(x)}</span>
     <span title="${cellTitle(mc)}">Momentum ${cellContent(mc).replace(/<div class="note">[\s\S]*?<\/div>/,'')}</span>
-    ${x.momentum_v2&&x.momentum_v2.mom_bucket?`<span title="${cellTitle(rc)}">Rank ${cellContent(rc).replace(/<div class="note">[\s\S]*?<\/div>/,'')}</span>`:''}</div>`;
+    ${x.momentum_v2&&x.momentum_v2.mom_bucket?`<span title="${cellTitle(rc)}">Rank ${cellContent(rc).replace(/<div class="note">[\s\S]*?<\/div>/,'')}</span>`:''}${stageChip(x)}</div>`;
 }
 // S3 / S40-41: bonds, gold and crypto have no equity cash flows, so their card shows no
 // FV / GARP / EQ (pricing, not valuation)
@@ -118,6 +118,7 @@ const DPANES={
     const rev=T('Revenue เทียบ consensus',['ไตรมาส','จริง','คาด','ต่าง','ผล'],(x.rev_surprises||[]).map(e=>`<tr><td class="l">${esc(L(e.quarter))}</td><td class="n">${usd(e.rev_actual)}</td><td class="n">${usd(e.rev_estimate)}</td><td class="n ${upcls(e.surprise_pct)}">${sgn(e.surprise_pct)}</td><td class="n">${gw(e.grade)}</td></tr>`).join(''),5,earnMiss(st,'rev'));
     const mgn=T('Operating margin เทียบปีก่อน',['ไตรมาส','Op margin','ปีก่อน','ต่าง','ทิศ'],(x.margin_trend||[]).map(e=>`<tr><td class="l">${esc(L(e.quarter))}</td><td class="n">${e.op_margin==null?'–':nf(e.op_margin*100,1)+'%'}</td><td class="n">${e.op_margin_yoy==null?'–':nf(e.op_margin_yoy*100,1)+'%'}</td><td class="n ${upcls(e.delta_pp)}">${sgn(e.delta_pp,1)}</td><td class="n">${gw(e.grade)}</td></tr>`).join(''),5,earnMiss(st,'mgn'));
     const m=x.momentum_v2||{}, mc=momCell(x), rc=rankCell(x);
+    const sp=stagePanel(x);
     const adv=pp2pct(x.advice||'').split('|').map(s=>s.trim()).filter(Boolean);
     return `<div class="egrid">${eps}${rev}${mgn}</div>
       <div style="margin:8px 0 14px">${peadRow(x.pead||{})}<p class="note" style="margin:4px 0 0">วันประกาศงบครั้งถัดไป: ยังไม่มีแหล่งข้อมูลในแอป</p></div>
@@ -129,7 +130,8 @@ const DPANES={
           <li><span>เส้น 200 วัน</span><b>${m.above_sma200===true?'อยู่เหนือ':m.above_sma200===false?'อยู่ใต้':'–'}</b></li><li><span>ความผันผวนต่อปี</span><b>${m.vol_ann==null?'–':nf(m.vol_ann*100,0)+'%'}</b></li>
           <li><span>RSI / MACD / DBBMV</span><b>${fixed(x.rsi,0)} ${esc(x.rsi_signal||'')} / ${esc(x.macd_signal||'—')} / ${esc(x.dbbmv_signal||'—')}</b></li></ul>${guardBadges(x)}</div>
         <div class="box"><h3>คำแนะนำ (มูลค่า → คุณภาพ → จังหวะ)</h3>${adv.length?`<ul class="lines" style="gap:6px">${adv.map(a=>{const i=a.indexOf(':');return `<li style="grid-template-columns:1fr"><span>${i>0?`<b style="font-family:var(--f-body)">${esc(a.slice(0,i))}</b> ${esc(a.slice(i+1))}`:esc(a)}</span></li>`;}).join('')}</ul>`:'<p class="note" style="margin:0">ไม่มีคำแนะนำ</p>'}
-          <div><span class="cap">Action</span> ${dispAction(x)}</div></div></div>`;
+          <div><span class="cap">Action</span> ${dispAction(x)}</div></div></div>
+      ${sp?`<div class="dgrid" style="margin-top:16px">${sp}</div>`:''}`;
   },
   peer(x,id){return peerPane(x,id);},
   data(x){

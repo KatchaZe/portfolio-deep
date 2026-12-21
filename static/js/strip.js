@@ -20,6 +20,17 @@ function stripSlot(id){
   el.style.cssText='display:contents';
   return el;
 }
+// plan 5b: SPY, gold and bitcoin Weinstein stages as one line in the Regime tile (no 5th tile)
+const MKT_STAGE_SHORT={'SPY':'SPY','GLD':'ทอง','BTC-USD':'BTC'};
+function marketStageLine(stages){
+  if(!stages)return '';
+  const parts=Object.keys(MKT_STAGE_SHORT).filter(k=>stages[k]).map(k=>{
+    const st=stages[k], name=MKT_STAGE_SHORT[k];
+    if(!st.stage)return `<span title="${esc((st.label||name)+': '+(st.reason||'ยังไม่มี stage'))}">${name} Stage &mdash;</span>`;
+    return `<span title="${esc((st.label||name)+': '+stageTip(st))}">${name} <b style="color:color-mix(in srgb,var(${STAGE_TOK[st.stage]}) 75%,var(--ink))">Stage ${st.stage}</b></span>`;
+  });
+  return parts.length?`<span class="stg-mkt">${parts.join(' · ')}</span>`:'';
+}
 function renderMarket(mk){
   const el=stripSlot('mktRegime'); if(!el)return;
   if(!mk||!mk.regime){el.innerHTML=stripTile('Regime (S9)','&mdash;','กด &#9654; Run Daily เพื่อคำนวณ')+stripTile('Market value (S32/33)','&mdash;','ต้องมี regime ก่อน');return;}
@@ -27,7 +38,7 @@ function renderMarket(mk){
   const dist=(mk.dist_pct!=null)?`${signed(mk.dist_pct)}% vs 200-DMA`:'';
   const t1=stripTile('Regime (S9)',off?'&#9888; RISK-OFF':'&#9679; RISK-ON',
     dist+(off?' · momentum crash-prone — อย่าไล่ราคา':' · สัญญาณ momentum เชื่อถือได้ขึ้น'),
-    off?'--bear':'--bull');
+    off?'--bear':'--bull',marketStageLine(mk.stages));
   const v=mk.valuation||{}; let t2;
   if(v.regime){
     const col={cheap:'--bull',fair:'--muted',expensive:'--bear'}[v.regime]||'--muted';
