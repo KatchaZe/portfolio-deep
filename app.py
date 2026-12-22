@@ -306,6 +306,8 @@ def api_watchlist():
     s = st.load()
     rows = portfolio.watch_rows(s)
     portfolio.rank_watch(s, list(rows.values()))
+    for t, r in rows.items():           # the value-driver picks, as on a holding card
+        r["overrides"] = st.overrides_of(s, t)
     return JSONResponse({"names": s.get("watchlist", []),
                          "rows": [rows[t] for t in s.get("watchlist", []) if t in rows]})
 
@@ -499,6 +501,38 @@ def api_set_young_margin_year(ticker: str, year: str = "", reason: str = ""):
                          "note": "มีผลกับมูลค่าเมื่อกด Run Fundamental Refresh ครั้งถัดไป"})
 
 
+DRIVER_INVALID = "แหล่งนี้ใช้กับ driver นี้ไม่ได้"
+
+
+@app.post("/api/override/driver")
+def api_set_driver_source(ticker: str, driver: str, source: str = "", reason: str = ""):
+    """Pick the source of one FCFF DCF value driver for one ticker (plan step 4): one of
+    domain.facts.DRIVER_SOURCES[driver], never a typed number, or clear it with an empty
+    source (the rule's default applies again). Kept in the store and applied at every
+    refresh, holdings and watchlist alike."""
+    from domain.facts import DRIVER_SOURCES, override_value
+    t = st.clean_ticker(ticker)
+    if not t:
+        return _invalid("invalid ticker")
+    if driver not in DRIVER_SOURCES:
+        return _invalid(DRIVER_INVALID)
+    field = "driver_" + driver
+    if source.strip():
+        try:
+            override_value(field, source.strip())
+        except ValueError:
+            return _invalid(DRIVER_INVALID)
+    with st.transaction() as s:
+        if source.strip():
+            entry = st.set_override(s, t, field, source.strip(), reason)
+        else:
+            st.clear_override(s, t, field)
+            entry = None
+    return JSONResponse({"ok": True, "ticker": t, "driver": driver, "override": entry,
+                         "note": "มีผลกับมูลค่าเมื่อกด Run Fundamental Refresh ครั้งถัดไป"
+                                 " (watchlist: เมื่อกด Run watchlist)"})
+
+
 # --------------------------------------------------------------------------- #
 #  Holdings                                                                    #
 # --------------------------------------------------------------------------- #
@@ -656,11 +690,13 @@ def api_watch_run(ticker: str = None):
     names = [st.clean_ticker(ticker)] if ticker else list(s0.get("watchlist", []))
     res = watchlist.fetch_watchlist([n for n in names if n], config.FMP_API_KEY,
                                   st.fmp_used_today(s0), config.QUOTA_CAP,
-                                  prev=s0.get("watch_cache"))
+                                  prev=s0.get("watch_cache"), overrides=s0.get("overrides"))
     with st.transaction() as s:
         st.sync_fmp_usage(s)
         st.commit_watch_cache(s, res.pop("cache", {}))
     portfolio.rank_watch(s, res.get("rows") or [])
+    for r in res.get("rows") or []:
+        r["overrides"] = st.overrides_of(s, r.get("ticker"))
     from sources import fmp
     if fmp.LEDGER.exhausted():
         res["errors"] = list(res.get("errors") or []) + [

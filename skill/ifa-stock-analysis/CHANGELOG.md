@@ -1,3 +1,8 @@
+# v9.0 build 2026-12-22a (engine copy rebuilt: value-driver sources, plan step 4)
+- Each FCFF DCF driver (growth, target margin, sales-to-capital, terminal ROIC) lists its automatic
+  sources and the DCF value each gives (`value_drivers` in --brief). input.json takes the store's
+  `overrides`, so a pick made on the dashboard values the same here.
+
 # v9.0 build 2026-11-30b (engine copy rebuilt: round K6, K5 verifier N1-N7)
 - Quarter charges are attributed per tag GROUP: a YTD/FY figure's residual is taken against the quarters the group
   already knows (no phantom PEP Q1 2025 $820M; ACHC's year-ago Q3 2025 reads 4.70%, not 34.77%). An FY-only charge

@@ -65,6 +65,9 @@ STAGE 3   On-demand menu                 → references/stage3-ondemand-menu.md
    Give `sector`, `industry` and `country` so the engine finds the Damodaran industry and country
    risk. Leave out what you could not source: the engine has documented fallbacks, and the output
    names what is missing.
+   If the user picked a value-driver source on the dashboard, copy that ticker's store
+   `overrides` into `overrides` so the value matches; `value_drivers` in the brief lists every
+   driver's sources and the DCF value each gives.
 4. **Run** `python scripts/value.py input.json --brief`. All arithmetic is in this run; never
    compute a valuation figure in prose. `missing` lists `⛔ MISSING: <field>` lines to show; the
    full result (without `--brief`) holds the DCF path, sub-scores and flags for Stage 3.

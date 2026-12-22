@@ -12,8 +12,13 @@ input.json:
       "erp": 0.0420,                 Damodaran implied ERP, decimal (required)
       "erp_as_of": "2026-10",        year-month of that ERP (required)
       "facts": { <FinancialFacts field>: value, ... },
-      "sources": { <field>: "[SEC] 10-K FY2026", ... }     provenance per field
+      "sources": { <field>: "[SEC] 10-K FY2026", ... },    provenance per field
+      "overrides": { "driver_growth": {"value": "history", "set_on": "2026-12-22"}, ... }
     }
+
+"overrides" is optional and takes the app store's own format (store overrides[TICKER]),
+so a value-driver pick on the dashboard (growth: consensus/history, margin / s2c:
+rule/own/industry, terminal ROIC: rule/wacc/industry) values the same way here.
 
 The engine and the offline refresh steps (Damodaran industry beta / margin / sales-to-
 capital / terminal ROIC, country risk, one-time add-back, validation, growth choice)
@@ -31,7 +36,7 @@ sys.path.insert(0, os.path.join(HERE, "app"))
 
 import config                                               # noqa: E402
 from domain.engine import get_engine, young_dcf             # noqa: E402
-from domain.facts import FinancialFacts                     # noqa: E402
+from domain.facts import FinancialFacts, apply_overrides    # noqa: E402
 from pipeline import finish                                 # noqa: E402
 
 # Without these the engine cannot produce a fair value; each one missing is reported
@@ -71,6 +76,7 @@ def run(spec):
     ff = build_facts(spec)
     rf = float(spec["rf"])
     finish.finish(ff, ff.ticker, rf, finish.fetch_roc_table())
+    apply_overrides(ff, spec.get("overrides"))
     val = get_engine().evaluate(ff, rf=rf)
     return {
         "ticker": ff.ticker,
@@ -116,6 +122,7 @@ def brief(out):
         "growth_pct": km.get("growth_pct"),
         "uncertainty": v.get("uncertainty"), "expected_return": v.get("expected_return"),
         "scenarios": v.get("scenarios"), "reverse_dcf": v.get("reverse_dcf"),
+        "value_drivers": (((v.get("dcf") or {}).get("sources") or {}).get("drivers")),
         "young_dcf": _young(v.get("young_dcf")),
         "confidence": f.get("confidence"), "verdict": v.get("verdict"),
         "flags": v.get("flags"), "sources": f.get("provenance"),

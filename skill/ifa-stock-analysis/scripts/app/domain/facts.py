@@ -81,7 +81,16 @@ NONOP_CURRENT_ONLY = "sec: only current equity securities filed"
 # apply_overrides puts each value on the facts whenever they are built or refreshed, so a
 # refresh never drops it. Only the fields below can be overridden, each checked by
 # override_value; a later "per-ticker overrides" feature adds fields here.
-OVERRIDE_FIELDS = ("young_margin_year",)
+OVERRIDE_FIELDS = ("young_margin_year", "driver_growth", "driver_margin", "driver_s2c", "driver_roic")
+
+# Value-driver sources (plan step 4): the FCFF DCF's four drivers each take a default by
+# rule; the user may pick another AUTOMATIC source per ticker (never a typed number).
+# override field "driver_<name>" holds one of these keys. "rule" = the engine's default
+# rule for that driver (moat-based margin, held sales-to-capital, moat terminal ROIC).
+DRIVER_SOURCES = {"growth": ("consensus", "history"),
+                  "margin": ("rule", "own", "industry"),
+                  "s2c": ("rule", "own", "industry"),
+                  "roic": ("rule", "wacc", "industry")}
 
 
 def override_value(field_name, value):
@@ -96,6 +105,11 @@ def override_value(field_name, value):
         if v is None or not math.isfinite(v) or v != int(v) or not 1 <= v <= 10:
             raise ValueError("young_margin_year must be a whole year 1-10")
         return int(v)
+    if field_name.startswith("driver_") and field_name[7:] in DRIVER_SOURCES:
+        keys = DRIVER_SOURCES[field_name[7:]]
+        if not isinstance(value, str) or value.strip() not in keys:
+            raise ValueError("%s must be one of %s" % (field_name, ", ".join(keys)))
+        return value.strip()
     raise ValueError("no override for %s" % field_name)
 
 
@@ -112,7 +126,8 @@ def apply_overrides(ff, entries):
         except ValueError:
             ff.flags.append("override %s %r not used (not a valid value)" % (name, e.get("value")))
             continue
-        ff.set(name, v, "override (set %s)" % (e.get("set_on") or "?"))
+        if not name.startswith("driver_"):          # a driver source is read off ff.overrides
+            ff.set(name, v, "override (set %s)" % (e.get("set_on") or "?"))
         ff.overrides[name] = {"value": v, "set_on": e.get("set_on"), "reason": e.get("reason") or ""}
     return ff
 
