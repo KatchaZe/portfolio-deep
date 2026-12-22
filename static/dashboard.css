@@ -614,3 +614,15 @@ ul.pp-hints{margin:0;padding-left:18px;display:grid;gap:6px;font-size:var(--t-sm
 .stg-why{margin:4px 0 6px;padding-left:18px}
 .stile .stg-mkt{font-size:var(--t-xs);color:var(--ink);margin-top:2px}
 .stg-runs{margin:2px 0 0}
+/* Value drivers (plan step 4): a source picker per DCF driver */
+.vd-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 18px;margin-top:8px}
+@media (max-width:900px){.vd-grid{grid-template-columns:minmax(0,1fr)}}
+.vd{border:1px solid var(--line);border-radius:var(--r-sm);padding:8px 10px;margin:0;min-width:0;display:grid;gap:4px}
+.vd legend{font-weight:700;font-size:var(--t-sm);padding:0 4px}
+.vd-opt{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:4px 8px;align-items:center;font-size:var(--t-sm);min-height:32px;cursor:pointer}
+.vd-opt input{width:18px;height:18px;margin:0;accent-color:var(--info)}
+.vd-opt:has(input:disabled){cursor:default}
+.vd-fv{color:var(--ink-2);white-space:nowrap}
+.vd-save{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:10px}
+.vd-save .inp{flex:1 1 160px;min-width:0}
+@media (max-width:520px){.vd-opt{grid-template-columns:auto minmax(0,1fr) auto}.vd-fv{grid-column:2/-1}}

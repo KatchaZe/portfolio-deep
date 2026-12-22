@@ -104,8 +104,10 @@ const DPANES={
     const left=cyclePanel(x)+valueMethodsTable(x)+(x.young_dcf?'':pricedInLine(x))+(x.anchor_value==null?impliedVsActualBars(x):'');
     const right=(scenarioPanel(x)||'')+youngPanel(x);
     const charts=[storyMcBlock((x.scenarios||{}).story_mc,x.price),relativePanel(x)].filter(Boolean);
+    const vd=driverPanel(x);
     return `<div class="dgrid"><div class="box">${left||'<p class="note">ไม่มีวิธีประเมินมูลค่าที่ใช้ได้</p>'}</div><div class="box">${right||'<p class="note">ไม่มี scenario สำหรับหุ้นนี้</p>'}</div></div>`
-      +(charts.length?`<div class="dgrid" style="margin-top:16px">${charts.join('')}</div>`:'');
+      +(charts.length?`<div class="dgrid" style="margin-top:16px">${charts.join('')}</div>`:'')
+      +(vd?`<div style="margin-top:16px">${vd}</div>`:'');
   },
   deep(x){return deepDrawer(x);},
   trend(x){return trendStrip(x);},

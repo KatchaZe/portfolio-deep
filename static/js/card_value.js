@@ -232,6 +232,83 @@ function youngChain(y,surv){
     <span class="muted">&times; ${100-surv}% =</span> <b class="num">$${y.failure_adjusted_per_share}</b></div>`;
 }
 
+// ---- Value drivers (plan step 4): each FCFF DCF driver's automatic sources, the DCF value
+// each gives, and a pick per ticker. No typed numbers: a pick is a source, kept in the
+// store and applied at the next Fundamental Refresh (watchlist: Run watchlist).
+const DRIVER_ROWS=[["growth","การเติบโตของรายได้ (ปีแรก)",'pct'],["margin","Operating margin เป้าหมาย",'pct'],
+  ["s2c","Sales-to-capital",'x'],["roic","Terminal ROIC",'pct']];
+function driversOf(x){return (((x.dcf||{}).sources||{}).drivers)||null;}
+function driverVal(v,kind){return v==null?'–':kind==='x'?nf(v,2)+'x':nf(v*100,1)+'%';}
+// the card's FV chip when the value rests on a source the user picked
+function driverBadge(x){
+  const dr=driversOf(x); if(!dr||x.anchor_method!=='FCFF DCF')return '';
+  const mine=DRIVER_ROWS.filter(([k])=>dr[k]&&dr[k].used!==dr[k].default);
+  if(!mine.length)return '';
+  const what=mine.map(([k,name])=>{const o=(dr[k].options||[]).find(q=>q.key===dr[k].used)||{};return `${name}: ${o.label||dr[k].used}`;}).join(' · ');
+  return ` ${chip('แหล่งที่คุณเลือก','--info',esc('FV นี้ใช้แหล่งที่คุณเลือก · '+what))}`;
+}
+// the stored pick still waits for a refresh when it is not what the value used
+function driverPending(d,ov){
+  if(ov&&ov.value!==d.used)return `เลือกไว้ ${esc(ov.set_on||'')} · มีผลเมื่อ Refresh ครั้งถัดไป`;
+  if(!ov&&d.used!==d.default)return 'ล้างแล้ว · กลับไปใช้ค่าตั้งต้นเมื่อ Refresh ครั้งถัดไป';
+  return '';
+}
+function driverPanel(x){
+  const dr=driversOf(x); if(!dr)return '';
+  const sid=String(x.ticker).replace(/[^A-Za-z0-9_-]/g,'_'), can=x.overrides!=null, ovs=x.overrides||{};
+  const cur=(x.dcf||{}).per_share;
+  const rows=DRIVER_ROWS.filter(([k])=>dr[k]).map(([k,name,kind])=>{
+    const d=dr[k], ov=ovs['driver_'+k]||null, chosen=ov?ov.value:d.used, lock=!!d.lock||!can||(d.options||[]).length<2;
+    const opts=(d.options||[]).map(o=>{
+      const gap=(cur&&o.fv!=null)?(o.fv/cur-1)*100:null;
+      const id=`vd-${sid}-${k}-${o.key}`;
+      return `<label class="vd-opt" for="${id}"><input type="radio" id="${id}" name="vd-${sid}-${k}" value="${o.key}"${o.key===chosen?' checked':''}${lock?' disabled':''}>
+        <span class="vd-src">${esc(o.label)}${o.key===d.default?' <span class="muted">(ค่าตั้งต้น)</span>':''}${o.key===d.used?' <span class="muted">· ใช้อยู่</span>':''}</span>
+        <b class="num">${driverVal(o.value,kind)}</b>
+        <span class="num vd-fv">FV ${o.fv==null?'–':usd(o.fv)}${gap!=null&&Math.abs(gap)>=0.05?` <span class="${upcls(gap)}">(${sgn(gap,0)})</span>`:''}</span></label>`;}).join('');
+    const pend=can?driverPending(d,ov):'';
+    const stale=d.stale?`<p class="note warnc" role="note" style="margin:0">เลือกไว้ก่อนงบปีล่าสุด ลองทบทวนว่ายังใช้ได้</p>`:'';
+    return `<fieldset class="vd"><legend>${name}</legend>${opts}
+      ${d.lock?`<p class="note" style="margin:0">${esc(d.lock)}</p>`:''}${stale}
+      <p class="note vd-pend" id="vdp-${sid}-${k}" style="margin:0">${pend}</p></fieldset>`;}).join('');
+  const notDcf=x.anchor_method&&x.anchor_method!=='FCFF DCF'
+    ?`<p class="note" style="margin:0">FV หลักของหุ้นนี้มาจาก ${esc(methodShort(x.anchor_method)||x.anchor_method)} แผงนี้เปลี่ยนเฉพาะค่า DCF</p>`:'';
+  const save=can?`<div class="vd-save"><label class="muted" for="vdr-${sid}">เหตุผล</label><input id="vdr-${sid}" class="inp" maxlength="200" placeholder="เหตุผล (ไม่บังคับ)">
+      <button type="button" class="btn sm" aria-label="บันทึกแหล่งที่เลือกของ ${esc(x.ticker)}" onclick="saveDrivers('${esc(x.ticker)}','${sid}')">บันทึกแหล่งที่เลือก</button>
+      <span class="note" id="vdn-${sid}" role="status" aria-live="polite"></span></div>`:'';
+  return `<div class="box"><h3>Value drivers ของ DCF <span class="note">เลือกแหล่งของแต่ละตัว ไม่ต้องพิมพ์ตัวเลข</span></h3>
+    ${notDcf}<p class="note" style="margin:0">FV ในวงเล็บ = ถ้าเปลี่ยนเฉพาะตัวนั้น เทียบกับ FV ของ DCF ตอนนี้ ${cur==null?'–':usd(cur)}</p>
+    <div class="vd-grid">${rows}</div>${save}</div>`;
+}
+async function saveDrivers(t,sid){
+  const note=document.getElementById('vdn-'+sid), rs=document.getElementById('vdr-'+sid);
+  if(!note)return;
+  const row=(typeof CARD_ROWS!=='undefined'?Object.values(CARD_ROWS):[]).find(x=>x.ticker===t&&x.overrides!=null);
+  const dr=row?driversOf(row):null; if(!dr)return;
+  const fail=m=>{note.textContent=m;note.classList.add('warnc');};
+  note.classList.remove('warnc'); note.textContent='กำลังบันทึก…';
+  let n=0;
+  try{
+    for(const [k] of DRIVER_ROWS){
+      if(!dr[k])continue;
+      const el=document.querySelector(`input[name="vd-${sid}-${k}"]:checked`); if(!el||el.disabled)continue;
+      const ov=(row.overrides||{})['driver_'+k]||null, want=el.value===dr[k].default?'':el.value;
+      if((ov?ov.value:'')===want)continue;
+      const r=await fetch('/api/override/driver?ticker='+encodeURIComponent(t)+'&driver='+k+'&source='+encodeURIComponent(want)
+        +'&reason='+encodeURIComponent(rs?rs.value:''),{method:'POST'});
+      const d=await r.json().catch(()=>null);
+      if(!r.ok||!d||!d.ok)return fail((d&&d.error)||'บันทึกไม่สำเร็จ');
+      for(const x of Object.values(CARD_ROWS)){
+        if(x.ticker!==t||x.overrides==null)continue;
+        if(d.override)x.overrides['driver_'+k]=d.override; else delete x.overrides['driver_'+k];
+      }
+      const p=document.getElementById(`vdp-${sid}-${k}`); if(p)p.textContent=driverPending(dr[k],d.override);
+      n++;
+    }
+    note.textContent=n?`บันทึกแล้ว ${n} ตัว · มีผลเมื่อกด Run Fundamental Refresh ครั้งถัดไป (watchlist: Run watchlist)`:'ไม่มีอะไรเปลี่ยน';
+  }catch(e){fail('บันทึกไม่สำเร็จ (เชื่อมต่อเซิร์ฟเวอร์ไม่ได้)');}
+}
+
 // Pricing (reverse DCF: the growth the price implies) beside the S20 valuation; they
 // answer different questions, so the line stays even when the young DCF anchors.
 // actual = FY-over-FY revenue growth, as the company reports it. For a loss-maker the
@@ -297,7 +374,7 @@ function priceVsValueGauge(x){
   const scLine='';
   return `<div class="value">
       <div><div class="cap">Margin of safety</div><div class="mosbig ${upcls(mos)}" title="(Fair value − ราคา) / Fair value${mos!=null?' = '+sgn(mos,1):''}">${mos==null?'–':mos<-100?'&lt; −100%':sgn(mos,1)}</div>${uncertaintyNote(x)}</div>
-      <div class="fvbox"><div class="cap">Fair value · ${esc(meth)}</div><b>${usd(base)}</b>${consensusBadge(x)}${consensusSourceChip(x)}${noConsensusBadge(x)}${fvOutlierBadge(x)}${scLine}
+      <div class="fvbox"><div class="cap">Fair value · ${esc(meth)}</div><b>${usd(base)}</b>${consensusBadge(x)}${consensusSourceChip(x)}${noConsensusBadge(x)}${driverBadge(x)}${fvOutlierBadge(x)}${scLine}
         <div class="note" title="upside = (FV − ราคา)/ราคา · net = หลังค่าเทรด ~0.2% + ภาษี capital gains ที่ตั้งไว้ (0%) — ตัดสินใจด้วย net เสมอ (Damodaran S6)">upside ${sgn(x.upside_pct)} · net ${sgn(x.net_upside_pct)}${mos!=null&&mos<-100&&ratio?` · ราคา ${nf(ratio,1)}× FV`:''}</div>${impliedReturnNote(x)}</div></div>
     <div class="scale" role="img" aria-label="${esc(`ราคา ${usd(x.price)} เทียบช่วงมูลค่า Bear ${usd(bear)} ถึง Bull ${usd(bull)} และ Fair value ${usd(base)}`)}">
       <div class="tr"></div><div class="band" style="left:${at(lo)}%;width:${Math.max(.8,at(up)-at(lo))}%"></div>
