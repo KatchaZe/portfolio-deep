@@ -90,7 +90,17 @@ def entry(result, price, day, build=None, shares=None, revenue=None):
     return {"date": str(day)[:10], "fv": _r(fv, 2), "fv_scored": _r(km.get("fv_scored"), 2),
             "price": _r(price, 2), "method": v.get("anchor_method"),
             "rating": v.get("recommendation"), "company_type": v.get("company_type"),
-            "build": build, "inputs": inputs}
+            "build": build, "inputs": inputs, "picks": driver_picks(dcf)}
+
+
+DRIVER_NAME = {"growth": "growth", "margin": "margin", "s2c": "sales-to-capital", "roic": "terminal ROIC"}
+
+
+def driver_picks(dcf):
+    """{driver: source} for the value drivers the user picked away from the default
+    (plan step 4), so a jump that a pick caused is explained, never "unexplained"."""
+    drv = ((dcf or {}).get("sources") or {}).get("drivers") or {}
+    return {d: x["used"] for d, x in drv.items() if x.get("used") and x.get("used") != x.get("default")}
 
 
 def record(history, e, max_entries=MAX_ENTRIES):
@@ -153,6 +163,11 @@ def explain(prev, cur):
         moved, text = _moved(name, pi.get(key), ci.get(key))
         if moved:
             drivers.append(text)
+    pa, pc = prev.get("picks") or {}, cur.get("picks") or {}
+    for d in sorted(set(pa) | set(pc)):
+        if pa.get(d) != pc.get(d):
+            drivers.append(f"คุณเปลี่ยนแหล่ง {DRIVER_NAME.get(d, d)}: "
+                           f"{pa.get(d) or 'ค่าตั้งต้น'} → {pc.get(d) or 'ค่าตั้งต้น'}")
     method_changed = prev.get("method") != cur.get("method")
     ta, tb = prev.get("company_type"), cur.get("company_type")
     if ta and tb and ta != tb:              # D39: a class change is a driver, never silent

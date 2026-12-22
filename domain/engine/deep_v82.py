@@ -2523,15 +2523,23 @@ def _dcf_revenue_growth(f, gr, cyc=None, weight=0.0, total_years=fcff_dcf.TOTAL_
         capped, note = consensus_fade(f, path, gr.g_stable, total_years)
         return capped, (f"consensus revenue growth ({src}, {len(path)}y), then a fade to "
                         f"{gr.g_stable*100:.1f}%{note}"), "consensus"
+    path, src = _historical_growth(f, gr)
+    return path, src, "historical"
+
+
+def _historical_growth(f, gr):
+    """(path, source): the firm's own realised revenue growth, acquisition years left
+    out, as a one-rate path that fcff_dcf fades to the stable rate. The DCF's growth
+    without consensus, and the "history" value-driver source beside it."""
     g, note = organic_growth(f)
     if g is None:
         real = [x for x in (gr.rev_growth_yoy, gr.actual_3y) if x is not None]
         if real:
             g, note = min(real), note
         else:
-            return [_clamp(gr.growth, -0.05, GROWTH_CAP)], "EPS growth (no revenue history)", "historical"
+            return [_clamp(gr.growth, -0.05, GROWTH_CAP)], "EPS growth (no revenue history)"
     src = "historical revenue growth, fading (no consensus)" + (f"; {note}" if note else "")
-    return [_clamp(g, -0.05, GROWTH_CAP)], src, "historical"
+    return [_clamp(g, -0.05, GROWTH_CAP)], src
 
 
 CYCLE_CHECK_NEUTRAL = "ค่าเทียบรอบวัฏจักร"
@@ -2969,6 +2977,105 @@ def roic_basis(f, ctype, ebit_of):
     return e, (e - e0) if e0 is not None else a
 
 
+# Value-driver sources (plan step 4, domain/facts.DRIVER_SOURCES): every option is an
+# automatic source, valued on the same DCF; the user's pick (override "driver_<name>")
+# replaces the default for that driver only. Cyclicals keep their through-cycle growth
+# and normalized margin (D39): those two are shown, not offered.
+DRIVER_LABEL = {
+    "growth": {"consensus": "Consensus นักวิเคราะห์", "history": "ประวัติรายได้ของบริษัท"},
+    "margin": {"rule": "ตามกฎ moat", "own": "margin ของบริษัทเอง", "industry": "ค่าอุตสาหกรรม (Damodaran)"},
+    "s2c": {"rule": "ของบริษัท ในกรอบอุตสาหกรรม", "own": "ของบริษัทเอง ไม่จำกัดกรอบ", "industry": "ค่าอุตสาหกรรม (Damodaran)"},
+    "roic": {"rule": "ตามกฎ moat", "wacc": "เท่า WACC ระยะยาว (ไม่มีกำไรส่วนเกิน)", "industry": "ค่าอุตสาหกรรม (Damodaran)"},
+}
+DRIVER_CYCLICAL_LOCK = "หุ้น cyclical ใช้ค่าตามรอบวัฏจักร (D39) จึงไม่มีให้เลือก"
+
+
+def _driver_option(driver, key, value, patch, note=None):
+    return {"key": key, "label": DRIVER_LABEL[driver][key], "value": value, "patch": patch,
+            **({"note": note} if note else {})}
+
+
+def _driver_options(f, cap, gr, cyc, kw, m_now, m_adj, g_basis):
+    """{driver: (default key, [options], lock reason or None)} on the DCF as built."""
+    out = {}
+    hist, hist_src = _historical_growth(f, gr)
+    g_opts = []
+    if g_basis == "consensus":
+        g_opts.append(_driver_option("growth", "consensus", kw["growth_path"][0],
+                                     {"growth_path": kw["growth_path"], "g_high": kw["growth_path"][0]}))
+    g_opts.append(_driver_option("growth", "history", hist[0],
+                                 {"growth_path": hist, "g_high": hist[0]}, hist_src))
+    out["growth"] = ("consensus" if g_basis == "consensus" else "history", g_opts,
+                     DRIVER_CYCLICAL_LOCK if cyc is not None else None)
+    m_opts = [_driver_option("margin", "rule", kw["margin_target"], {"margin_target": kw["margin_target"]})]
+    if cyc is None:
+        norm = _normal_margin(f)
+        ownp = max(m_now, norm + m_adj) if norm is not None else m_now
+        ind = getattr(f, "industry_margin", None)
+        if ownp > 0:
+            m_opts.append(_driver_option("margin", "own", ownp, {"margin_target": ownp}))
+        if ind and ind > 0:
+            m_opts.append(_driver_option("margin", "industry", ind, {"margin_target": ind}))
+    out["margin"] = ("rule", m_opts, DRIVER_CYCLICAL_LOCK if cyc is not None else None)
+    s_opts = [_driver_option("s2c", "rule", kw["sales_to_capital"], {"sales_to_capital": kw["sales_to_capital"]})]
+    own = (f.revenue / cap.ic) if (f.revenue and cap.ic and cap.ic > 0) else None
+    ind = getattr(f, "industry_sales_to_capital", None)
+    if own:
+        s_opts.append(_driver_option("s2c", "own", own, {"sales_to_capital": own}))
+    if ind and ind > 0:
+        s_opts.append(_driver_option("s2c", "industry", ind, {"sales_to_capital": ind}))
+    out["s2c"] = ("rule", s_opts, None)
+    r_opts = [_driver_option("roic", "rule", kw["roic_stable"], {"roic_stable": kw["roic_stable"]}),
+              _driver_option("roic", "wacc", kw["wacc_stable"], {"roic_stable": kw["wacc_stable"]})]
+    sec = getattr(f, "terminal_roic_sector", None)
+    if sec and sec > 0:
+        r_opts.append(_driver_option("roic", "industry", sec, {"roic_stable": sec}))
+    out["roic"] = ("rule", r_opts, None)
+    # an option worth the same as the default says nothing new: it stays out
+    for d, (dflt, opts, lock) in out.items():
+        dv = next(o["value"] for o in opts if o["key"] == dflt)
+        out[d] = (dflt, [o for o in opts if o["key"] == dflt or abs(o["value"] - dv) > 1e-6], lock)
+    return out
+
+
+def _apply_driver_sources(f, cap, gr, cyc, kw, m_now, m_adj, g_basis, labels):
+    """Put the user's driver picks on `kw` (in place) and describe every driver for the
+    card: (drivers, growth basis, labels). A pick that is locked or not available on
+    this filing is left out with a flag, and the default stands."""
+    opts = _driver_options(f, cap, gr, cyc, kw, m_now, m_adj, g_basis)
+    ovs = getattr(f, "overrides", None) or {}
+    newest = getattr(f, "last_annual_end", None)
+    drivers, labels = {}, dict(labels)
+    for d, (dflt, options, lock) in opts.items():
+        e = ovs.get("driver_" + d) or {}
+        pick, used = e.get("value"), dflt
+        if pick and pick != dflt:
+            hit = next((o for o in options if o["key"] == pick), None)
+            if lock or hit is None:
+                _add_flag(f, (f"value driver {d}: your pick '{pick}' is not available here "
+                              f"({lock or 'no such source on this filing'}) - the default is used"))
+            else:
+                kw.update(hit["patch"])
+                used = pick
+                _add_flag(f, (f"value driver {d}: {hit['label']} (your pick, set "
+                              f"{e.get('set_on') or '?'}) instead of {DRIVER_LABEL[d][dflt]}"))
+                if d == "growth":
+                    g_basis = "consensus" if pick == "consensus" else "historical"
+                    labels["growth"] = (hit.get("note") or "consensus revenue growth") + " (your pick)"
+                elif d in labels:
+                    labels[d] = f"{hit['label']} (your pick)"
+        stale = bool(pick and e.get("set_on") and newest and str(newest)[:10] > str(e["set_on"])[:10])
+        if stale:
+            _add_flag(f, (f"value driver {d}: picked on {e['set_on']}, before the newest annual "
+                          f"report ({str(newest)[:10]}) - worth a second look"))
+        drivers[d] = {"default": dflt, "used": used, "lock": lock,
+                      "set_on": e.get("set_on") if pick else None,
+                      "reason": e.get("reason") if pick else None, "stale": stale,
+                      "options": options}
+    return drivers, g_basis, labels
+
+
+
 def _dcf_inputs(f, cap, gr, ctype, rf):
     """Everything the FCFF DCF runs on, built once so the reverse DCF can solve the
     SAME model: (fcff_dcf.value kwargs, sources dict, growth basis), or None. A
@@ -3013,6 +3120,10 @@ def _dcf_inputs(f, cap, gr, ctype, rf):
               margin_hold=(weight * min(len(consensus_growth_path(f)), CYCLE_CONSENSUS_YEARS)
                            if (cyc is not None and g_basis == "consensus") else 0),
               high_years=high_years, total_years=total_years)
+    drivers, g_basis, labels = _apply_driver_sources(
+        f, cap, gr, cyc, kw, m_now, m_adj, g_basis,
+        {"growth": g_src, "margin": t_label, "s2c": s2c_src})
+    g_src, t_label, s2c_src = labels["growth"], labels["margin"], labels["s2c"]
     normal_floor = False
     if cyc is not None and weight > 0 and g_basis == "consensus":
         # E124: a cyclical above its normal is never worth less than at its normal
@@ -3031,7 +3142,7 @@ def _dcf_inputs(f, cap, gr, ctype, rf):
     sources = {"growth": g_src, "sales_to_capital": s2c_src, "margin_target": t_label,
                "lease_interest_added": round(addback, 0) if addback else None,
                "moat": moat, "moat_period": moat_note or "ไม่พอวัด moat (<4 ปีงบ) → 5 + 5 ปี",
-               "total_years": kw["total_years"]}
+               "total_years": kw["total_years"], "drivers": drivers}
     if cyc is not None:
         sources["cycle"] = {
             "basis": cyc.basis, "reason": cyc.reason,
@@ -3067,6 +3178,14 @@ def _fcff_dcf(f, cap, gr, pi, ctype, rf):
         return None
     out["growth_basis"] = g_basis
     out["sources"] = sources
+    for d in (sources.get("drivers") or {}).values():
+        for o in d["options"]:
+            patch = o.pop("patch")
+            if o["key"] == d["used"]:
+                o["fv"] = out.get("per_share")
+            else:
+                alt = fcff_dcf.value(**dict(kw, **patch))
+                o["fv"] = (alt or {}).get("per_share")
     if g_basis != "consensus":
         _add_flag(f, (f"{NO_CONSENSUS_BADGE}: the FCFF DCF's growth is {sources['growth']} - "
                       f"no analyst revenue path (Yahoo / FMP) behind the fair value"))
