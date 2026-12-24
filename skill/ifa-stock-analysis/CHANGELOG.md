@@ -1,3 +1,9 @@
+# v9.0 build 2026-12-23a (engine copy rebuilt: client funds, E5 acquirer story, plan step 5)
+- Cash leaves out customer money a payments or payroll firm holds beyond restricted cash and segregated
+  customer funds (MELI), with a flag when the lines cannot be read.
+- `value_drivers` gains `acq`: the serial-acquirer story (amortization of intangibles added back, acquisition
+  spend reinvested every year). Pick it with `"overrides": {"driver_acq": {"value": "acquirer"}}`.
+
 # v9.0 build 2026-12-22a (engine copy rebuilt: value-driver sources, plan step 4)
 - Each FCFF DCF driver (growth, target margin, sales-to-capital, terminal ROIC) lists its automatic
   sources and the DCF value each gives (`value_drivers` in --brief). input.json takes the store's

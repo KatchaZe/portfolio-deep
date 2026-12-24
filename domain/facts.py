@@ -81,7 +81,8 @@ NONOP_CURRENT_ONLY = "sec: only current equity securities filed"
 # apply_overrides puts each value on the facts whenever they are built or refreshed, so a
 # refresh never drops it. Only the fields below can be overridden, each checked by
 # override_value; a later "per-ticker overrides" feature adds fields here.
-OVERRIDE_FIELDS = ("young_margin_year", "driver_growth", "driver_margin", "driver_s2c", "driver_roic")
+OVERRIDE_FIELDS = ("young_margin_year", "driver_growth", "driver_margin", "driver_s2c", "driver_roic",
+                   "driver_acq")
 
 # Value-driver sources (plan step 4): the FCFF DCF's four drivers each take a default by
 # rule; the user may pick another AUTOMATIC source per ticker (never a typed number).
@@ -90,7 +91,10 @@ OVERRIDE_FIELDS = ("young_margin_year", "driver_growth", "driver_margin", "drive
 DRIVER_SOURCES = {"growth": ("consensus", "history"),
                   "margin": ("rule", "own", "industry"),
                   "s2c": ("rule", "own", "industry"),
-                  "roic": ("rule", "wacc", "industry")}
+                  "roic": ("rule", "wacc", "industry"),
+                  # E5 (plan step 5): a serial acquirer's story, amortization of acquired
+                  # intangibles added back to EBIT AND acquisitions counted as reinvestment
+                  "acq": ("rule", "acquirer")}
 
 
 def override_value(field_name, value):
@@ -197,6 +201,7 @@ class FinancialFacts:
     cash_prior: Optional[float] = None
     # --- 🟢 round 2: organic growth + billings (SEC) -------------------------
     acquisitions_net: Optional[float] = None    # M&A cash spent (TTM) — organic-growth penalty
+    intangible_amortization: Optional[float] = None  # amortization of intangibles (TTM), E5 acquirer story
     impairment_ttm: Optional[float] = None      # asset/goodwill impairment charges (TTM)
     restructuring_ttm: Optional[float] = None   # restructuring charges (TTM)
     acquired_iprd_ttm: Optional[float] = None   # acquired in-process R&D expensed (TTM)

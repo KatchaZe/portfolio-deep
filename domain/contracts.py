@@ -75,7 +75,7 @@ CLOCK = {
     "revenue": TTM, "operating_income": TTM, "net_income": TTM, "eps_gaap": TTM,
     "income_before_tax": TTM, "tax_expense": TTM, "interest_expense": TTM,
     "rnd_expense": TTM, "capex": TTM, "dep_amort": TTM, "sbc": TTM, "cfo": TTM,
-    "acquisitions_net": TTM, "dividend_ps": TTM,
+    "acquisitions_net": TTM, "intangible_amortization": TTM, "dividend_ps": TTM,
     "impairment_ttm": TTM, "restructuring_ttm": TTM, "acquired_iprd_ttm": TTM, "gain_ttm": TTM,
     "operating_income_gaap": TTM,
 
@@ -144,7 +144,7 @@ UNIT = {
     "revenue": MONEY, "operating_income": MONEY, "net_income": MONEY,
     "income_before_tax": MONEY, "tax_expense": MONEY, "interest_expense": MONEY,
     "rnd_expense": MONEY, "capex": MONEY, "dep_amort": MONEY, "sbc": MONEY, "cfo": MONEY,
-    "acquisitions_net": MONEY, "impairment_ttm": MONEY, "restructuring_ttm": MONEY,
+    "acquisitions_net": MONEY, "intangible_amortization": MONEY, "impairment_ttm": MONEY, "restructuring_ttm": MONEY,
     "acquired_iprd_ttm": MONEY, "gain_ttm": MONEY, "operating_income_gaap": MONEY,
     "acquisitions_annuals_dated": MONEY, "restructuring_annuals_dated": MONEY,
     "impairment_annuals_dated": MONEY, "gain_annuals_dated": MONEY,

@@ -38,14 +38,16 @@ def value(*, revenue, margin_now, margin_target, g_high, g_stable, sales_to_capi
           minority_interest=0.0, nonoperating_assets=0.0,
           margin_years=5, growth_path=None, fade_start_cap=None,
           high_years=HIGH_YEARS, total_years=TOTAL_YEARS, release_capital=True,
-          margin_hold=0) -> Optional[dict]:
+          margin_hold=0, acq_reinvest_rate=0.0) -> Optional[dict]:
     """Per-share value and the projection behind it, or None when the inputs cannot
     support a DCF (no revenue, no shares, or a stable WACC at or below g).
     `high_years` / `total_years` set how long the firm earns above its stable state
     (the competitive advantage period); the defaults are 5 + 5. `release_capital`
     False floors reinvestment at zero: a cyclical whose revenue falls back to its trend
     keeps its plants, so the fall is not paid out as cash. `margin_hold` keeps today's
-    margin for that many years before it starts to revert (a cyclical's consensus years)."""
+    margin for that many years before it starts to revert (a cyclical's consensus years).
+    `acq_reinvest_rate` (E5, the acquirer story) is acquisition spend as a share of
+    revenue, reinvested every year and in the terminal year beside the organic need."""
     if not revenue or revenue <= 0 or not shares or shares <= 0:
         return None
     if margin_now is None or margin_target is None or sales_to_capital is None or sales_to_capital <= 0:
@@ -73,6 +75,7 @@ def value(*, revenue, margin_now, margin_target, g_high, g_stable, sales_to_capi
         reinvest = (rev - rev_prev) / sales_to_capital
         if not release_capital:
             reinvest = max(0.0, reinvest)
+        reinvest += rev * (acq_reinvest_rate or 0.0)
         fcff = nopat - reinvest
         disc *= (1 + r)
         pv = fcff / disc
@@ -84,7 +87,7 @@ def value(*, revenue, margin_now, margin_target, g_high, g_stable, sales_to_capi
     rev_t1 = rev_prev * (1 + g_stable)
     nopat_t1 = rev_t1 * margin_target * (1 - tax_marginal)
     reinvest_rate = min(0.9, max(0.0, g_stable / roic_stable))
-    tv = nopat_t1 * (1 - reinvest_rate) / (wacc_stable - g_stable)
+    tv = (nopat_t1 * (1 - reinvest_rate) - rev_t1 * (acq_reinvest_rate or 0.0)) / (wacc_stable - g_stable)
     pv_tv = tv / disc
     firm = pv_sum + pv_tv
     equity = (firm + (cash or 0.0) + (nonoperating_assets or 0.0) - (debt or 0.0)
@@ -103,5 +106,6 @@ def value(*, revenue, margin_now, margin_target, g_high, g_stable, sales_to_capi
                        "margin_now": round(margin_now, 6), "margin_target": round(margin_target, 6),
                        "sales_to_capital": round(sales_to_capital, 3), "wacc": round(wacc, 4),
                        "wacc_stable": round(wacc_stable, 4), "roic_stable": round(roic_stable, 4),
-                       "tax_now": round(tax_now, 4), "tax_marginal": round(tax_marginal, 4)},
+                       "tax_now": round(tax_now, 4), "tax_marginal": round(tax_marginal, 4),
+                       **({"acq_reinvest_rate": round(acq_reinvest_rate, 4)} if acq_reinvest_rate else {})},
             "path": rows}

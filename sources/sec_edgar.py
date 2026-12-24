@@ -9,6 +9,7 @@ most recently filed value. Growth uses the clean annual series.
 (FIELD_LADDERS). The few fields that combine ladders or dates have their own step.
 """
 import os
+import re
 import json
 import time
 import logging
@@ -119,6 +120,8 @@ class _Xbrl:
 
     def __init__(self, facts, periodic_only=True):
         self.ns = facts.get("us-gaap") or facts.get("ifrs-full") or {}
+        # every namespace, the filer's own included (client funds read custom concepts)
+        self.all_ns = {k: v for k, v in facts.items() if k != "dei" and isinstance(v, dict)}
         self.periodic_only = periodic_only
         self.foreign = bool(_forms(self.ns) & FOREIGN_FORMS)
         self.standard = ("us-gaap" if facts.get("us-gaap") else
@@ -711,6 +714,8 @@ FACE_TOL = 0.01
 OOI_LINES = ("OtherOperatingIncomeExpenseNet", "OtherOperatingIncome")
 OOI_CHARGES = ("RestructuringCharges",)
 GAIN_MIN_SHARE = 0.005          # of revenue: a smaller gain is left alone (and not named)
+# E5 (plan step 5, the acquirer story): amortization of acquired intangibles, TTM
+AMORTIZATION_TAGS = ("AmortizationOfIntangibleAssets",)
 ACQUISITION_TAGS = ("PaymentsToAcquireBusinessesNetOfCashAcquired",
                     "PaymentsToAcquireBusinessesAndInterestInAffiliates",
                     "PaymentsToAcquireBusinessesGross")
@@ -1897,6 +1902,7 @@ FIELD_LADDERS = {
     "cash_prior": (lambda x, ladders, at: _cash_and_securities(x, ladders, at, prior=True),
                    ((COMBINED_CASH,), CASH_TAGS, STI_TAGS)),
     "acquisitions_net": (_ttm, ACQUISITION_TAGS),
+    "intangible_amortization": (_ttm, AMORTIZATION_TAGS),
     "acquisitions_annuals_dated": (_annual_or_ytd_dated, ACQUISITION_TAGS),
     "impairment_ttm": (_ttm_max, IMPAIRMENT_TAGS),
     "impairment_annuals_dated": (_annual_max_dated, IMPAIRMENT_TAGS),
@@ -2352,6 +2358,138 @@ def _gain_annuals(x, at, op_dated, rev_dated):
     return sorted(out, reverse=True)
 
 
+# Client funds (plan step 5, Katcha's pick 2026-12-23: the full rule). Money a payments or
+# payroll firm holds FOR its customers comes with an equal debt to them, so it is not
+# excess cash (Damodaran nets only cash the firm could pay out). The part of the
+# customer liability that restricted cash and segregated customer-fund assets do not
+# cover sits in the firm's cash and securities: it is taken out of cash on the same
+# balance-sheet date. MELI FY2025: funds payable to customers 13,029M, restricted cash
+# 9,867M -> 3,162M out of cash and short-term investments 6,299M.
+# Filers tag these lines in their own namespace, so every namespace is read by name.
+CLIENT_FUNDS_LIABILITY = re.compile(
+    r"^(FundsPayableToCustomers|FundsPayableAndAmountsDueToCustomers|PayablesToCustomers"
+    r"|CustomerFundsObligations?|ClientFundsObligations?|FundsPayableToUsers)(Current|Noncurrent)?$")
+CLIENT_FUNDS_ASSET = re.compile(
+    r"^(FundsHeldForClients|FundsHeldForCustomers|CustomerFundsHeld|FundsHeldOnBehalfOfCustomers"
+    r"|FundsReceivableAndCustomerAccounts|CustomerFunds)(Current|Noncurrent)?$")
+RESTRICTED_CASH_TAGS = ("RestrictedCashAndCashEquivalentsAtCarryingValue", "RestrictedCashCurrent",
+                        "RestrictedCashAndCashEquivalentsNoncurrent", "RestrictedCashNoncurrent")
+CLIENT_FUNDS_NOTE = ("client funds: %s owed to customers (%s) at %s, %s of it held in restricted "
+                     "cash or segregated customer funds; the other %s sits in cash and securities "
+                     "and is taken out of cash (customer money is not excess cash)")
+CLIENT_FUNDS_NO_BACKING = ("DATA[warn] client funds: %s owed to customers (%s) at %s but no restricted "
+                           "cash or segregated customer-fund line was read, so cash is left as filed")
+CLIENT_FUNDS_UNREAD = ("DATA[info] client funds: restricted cash %s is %.0f%% of cash at %s but no "
+                       "customer-funds liability line was read; if it is held for customers, cash may "
+                       "still include their money")
+
+
+def _instants_by_name(x, pattern):
+    """{date: (sum, [concepts])} of every balance-sheet concept in any namespace whose name
+    matches `pattern`, current and noncurrent legs summed on the same date."""
+    out = {}
+    for ns in x.all_ns.values():
+        for name, body in ns.items():
+            if not pattern.match(name):
+                continue
+            u, _ = _units(body, USD)
+            best = {}
+            for e in u or []:
+                d = e.get("end")
+                if d and not e.get("start") and e.get("val") is not None:
+                    if d not in best or e.get("filed", "") > best[d].get("filed", ""):
+                        best[d] = e
+            for d, e in best.items():
+                tot, names = out.get(d, (0.0, []))
+                out[d] = (tot + e["val"], names + [name])
+    return out
+
+
+def _restricted_by_date(x):
+    out = {}
+    for tag in RESTRICTED_CASH_TAGS:
+        for d, v in x.instants(tag).items():
+            out[d] = out.get(d, 0.0) + v
+    return out
+
+
+def _fmt_m(v):
+    return "%sM" % format(round(v / 1e6), ",")
+
+
+def client_funds(x, at):
+    """(gap_at, flags): gap_at(date) -> the customer money inside cash and securities on
+    that balance-sheet date (0 when none, or when no backing line was read)."""
+    liab = _instants_by_name(x, CLIENT_FUNDS_LIABILITY)
+    seg = _instants_by_name(x, CLIENT_FUNDS_ASSET)
+    rest = _restricted_by_date(x)
+    flags = []
+
+    def backing(d):
+        r, s = rest.get(d), seg.get(d)
+        return None if (r is None and s is None) else (r or 0.0) + (s[0] if s else 0.0)
+
+    def gap_at(d):
+        if d not in liab:
+            return 0.0
+        b = backing(d)
+        return 0.0 if b is None else max(0.0, liab[d][0] - b)
+
+    recent = sorted((d for d in liab if _recent(d, at.ref_end)), reverse=True)
+    if recent:
+        d = recent[0]
+        owed, names = liab[d]
+        b = backing(d)
+        if b is None:
+            flags.append(CLIENT_FUNDS_NO_BACKING % (_fmt_m(owed), "+".join(sorted(set(names))), d))
+        elif owed > b:
+            flags.append(CLIENT_FUNDS_NOTE % (_fmt_m(owed), "+".join(sorted(set(names))), d,
+                                              _fmt_m(b), _fmt_m(owed - b)))
+    else:
+        cash = x.instants("CashAndCashEquivalentsAtCarryingValue")
+        dates = sorted((d for d in rest if d in cash and _recent(d, at.ref_end)), reverse=True)
+        if dates and cash[dates[0]] > 0 and rest[dates[0]] >= 0.5 * cash[dates[0]]:
+            d = dates[0]
+            flags.append(CLIENT_FUNDS_UNREAD % (_fmt_m(rest[d]), rest[d] / cash[d] * 100, d))
+    return gap_at, flags
+
+
+def _cash_date(x, ladders, at, prior=False):
+    """The balance-sheet date _cash_and_securities reads (same rule), or None."""
+    combined, cash_tags, _ = ladders
+    dates = set()
+    for tag in tuple(combined) + tuple(cash_tags):
+        for e in x.entries(tag):
+            d = e.get("end")
+            if d and e.get("val") is not None and not e.get("start") and _recent(d, at.ref_end):
+                dates.add(d)
+    dates = sorted(dates, reverse=True)
+    if prior and dates:
+        d0 = _year_before(dates, dates[0])
+        return d0
+    return dates[0] if dates else None
+
+
+def _apply_client_funds(x, at, out, ladders):
+    """Take customer money out of cash, cash_prior and each invested-capital year."""
+    gap_at, flags = client_funds(x, at)
+    out["xbrl_flags"] += flags
+    for field, prior in (("cash", False), ("cash_prior", True)):
+        d = _cash_date(x, ladders, at, prior)
+        g = gap_at(d) if d else 0.0
+        if g and out.get(field) is not None:
+            if g > out[field]:
+                out["xbrl_flags"].append(
+                    "DATA[warn] client funds: %s of customer money at %s is more than cash and "
+                    "securities %s; cash read as 0" % (_fmt_m(g), d, _fmt_m(out[field])))
+            out[field] = max(0.0, out[field] - g)
+    for d, comp in (out.get("ic_components_dated") or {}).items():
+        g = gap_at(d)
+        if g:
+            comp["cash"] = max(0.0, comp["cash"] - g)
+
+
+
 def _extract(x, splits, cash_excludes_securities):
 
     rev, rev_concept, rev_alts = _pick(x, REV)
@@ -2395,6 +2533,8 @@ def _extract(x, splits, cash_excludes_securities):
         cash_only = ((), CASH_TAGS, ())
         out["cash"] = _cash_and_securities(x, cash_only, at)
         out["cash_prior"] = _cash_and_securities(x, cash_only, at, prior=True)
+    _apply_client_funds(x, at, out, ((), CASH_TAGS, ()) if cash_excludes_securities
+                        else ((COMBINED_CASH,), CASH_TAGS, STI_TAGS))
     dated = _split_adjust_dated(x, out, at, splits) if splits and x.standard == "us-gaap" else None
     out["split_boundaries"] = dated if dated is not None else _split_adjust(x, out, ni_concept)
     out["gain_ttm"], out["gain_concept"], note = _gain_ttm(
@@ -2628,7 +2768,7 @@ POPULATED = (
     "cfo", "total_assets", "receivables", "interest_expense", "rnd_expense",
     "rnd_annuals", "operating_income_annuals",
     "equity_prior", "total_debt_prior", "cash_prior",
-    "acquisitions_net", "deferred_revenue", "deferred_revenue_prior",
+    "acquisitions_net", "intangible_amortization", "deferred_revenue", "deferred_revenue_prior",
     "operating_leases", "operating_leases_prior", "minority_interest",
     "nonop_investments_to_assets",   # a RATIO of two same-currency lines, never FX-converted
     "sbc",
