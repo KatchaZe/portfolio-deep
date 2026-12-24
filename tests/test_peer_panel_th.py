@@ -121,6 +121,21 @@ def test_every_reason_template_has_a_thai_entry():
     assert not bad, "English reasons with no PP_TH entry:\n  " + "\n  ".join(bad)
 
 
+def test_reasons_the_source_scan_does_not_reach_are_thai_too():
+    """Found on the live store 2026-12-24: reasons built by a helper, and a foreign symbol
+    longer than eight characters."""
+    if not shutil.which("node"):
+        return
+    from domain.relative import implausible_market_cap as bad_cap
+    t = ["PIII: " + bad_cap(5.6e6, 1554e6), "X: " + bad_cap(1e9, 9e6, shares=500),
+         "Y: " + bad_cap(1e9, None, shares=630), "035420.KS: not an SEC filer",
+         "cyclical: valued at its 6-year median margin 8.2% and through-cycle growth on today's "
+         "revenue $103.6B (observed margin 3.5%)"]
+    out = _node(R._js() + "\nconsole.log(JSON.stringify(%s.map(s=>ppReason(s))));" % json.dumps(t))
+    assert not [s for s, h in zip(t, out) if UNTR.search(h)], out
+    assert "PIII: จำนวนหุ้นไม่น่าเชื่อ" in out[0] and "$1554M" in out[0], out[0]
+
+
 def test_the_marker_fires_on_an_unmapped_reason():
     if not shutil.which("node"):
         return

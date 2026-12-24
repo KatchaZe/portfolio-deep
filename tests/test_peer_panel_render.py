@@ -325,29 +325,33 @@ def v3_checks(out):
             assert bad not in out[t + "_v3"]["pane"] + out[t + "_v3"]["sub"], (t, bad)
 
 
+TREND = {"improving": ("↗", "ดีขึ้น"), "stable": ("→", "ทรงตัว"), "eroding": ("↘", "เสื่อม")}
+
+
 def store_checks(cases, out):
-    n = out["NVDA"]["pane"]
-    rows = cases["NVDA"]["peer_panel"]["table"]["rows"]
-    assert "↗</span><span>ดีขึ้น" in n and "แนวโน้ม ดีขึ้น" in out["NVDA"]["chip"]
-    assert n.split("<tbody>")[1].split("</tbody>")[0].count("<tr") == len(rows) == 6
-    assert "median คู่แข่ง" in n.split("<tfoot>")[1] and "รายได้ทั้งบริษัท ไม่ใช่เฉพาะสายธุรกิจ" in n
-    assert "NVDA ส่วนแบ่ง CY2025" in n and "กราฟรายบริษัทจะแสดงหลัง refresh รอบหน้า" in n, "a panel stored before the chart block"
-    assert ("(นอกกรอบ)" in n) == any(r["outlier"] for r in rows)
-    assert "แข็งขึ้น" in out["NVDA_new"]["pane"] and "ติดตามไตรมาสหน้า:" in out["NVDA_new"]["pane"]
-    assert "gross margin สูงกว่า median คู่แข่ง 18%" in n, "stored English evidence is translated"
-    want = [r["symbol"] for r in sorted(rows, key=lambda r: (r["pe"] is None, r["pe"] or 0))]
-    assert _order(out["NVDA"]["asc"]) == want, (_order(out["NVDA"]["asc"]), want)
-    assert 'aria-sort="ascending"><button type="button" data-psort="pe"' in out["NVDA"]["asc"]
-    assert _order(out["NVDA"]["sym"]) == sorted(r["symbol"] for r in rows)
+    """What must hold for any stored holding, read off the row itself: this used to quote
+    one day's store (6 rows, "↗ ดีขึ้น", 18%) and went red as soon as the data moved."""
+    for k, x in cases.items():
+        if "_" in k or k not in TICKERS:
+            continue
+        o, table = out[k], (x.get("peer_panel") or {}).get("table") or {}
+        label = (x.get("moat_trend") or {}).get("label")
+        if label:
+            arrow, word = TREND[label]
+            assert f"{arrow}</span><span>{word}" in o["pane"], (k, label)
+            assert not o["chip"] or f"แนวโน้ม {word}" in o["chip"], (k, label)
+        else:
+            assert "ข้อมูลไม่พอ" in o["pane"] and o["arrow"] == "" and "แนวโน้ม" not in o["chip"], k
+        rows = table.get("rows") or []
+        if not rows:
+            continue
+        assert "pp-tbl" in o["pane"] and "median คู่แข่ง" in o["asc"].split("<tfoot>")[1], k
+        assert ("(นอกกรอบ)" in o["asc"]) == any(r["outlier"] for r in rows), k
+        want = [r["symbol"] for r in sorted(rows, key=lambda r: (r["pe"] is None, r["pe"] or 0))]
+        assert _order(o["asc"]) == want, (k, _order(o["asc"]), want)
+        assert 'aria-sort="ascending"><button type="button" data-psort="pe"' in o["asc"], k
+        assert _order(o["sym"]) == sorted(r["symbol"] for r in rows), k
     assert out["clicks"] == {"sort": {"k": "symbol", "dir": 1}, "drawn": ["descending", "ascending", "ascending"]}, out["clicks"]
-    assert "↘</span><span>เสื่อม" in out["UNH"]["pane"] and "แนวโน้ม เสื่อม" in out["UNH"]["chip"]
-    a = out["ASML"]["pane"]
-    assert "ไม่พบรายได้ของหุ้นนี้ใน SEC frames" in a and "ตารางคู่แข่ง" in a
-    b = out["ABBV"]["pane"]
-    assert "มีคู่แข่งที่ใช้ได้ 4 ราย ต้องมีอย่างน้อย 5 ราย" in b and "ต่ำกว่าเกณฑ์ 70%" in b
-    assert "ข้อมูลไม่พอ" in out["ABBV_new"]["pane"], "R21 leaves ABBV one signal: no label"
-    s = out["SPCX"]
-    assert "ข้อมูลไม่พอ" in s["pane"] and s["arrow"] == "" and "แนวโน้ม" not in s["chip"]
 
 
 if __name__ == "__main__":

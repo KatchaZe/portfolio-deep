@@ -89,7 +89,7 @@ function deepDrawer(x){
       ['SBC % rev',km.sbc_pct_of_rev!=null?km.sbc_pct_of_rev+'%':'&mdash;'],['Justified P/E',km.justified_pe!=null?km.justified_pe+'×':'&mdash;']])
     .map(c=>metricCard(c[0],c[1])).join('')+(km.kd_coverage_warn?`<div class="note warn" role="note">⚠ ${esc(km.kd_coverage_warn)}</div>`:'')+`<div class="kchip" title="Earnings quality (cash conversion / accruals / SBC)"><span class="cap">Earnings quality</span><b>${esc(x.eq_verdict||'—')}</b></div>`;
   const sp=km.spread_pct, roic=km.roic_adj_pct!=null?km.roic_adj_pct:km.roic_pct;
-  const mc=MOAT_SHOW[moatClass(x)], moat=mc?[mc[1],mc[0],((km.labels||{}).moat||{}).text||'']:null;
+  const mc=MOAT_SHOW[moatClass(x)], moat=mc?[mc[1],mc[0],pp2pct(((km.labels||{}).moat||{}).text||'')]:null;
   const tW=km.terminal_wacc_pct??km.wacc_pct, tR=km.terminal_roic_pct, inc=km.incremental_roic_pct;
   const dd=moatDumbbell(fin?[{label:'ROE vs Ke',roic:km.roic_pct,wacc:km.ke_pct}]
     :[{label:'ตอนนี้',roic,wacc:km.wacc_pct},{label:'เงินลงทุนใหม่',roic:inc,wacc:km.wacc_pct},{label:'Terminal',roic:tR,wacc:tW}]);

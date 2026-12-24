@@ -222,9 +222,11 @@ svg.ch text.bull{fill:color-mix(in srgb,var(--bull) 72%,var(--ink))} svg.ch text
 .px{text-align:right;white-space:nowrap}
 .px b{font:600 var(--t-md) var(--f-num)}
 .pxrow{display:flex;align-items:center;justify-content:flex-end;gap:2px}
-.value{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;align-items:end}
+/* neither column may push past the card: the MoS side takes at most half, long chips wrap */
+.value{display:grid;grid-template-columns:fit-content(50%) minmax(0,1fr);gap:4px 14px;align-items:end}
 .mosbig{font:600 var(--t-xl)/1 var(--f-num);letter-spacing:-.01em}
 .fvbox{text-align:right}
+.fvbox .tag{white-space:normal;text-align:left;max-width:100%}
 .fvbox b{font:600 var(--t-md) var(--f-num)}
 .scale{position:relative;height:18px;margin-top:2px}
 .scale .tr{position:absolute;left:0;right:0;top:6px;height:6px;border-radius:3px;background:var(--track)}

@@ -81,7 +81,7 @@ const PP_TH=[
   [/^no usable peers: no table$/,()=>'ไม่มีคู่แข่งที่ใช้ได้ จึงไม่มีตาราง'],
   [/^every peer was excluded: no peer statistics$/,()=>'คู่แข่งถูกตัดออกทั้งหมด จึงไม่มีสถิติคู่แข่ง'],
   // why a table cell is empty (peer_panel.why_null): "SYM metric: reason"
-  [/^([A-Z0-9.\-]{1,8}) (revenue_ttm|growth_fy|cagr3_fy|gross_margin_fy|op_margin_ttm|ev_sales|ev_ebit|pe): (.+)$/,(m,t)=>t(m[3])&&`${m[1]} ${PP_METRIC_TH[m[2]]}: ${t(m[3])}`],
+  [/^([A-Z0-9.\-]{1,12}) (revenue_ttm|growth_fy|cagr3_fy|gross_margin_fy|op_margin_ttm|ev_sales|ev_ebit|pe): (.+)$/,(m,t)=>t(m[3])&&`${m[1]} ${PP_METRIC_TH[m[2]]}: ${t(m[3])}`],
   [/^no fiscal year on or before as-of$/,()=>'ไม่มีปีงบที่จบก่อนวันที่ข้อมูล'],
   [/^no positive revenue for FY0 \((.+)\)$/,m=>`รายได้ FY0 (${m[1]}) ไม่เป็นบวก`],
   [/^no fiscal year about one year before FY0 \((.+)\)$/,m=>`ไม่มีปีงบก่อน FY0 (${m[1]}) หนึ่งปี`],
@@ -146,7 +146,10 @@ const PP_TH=[
   [/^operating margin (\d+)pp above the peer median \(TTM\) with gross margin ([+\-]\d+)pp vs the median \(FY0\): consistent with a cost advantage$/,m=>`operating margin สูงกว่า median คู่แข่ง ${m[1]}% (TTM) ขณะที่ gross margin ต่างจาก median ${m[2].replace('-',PP_MINUS)}% (ปีงบล่าสุด) สอดคล้องกับความได้เปรียบด้านต้นทุน`],
   [/^operating margin (\d+)pp above the peer median \(TTM\)$/,m=>`operating margin สูงกว่า median คู่แข่ง ${m[1]}% (TTM)`],
   [/^(intangible|scale|efficient_scale|cost_advantage|switching_costs|network): (.+)$/,(m,t)=>t(m[2])&&`${PP_HINT[m[1]]}: ${t(m[2])}`],
-  [/^([A-Z0-9.\-]{1,8}): (.+)$/,(m,t)=>t(m[2])&&`${m[1]}: ${t(m[2])}`],
+  [/^share count implausible: market cap \$([\d.]+)M is under (\d+)% of TTM revenue \$(\d+)M \(a count filed in thousands\?\)$/,m=>`จำนวนหุ้นไม่น่าเชื่อ: มูลค่าตลาด $${m[1]}M ต่ำกว่า ${m[2]}% ของรายได้ TTM $${m[3]}M (อาจยื่นจำนวนหุ้นเป็นหน่วยพัน)`],
+  [/^share count implausible: ([\d,]+) shares(?: against TTM revenue \$(\d+)M)? \(a count filed in thousands\?\)$/,m=>`จำนวนหุ้นไม่น่าเชื่อ: ${m[1]} หุ้น${m[2]?` เทียบรายได้ TTM $${m[2]}M`:''} (อาจยื่นจำนวนหุ้นเป็นหน่วยพัน)`],
+  [/^cyclical: valued at its (\d+)-year median margin (-?[\d.]+)% and through-cycle growth on today's revenue \$([\d.]+)B \(observed margin (-?[\d.]+)%\)$/,m=>`หุ้นวัฏจักร: ใช้ median margin ${m[1]} ปี ${m[2].replace('-',PP_MINUS)}% และการเติบโตเฉลี่ยตลอดวัฏจักรบนรายได้วันนี้ $${m[3]}B (margin ที่เห็นตอนนี้ ${m[4].replace('-',PP_MINUS)}%)`],
+  [/^([A-Z0-9.\-]{1,12}): (.+)$/,(m,t)=>t(m[2])&&`${m[1]}: ${t(m[2])}`],
 ];
 // Thai for one stored reason, or null when no entry matches it. A reason already in
 // Thai (the engine writes the SIC rules' reasons in Thai) passes as written.
