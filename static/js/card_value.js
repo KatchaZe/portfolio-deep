@@ -236,9 +236,11 @@ function youngChain(y,surv){
 // each gives, and a pick per ticker. No typed numbers: a pick is a source, kept in the
 // store and applied at the next Fundamental Refresh (watchlist: Run watchlist).
 const DRIVER_ROWS=[["growth","การเติบโตของรายได้ (ปีแรก)",'pct'],["margin","Operating margin เป้าหมาย",'pct'],
-  ["s2c","Sales-to-capital",'x'],["roic","Terminal ROIC",'pct']];
+  ["s2c","Sales-to-capital",'x'],["roic","Terminal ROIC",'pct'],["acq","ผู้ซื้อกิจการต่อเนื่อง (E5)",'acq']];
 function driversOf(x){return (((x.dcf||{}).sources||{}).drivers)||null;}
-function driverVal(v,kind){return v==null?'–':kind==='x'?nf(v,2)+'x':nf(v*100,1)+'%';}
+function driverVal(v,kind,o){
+  if(kind==='acq')return (!o||o.key==='rule')?'–':`+${nf(v*100,1)}% margin · ซื้อกิจการ ${nf((o.acq_rate||0)*100,1)}% ของรายได้`;
+  return v==null?'–':kind==='x'?nf(v,2)+'x':nf(v*100,1)+'%';}
 // the card's FV chip when the value rests on a source the user picked
 function driverBadge(x){
   const dr=driversOf(x); if(!dr||x.anchor_method!=='FCFF DCF')return '';
@@ -264,7 +266,7 @@ function driverPanel(x){
       const id=`vd-${sid}-${k}-${o.key}`;
       return `<label class="vd-opt" for="${id}"><input type="radio" id="${id}" name="vd-${sid}-${k}" value="${o.key}"${o.key===chosen?' checked':''}${lock?' disabled':''}>
         <span class="vd-src">${esc(o.label)}${o.key===d.default?' <span class="muted">(ค่าตั้งต้น)</span>':''}${o.key===d.used?' <span class="muted">· ใช้อยู่</span>':''}</span>
-        <b class="num">${driverVal(o.value,kind)}</b>
+        <b class="num">${driverVal(o.value,kind,o)}</b>
         <span class="num vd-fv">FV ${o.fv==null?'–':usd(o.fv)}${gap!=null&&Math.abs(gap)>=0.05?` <span class="${upcls(gap)}">(${sgn(gap,0)})</span>`:''}</span></label>`;}).join('');
     const pend=can?driverPending(d,ov):'';
     const stale=d.stale?`<p class="note warnc" role="note" style="margin:0">เลือกไว้ก่อนงบปีล่าสุด ลองทบทวนว่ายังใช้ได้</p>`:'';

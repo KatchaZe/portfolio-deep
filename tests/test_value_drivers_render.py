@@ -63,7 +63,9 @@ def test_driver_panel_renders():
     readonly = _row(_facts("MSFT"))
     from tests.test_cyclical_norm import _facts as cfacts
     mu = _row(cfacts("MU"), {})
-    out = _render({"msft": msft, "picked": picked, "pending": pending, "readonly": readonly, "mu": mu})
+    abbv = _row(_facts("ABBV"), {})
+    out = _render({"msft": msft, "picked": picked, "pending": pending, "readonly": readonly, "mu": mu,
+                   "abbv": abbv})
     if out is None:
         print("SKIP: node not available")
         return
@@ -96,6 +98,10 @@ def test_driver_panel_renders():
 
     ro = out["readonly"]["panel"]
     check("บันทึกแหล่งที่เลือก" not in ro and ro.count("disabled") >= 4, "no overrides on the row: read-only")
+
+    ap = out["abbv"]["panel"]
+    check("<legend>ผู้ซื้อกิจการต่อเนื่อง (E5)</legend>" in ap and "% margin · ซื้อกิจการ " in ap,
+          "ABBV: the acquirer story shows its add-back and acquisition rate", ap[-1500:])
 
     mp = out["mu"]["panel"]
     if mp:

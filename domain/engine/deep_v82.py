@@ -2986,13 +2986,40 @@ DRIVER_LABEL = {
     "margin": {"rule": "ตามกฎ moat", "own": "margin ของบริษัทเอง", "industry": "ค่าอุตสาหกรรม (Damodaran)"},
     "s2c": {"rule": "ของบริษัท ในกรอบอุตสาหกรรม", "own": "ของบริษัทเอง ไม่จำกัดกรอบ", "industry": "ค่าอุตสาหกรรม (Damodaran)"},
     "roic": {"rule": "ตามกฎ moat", "wacc": "เท่า WACC ระยะยาว (ไม่มีกำไรส่วนเกิน)", "industry": "ค่าอุตสาหกรรม (Damodaran)"},
+    "acq": {"rule": "ไม่บวก amortization กลับ", "acquirer": "ผู้ซื้อกิจการต่อเนื่อง: บวก amortization กลับ และนับเงินซื้อกิจการเป็น reinvestment"},
 }
+ACQ_MIN_YEARS = 3          # fiscal years of acquisition spend the acquirer story needs
 DRIVER_CYCLICAL_LOCK = "หุ้น cyclical ใช้ค่าตามรอบวัฏจักร (D39) จึงไม่มีให้เลือก"
 
 
-def _driver_option(driver, key, value, patch, note=None):
+def _driver_option(driver, key, value, patch, note=None, **extra):
     return {"key": key, "label": DRIVER_LABEL[driver][key], "value": value, "patch": patch,
-            **({"note": note} if note else {})}
+            **({"note": note} if note else {}), **extra}
+
+
+def acquirer_story(f):
+    """(amortization share of revenue, acquisition spend share of revenue, years) for the
+    E5 acquirer story, or None: it needs TTM amortization of intangibles and at least
+    ACQ_MIN_YEARS fiscal years of acquisition spend matched to revenue on the same date.
+    Spend is summed over the last five such years against the same years' revenue, so
+    one big deal is spread like the deals a serial acquirer keeps making."""
+    am = getattr(f, "intangible_amortization", None)
+    if not am or am <= 0 or not f.revenue:
+        return None
+    rev = {d: v for d, v in (f.revenue_annuals_dated or []) if v}
+    pairs = sorted(((d, max(0.0, v or 0.0), rev[d]) for d, v in (f.acquisitions_annuals_dated or [])
+                    if d in rev), reverse=True)[:5]
+    if len(pairs) < ACQ_MIN_YEARS:
+        return None
+    spent, sales = sum(p[1] for p in pairs), sum(p[2] for p in pairs)
+    return am / f.revenue, (spent / sales if sales > 0 else 0.0), len(pairs)
+
+
+def _acq_patch(kw, add, rate, on):
+    """The acquirer story on top of `kw` as it stands (on), or taken back off it."""
+    s = 1 if on else -1
+    return {"margin_now": kw["margin_now"] + s * add, "margin_target": kw["margin_target"] + s * add,
+            "acq_reinvest_rate": rate if on else 0.0}
 
 
 def _driver_options(f, cap, gr, cyc, kw, m_now, m_adj, g_basis):
@@ -3031,11 +3058,32 @@ def _driver_options(f, cap, gr, cyc, kw, m_now, m_adj, g_basis):
     if sec and sec > 0:
         r_opts.append(_driver_option("roic", "industry", sec, {"roic_stable": sec}))
     out["roic"] = ("rule", r_opts, None)
+    story = acquirer_story(f)
+    if story:
+        add, rate, years = story
+        out["acq"] = ("rule", [
+            _driver_option("acq", "rule", 0.0, {"relative": False}),
+            _driver_option("acq", "acquirer", add, {"relative": True},
+                           f"amortization {add*100:.1f}% of revenue back into the margin; "
+                           f"acquisitions {rate*100:.1f}% of revenue ({years}y) reinvested every year",
+                           acq_rate=rate)], None)
     # an option worth the same as the default says nothing new: it stays out
     for d, (dflt, opts, lock) in out.items():
         dv = next(o["value"] for o in opts if o["key"] == dflt)
         out[d] = (dflt, [o for o in opts if o["key"] == dflt or abs(o["value"] - dv) > 1e-6], lock)
     return out
+
+
+def _resolve_patch(kw, option, used=None):
+    """An option's change to `kw`. The acquirer story is relative: it adds to the margins
+    as they stand (a margin pick included) and takes them back off for "rule"."""
+    p = option["patch"]
+    if "relative" not in p:
+        return p
+    add, rate = option.get("value") or 0.0, option.get("acq_rate") or 0.0
+    if p["relative"]:
+        return _acq_patch(kw, add, rate, True)
+    return _acq_patch(kw, (used or {}).get("value") or 0.0, 0.0, False)
 
 
 def _apply_driver_sources(f, cap, gr, cyc, kw, m_now, m_adj, g_basis, labels):
@@ -3055,7 +3103,7 @@ def _apply_driver_sources(f, cap, gr, cyc, kw, m_now, m_adj, g_basis, labels):
                 _add_flag(f, (f"value driver {d}: your pick '{pick}' is not available here "
                               f"({lock or 'no such source on this filing'}) - the default is used"))
             else:
-                kw.update(hit["patch"])
+                kw.update(_resolve_patch(kw, hit))
                 used = pick
                 _add_flag(f, (f"value driver {d}: {hit['label']} (your pick, set "
                               f"{e.get('set_on') or '?'}) instead of {DRIVER_LABEL[d][dflt]}"))
@@ -3179,13 +3227,15 @@ def _fcff_dcf(f, cap, gr, pi, ctype, rf):
     out["growth_basis"] = g_basis
     out["sources"] = sources
     for d in (sources.get("drivers") or {}).values():
+        used = next((o for o in d["options"] if o["key"] == d["used"]), None)
         for o in d["options"]:
-            patch = o.pop("patch")
             if o["key"] == d["used"]:
                 o["fv"] = out.get("per_share")
             else:
-                alt = fcff_dcf.value(**dict(kw, **patch))
+                alt = fcff_dcf.value(**dict(kw, **_resolve_patch(kw, o, used)))
                 o["fv"] = (alt or {}).get("per_share")
+        for o in d["options"]:
+            o.pop("patch", None)
     if g_basis != "consensus":
         _add_flag(f, (f"{NO_CONSENSUS_BADGE}: the FCFF DCF's growth is {sources['growth']} - "
                       f"no analyst revenue path (Yahoo / FMP) behind the fair value"))

@@ -714,6 +714,8 @@ FACE_TOL = 0.01
 OOI_LINES = ("OtherOperatingIncomeExpenseNet", "OtherOperatingIncome")
 OOI_CHARGES = ("RestructuringCharges",)
 GAIN_MIN_SHARE = 0.005          # of revenue: a smaller gain is left alone (and not named)
+# E5 (plan step 5, the acquirer story): amortization of acquired intangibles, TTM
+AMORTIZATION_TAGS = ("AmortizationOfIntangibleAssets",)
 ACQUISITION_TAGS = ("PaymentsToAcquireBusinessesNetOfCashAcquired",
                     "PaymentsToAcquireBusinessesAndInterestInAffiliates",
                     "PaymentsToAcquireBusinessesGross")
@@ -1900,6 +1902,7 @@ FIELD_LADDERS = {
     "cash_prior": (lambda x, ladders, at: _cash_and_securities(x, ladders, at, prior=True),
                    ((COMBINED_CASH,), CASH_TAGS, STI_TAGS)),
     "acquisitions_net": (_ttm, ACQUISITION_TAGS),
+    "intangible_amortization": (_ttm, AMORTIZATION_TAGS),
     "acquisitions_annuals_dated": (_annual_or_ytd_dated, ACQUISITION_TAGS),
     "impairment_ttm": (_ttm_max, IMPAIRMENT_TAGS),
     "impairment_annuals_dated": (_annual_max_dated, IMPAIRMENT_TAGS),
@@ -2765,7 +2768,7 @@ POPULATED = (
     "cfo", "total_assets", "receivables", "interest_expense", "rnd_expense",
     "rnd_annuals", "operating_income_annuals",
     "equity_prior", "total_debt_prior", "cash_prior",
-    "acquisitions_net", "deferred_revenue", "deferred_revenue_prior",
+    "acquisitions_net", "intangible_amortization", "deferred_revenue", "deferred_revenue_prior",
     "operating_leases", "operating_leases_prior", "minority_interest",
     "nonop_investments_to_assets",   # a RATIO of two same-currency lines, never FX-converted
     "sbc",

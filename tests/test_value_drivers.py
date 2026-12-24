@@ -34,7 +34,7 @@ def _opt(drv, d, k):
 
 def test_every_driver_lists_its_sources():
     v, drv = _run("MSFT")
-    check(set(drv) == {"growth", "margin", "s2c", "roic"}, "four drivers", str(sorted(drv)))
+    check({"growth", "margin", "s2c", "roic"} <= set(drv), "four drivers", str(sorted(drv)))
     check(drv["growth"]["default"] == "consensus" and _opt(drv, "growth", "history") is not None,
           "MSFT growth: consensus by default, history offered", str(drv["growth"]))
     check(all(o["fv"] is not None for d in drv.values() for o in d["options"]),
@@ -126,6 +126,41 @@ def test_a_cyclical_keeps_growth_and_margin_locked():
     check(drv["margin"]["used"] == "rule" and drv["growth"]["used"] == drv["growth"]["default"],
           "and a pick does not move them")
     check(drv["s2c"]["lock"] is None and drv["roic"]["lock"] is None, "s2c and terminal ROIC stay open")
+
+
+def test_acquirer_story_e5():
+    from domain.engine.deep_v82 import acquirer_story
+    v, drv = _run("ABBV")
+    check("acq" in drv and _opt(drv, "acq", "acquirer") is not None, "ABBV: the acquirer story is offered",
+          str(sorted(drv)))
+    o = _opt(drv, "acq", "acquirer")
+    add, rate, years = acquirer_story(_facts("ABBV"))
+    check(abs(o["value"] - add) < 1e-12 and abs(o["acq_rate"] - rate) < 1e-12 and years >= 3,
+          "the option carries the amortization add-back and the acquisition rate", str((o, add, rate)))
+    want = o["fv"]
+    v2, drv2 = _run("ABBV", {"acq": "acquirer"})
+    check(abs(v2.dcf["per_share"] - want) < 0.01, "picking it gives the value the option showed",
+          f"{v2.dcf['per_share']} vs {want}")
+    ins = v2.dcf["inputs"]
+    check(abs(ins.get("acq_reinvest_rate", 0) - round(rate, 4)) < 1e-9, "acquisitions are reinvested",
+          str(ins))
+    back = _opt(drv2, "acq", "rule")
+    check(abs(back["fv"] - v.dcf["per_share"]) < 0.01, "and the rule option shows the value without it",
+          f"{back['fv']} vs {v.dcf['per_share']}")
+    check(_run("MSFT")[1].get("acq") is None, "MSFT: no acquisition history on file, no story")
+
+
+def test_acquirer_story_stacks_on_a_margin_pick():
+    ff = _facts("ABBV")
+    ff.industry_margin = 0.20
+    apply_overrides(ff, {"driver_margin": {"value": "industry", "set_on": "2099-01-01"},
+                         "driver_acq": {"value": "acquirer", "set_on": "2099-01-01"}})
+    with contextlib.redirect_stdout(io.StringIO()):
+        v = DeepV82Engine().evaluate(ff, rf=0.045)
+    drv = v.dcf["sources"]["drivers"]
+    add = _opt(drv, "acq", "acquirer")["value"]
+    check(abs(v.dcf["inputs"]["margin_target"] - (0.20 + add)) < 1e-6,
+          "industry margin plus the add-back, not the rule margin", str(v.dcf["inputs"]["margin_target"]))
 
 
 if __name__ == "__main__":

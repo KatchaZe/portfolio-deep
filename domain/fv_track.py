@@ -93,7 +93,8 @@ def entry(result, price, day, build=None, shares=None, revenue=None):
             "build": build, "inputs": inputs, "picks": driver_picks(dcf)}
 
 
-DRIVER_NAME = {"growth": "growth", "margin": "margin", "s2c": "sales-to-capital", "roic": "terminal ROIC"}
+DRIVER_NAME = {"growth": "growth", "margin": "margin", "s2c": "sales-to-capital", "roic": "terminal ROIC",
+               "acq": "acquirer story (E5)"}
 
 
 def driver_picks(dcf):
