@@ -996,6 +996,7 @@ def build(s, fmp_key, quota_used, quota_cap, tolerance_pct, horizon_years,
             "cov_mode": cov_mode, "cov_tag": cov_tag, "shrinkage": shrinkage,
             "shrinkage_short": shrinkage_short, "cache": rmeta.get("cache"),
             "quota_degraded": rmeta.get("quota_degraded"),
+            "last_good": rmeta.get("last_good") or {},   # {ticker: as_of} priced from an earlier day
             "sources": {t: rdata.get(t, {}).get("source") for t in tickers},
             "as_of": {t: rdata.get(t, {}).get("as_of") for t in tickers},
             "tags": {"history": cov_tag, "stress": "[JUDG-SCENARIO]",

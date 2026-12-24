@@ -4,12 +4,15 @@ list of (source, fetch) tiers and run through one `_attempts` loop.
 
     fetch_daily_series    (momentum, short)  yahoo chart -> stooq            (>=30 bars)
     fetch_daily_adjusted  (momentum, long)   yahoo adj -> fmp adj -> stooq   (+pricecache)
-    fetch_returns         (risk desk)        pricecache -> yahoo -> fmp -> stooq -> stale-cache -> proxy (+daily risk cache)
+    fetch_returns         (risk desk)        pricecache -> yahoo -> fmp -> stooq -> stale-cache -> last good risk cache -> proxy (+daily risk cache)
 
 Error contract: per-tier failures are caught and logged; the two momentum
 ladders raise RuntimeError only when EVERY tier fails (caller leaves the cell
 blank); fetch_returns never raises. Risk-cache policy: only GOOD series (n>0)
-are persisted/served, so a failed fetch is retried on the very next run.
+are persisted/served, so a failed fetch is retried on the very next run; a run that
+fetched nothing leaves the file alone, and one that fetched some keeps the others' last
+good series beside them (`last_good`), so an outage never costs more than the prices of
+the days it lasted.
 """
 import os
 import json
@@ -33,7 +36,10 @@ DEFAULT_DAYS = 400          # ~1.5y of daily data -> stable vol/correlation
 RISK_CACHE_PATH = os.path.join(config.DATA_DIR, "risk_cache.json")
 REMOTE_CACHE_NAME = "risk_cache.json"   # Drive-shared copy: one machine pays the
 _last_remote_pull = 0.0                 # FMP quota, every instance reuses it
+_remote_cache = {}                      # what the last pull returned, any day's
 REMOTE_PULL_MIN_SECS = 60
+LAST_GOOD_MAX_DAYS = 10     # [JUDG] a measured series this old still beats an assumed vol
+LAST_GOOD_SOURCE = "risk-cache-stale"
 
 SHORT_MIN_BARS = 30         # RSI/MACD/DBBMV need at least this many closes
 STOOQ_TAIL = 180            # Stooq returns full history; the short series needs only the tail
@@ -254,8 +260,23 @@ def _good(entries):
     return {t: v for t, v in entries.items() if (v or {}).get("n")}
 
 
-def _save(key, data):
-    save_cache({"key": key, "saved": _today(), "data": data})
+def _save(key, data, last_good=None):
+    save_cache({"key": key, "saved": _today(), "data": data,
+                **({"last_good": last_good} if last_good else {})})
+
+
+def _last_good(tickers):
+    """{ticker: record} from any earlier day's cache, on disk or in the last Drive pull,
+    marked LAST_GOOD_SOURCE; the newer of the two, none older than LAST_GOOD_MAX_DAYS."""
+    oldest = (dt.date.fromisoformat(_today()) - dt.timedelta(days=LAST_GOOD_MAX_DAYS)).isoformat()
+    out = {}
+    for cache in (load_cache(), _remote_cache):
+        for part in ("data", "last_good"):
+            for t, rec in _good(cache.get(part) or {}).items():
+                as_of = rec.get("as_of") or ""
+                if t in tickers and as_of >= max(oldest, (out.get(t) or {}).get("as_of") or ""):
+                    out[t] = {**rec, "source": LAST_GOOD_SOURCE}
+    return out
 
 
 def _mirror_to_drive():
@@ -270,14 +291,16 @@ def _mirror_to_drive():
 
 def _remote_good(key):
     """GOOD entries (n>0) from the Drive-shared risk cache IF it is for the same
-    key (same day + same holdings set); else None. Throttled; never raises."""
-    global _last_remote_pull
+    key (same day + same holdings set); else None. Throttled; never raises. Whatever day
+    the copy is from, it is kept for `_last_good`."""
+    global _last_remote_pull, _remote_cache
     now = time.time()
     if now - _last_remote_pull < REMOTE_PULL_MIN_SECS:
         return None
     _last_remote_pull = now
     try:
         c = gdrive_store.drive_pull_json(REMOTE_CACHE_NAME)
+        _remote_cache = c or _remote_cache
         if c and c.get("key") == key:
             return _good(c.get("data") or {}) or None
     except Exception:
@@ -407,7 +430,9 @@ def fetch_returns(tickers, fmp_key="", quota_used=0, quota_cap=250,
     Returns (data, fmp_calls, meta); never raises.
 
     Each name comes from the first that has it: today's local risk cache, the
-    Drive-shared copy another machine paid for, then `_fetch_one`'s ladder."""
+    Drive-shared copy another machine paid for, `_fetch_one`'s ladder, then its last good
+    series from an earlier day (`meta["last_good"]` = {ticker: as_of}), never saved as
+    today's."""
     tickers = list(dict.fromkeys(t for t in tickers if t))      # de-dupe, keep order
     key = holdings_key(tickers)
     good = _local_good(key, tickers) if use_cache else {}
@@ -430,11 +455,15 @@ def fetch_returns(tickers, fmp_key="", quota_used=0, quota_cap=250,
 
     fetched, calls = _fetch_missing(todo, fmp_key, quota_used, quota_cap, days, prefer_fmp)
     data = {**good, **fetched}
+    kept = {}
     if use_cache:
         good_now = _good(data)
-        _save(key, good_now)
+        kept = _last_good([t for t in tickers if t not in good_now])
         if good_now:
+            _save(key, good_now, kept)
             _mirror_to_drive()
+        data.update(kept)
     degraded = any(v["source"] != "fmp" for v in data.values()) and bool(fmp_key)
     return data, calls, {"cache": ("partial" if good else "miss"), "key": key,
-                         "quota_degraded": degraded, "drive_cache_merged": drive_merged}
+                         "quota_degraded": degraded, "drive_cache_merged": drive_merged,
+                         **({"last_good": {t: r["as_of"] for t, r in kept.items()}} if kept else {})}

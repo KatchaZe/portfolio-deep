@@ -27,7 +27,7 @@ function renderCorr(d){
   if(!d||d.status==='insufficient'){body.innerHTML='<div class="empty">'+esc((d&&d.message)||'ต้องมี ≥2 holding ที่มีราคา — เพิ่ม holding หรือกด Run Daily ก่อน')+'</div>';return;}
   const co=d.correlation;
   if(!co||co.status==='error'){body.innerHTML='<div class="banner tone t-bear">Correlation unavailable: '+esc((co&&co.message)||'—')+'</div>';return;}
-  body.innerHTML=corrProxyWarnHTML(co)+`<div class="grid12">${corrPhilHTML(co,d)}${corrHeatHTML(co)}
+  body.innerHTML=lastGoodHTML(d.meta)+corrProxyWarnHTML(co)+`<div class="grid12">${corrPhilHTML(co,d)}${corrHeatHTML(co)}
     <div class="s4" style="display:grid;gap:14px;align-content:start">${corrPairsHTML(co)}${corrSectorHTML(co,d)}</div>
     ${corrBenchHTML(co)}${corrFxHTML(co)}${corrLegendHTML(co)}</div>`;
 }

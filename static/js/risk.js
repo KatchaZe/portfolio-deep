@@ -120,11 +120,17 @@ function storyCosts(reb,tg){
   }
   return storyRow('&#9316; หัก cost/tax ก่อนเชื่อ','S6 · ส่วน 7',t,reb.status==='unavailable'||!reb.no_trade||below>0);
 }
+// names whose prices could not be fetched today and that use an earlier day's measured series
+function lastGoodHTML(m){
+  const lg=(m||{}).last_good||{}, t=Object.keys(lg).sort(); if(!t.length)return '';
+  const oldest=t.map(k=>lg[k]).sort()[0];
+  return `<div class="banner tone t-warn" style="margin-bottom:12px">&#9888; <b>ราคาไม่ใช่ของวันนี้</b> · ดึงราคาไม่ได้ ${t.length} ตัว จึงใช้ราคาจริงที่วัดได้ล่าสุด (เก่าสุดถึง ${esc(oldest)}): ${t.map(esc).join(', ')} · กด Run ใหม่ ระบบจะ retry เฉพาะตัวที่ขาด</div>`;
+}
 function renderRisk(d){
   const body=document.getElementById('riskBody');
   if(!d||d.status!=='ok'){body.innerHTML='<div class="empty">'+esc((d&&d.message)||'No risk data — add holdings with price first.')+'</div>';return;}
   const cv=d.capital_vs_risk||{},m=d.meta||{},suit=d.suitability||{};
-  body.innerHTML=`<div class="grid12">
+  body.innerHTML=lastGoodHTML(m)+`<div class="grid12">
     <section class="pnl s12 finding${suit.within_tolerance===false?'':' ok'}" aria-labelledby="rkStory"><h2 id="rkStory">Portfolio Story <span class="note">สรุปตาม 5 หลัก Damodaran · อ่านก่อน 1 นาที</span></h2>${riskStory(d)}</section>
     ${secHTML(1,'Portfolio Snapshot','[CALC]',riskSnapshotHTML(d))}
     ${secHTML(2,'Capital Allocation (by risk driver)','[CALC]',riskAllocationHTML(d),'s6')}
