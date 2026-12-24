@@ -52,11 +52,15 @@ identity ที่ต้องเป็นจริงข้าม **สอง c
 | I2 | spread = ROIC − WACC บน ROIC ที่การ์ดโชว์จริง (D3) |
 | I3 | anchor FV ต้องเป็นค่าที่วิธีใดวิธีหนึ่งคำนวณออกมาจริง |
 | I4 | anchor ต้องอยู่ใน range ที่พิมพ์ข้าง ๆ |
-| I5 | GARP = E_econ + P |
+| I5 | GARP, ADD ใน Targets และ Action ฝั่งซื้อ มีได้เฉพาะตัวที่ rating เป็น BUY หรือ HOLD / Accumulate (ELV 2026-12-24) |
 | I6 | upside% = (anchor − price)/price |
 | I7 | watchlist row กับ holdings row ต้องมี field ครบเท่ากัน (`2df2ce2`) |
 | I8 | list ไตรมาสต้องอ่านตัวใหม่สุดด้วย**วันที่** ไม่ใช่ตำแหน่ง (B6) |
-| I9 | pillar อยู่ใน [0,5] และ composite อยู่ระหว่าง pillar ที่สร้างมัน |
+| I9 | pillar อยู่ใน [0,5] |
+| I14 | แถวเดียวกัน ตลาดเดียวกัน momentum แรงขึ้นต้องไม่ทำให้ Action อ่อนลง และ RISK-OFF ไม่มี BUY (2026-12-24) |
+
+**ไม่มีทางข้าม:** ไม่มี store ของผู้ใช้ก็รันบน `tests/fixtures/invariants/facts.json` (ข้อมูลงบสาธารณะ 16 ตัว สร้างด้วย
+`tools/invariant_fixture.py`) CI จึงรันของจริง · เดิมพิมพ์ "skipping" แล้วผ่าน จึงไม่มีใครเห็นว่ามันพังตั้งแต่ 2026-12-13 ถึง 2026-12-24
 
 **มี mutation self-test:** ใส่ P3-1 กับ bug ลำดับกลับเข้าไปในหน่วยความจำทุกครั้งที่รัน แล้วยืนยันว่า I1/I8 **แดงจริง**
 

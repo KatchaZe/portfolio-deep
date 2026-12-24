@@ -14,6 +14,10 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import Optional
 
+# The ratings that allow buying. A panel that offers a purchase (GARP screen, Targets)
+# asks this first, so none offers a name the rating's quality gate holds back.
+BUY_SIDE = ("BUY", "HOLD / Accumulate")
+
 
 @dataclass
 class Valuation:

@@ -95,13 +95,18 @@ def test_cheap_quality_weak_momentum_is_accumulate_not_watch():
     assert cell == "ACCUMULATE", cell
 
 
-def test_risk_off_turns_a_buy_side_action_into_wait_on_the_server():
-    for lab in ("Strong", "Negative"):
+def test_risk_off_reads_accumulate_whatever_the_momentum():
+    """2026-12-24: the flag is raised only for strong momentum, and it turned the Action to
+    WAIT, so in RISK-OFF weak names read ACCUMULATE and strong ones WAIT. The flag comes
+    from the code that raises it: a hand-made (Negative, guard on) row hid this."""
+    from domain import momentum
+    for lab in ("Strong", "Positive", "Neutral", "Weak", "Negative"):
         cell, line = _cell_and_line(mos_pct=30, upside_pct=43,
                                     key_metrics={"spread_pct": 15},
-                                    momentum_v2={"mom_label": lab, "crash_guard": True})
-        assert cell == "WAIT", (lab, cell)
-        assert advice.ACTIONS["WAIT"] in line
+                                    momentum_v2={"mom_label": lab,
+                                                 "crash_guard": momentum.crash_guard(lab, "risk_off")})
+        assert cell == "ACCUMULATE", (lab, cell)
+        assert line.endswith(advice.ACTIONS["ACCUMULATE"]), line
 
 
 def test_every_rule_names_a_known_action():
@@ -110,12 +115,11 @@ def test_every_rule_names_a_known_action():
         for bv in (True, False):
             for gq in (True, False):
                 for gm in (True, False):
-                    for cr in (True, False):
-                        for comp in (None, 2.0, 3.2, 3.8):
-                            for hp in (True, False):
-                                a = advice._action(gv, bv, gq, gm, cr, comp, hp)
-                                assert a is None or a in advice.ACTIONS, a
-                                seen.add(a)
+                    for moat in (True, False):
+                        for hp in (True, False):
+                            a = advice._action(gv, bv, gq, gm, moat, hp)
+                            assert a is None or a in advice.ACTIONS, a
+                            seen.add(a)
     assert seen - {None} == set(advice.ACTIONS), set(advice.ACTIONS) - seen
 
 

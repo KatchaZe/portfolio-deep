@@ -1025,7 +1025,7 @@ def moat_class(roic_map, wacc_val, years=5, asset_light=()):
     cls = "wide" if (wide == n and n >= 5) else "none" if above <= 2 else "narrow"
     hi, tot = MOAT_PERIODS[cls]
     nl = sum(1 for d in win if light.get(d))
-    return cls, (f"{above}/{n} ปี ROIC > WACC, {wide}/{n} ปี > WACC + {WIDE_SPREAD * 100:.0f}pp"
+    return cls, (f"{above}/{n} ปี ROIC > WACC, {wide}/{n} ปี > WACC + {WIDE_SPREAD * 100:.0f}%"
                  + (f" (รวม {nl} ปีที่กำไรบวกบนเงินลงทุนสุทธิ ≤ 0)" if nl else "")
                  + f" → moat {cls}: โต {hi} ปี + fade ถึงปี {tot}")
 
@@ -3919,8 +3919,8 @@ def _key_metrics(f, cap, gr, dil, pv, pi, ex, fv_disagreement, ctype=CompanyType
             **_coverage_display(f, cap),
             "roic_pct": _pct(cap.roic, 2),
             # what the card prints beside WACC and the spread was built from: I2
-            # requires the same number
-            "roic_adj_pct": _pct(cap.roic_scored, 2) if cap.rd else None,
+            # requires the same number, median damping included, with or without R&D
+            "roic_adj_pct": _pct(cap.roic_scored, 2),
             # before median damping, so the normalisation is inspectable
             # the TTM measured, not a normal: R&D-capitalized like the headline (E127)
             "roic_measured_pct": _pct(cap.roic_measured, 2) if cap.rd else None,

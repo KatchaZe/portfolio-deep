@@ -95,7 +95,7 @@ RISK = S("risk", "Risk Desk", "อยู่ในแท็บ Allocation · Capi
     covers=("Suitability (headline finding)", "re:^ขีดรับได้", "re:^drawdown ที่ผูกพัน", "Bootstrap", "Parametric")),
   E("sizing", "Position sizing", "แสดงผล", "Risk Desk ใต้ Suitability",
     "เพดานต่อตัว: ตอนนี้ · Soft / Hard max · ส่วนแบ่งความเสี่ยง · Action · ติดที่",
-    rule="single-name hard cap 20% · pricing asset 5% · risk budget 30% ของความเสี่ยงรวม · Sector cap 40% (band 42%): sector เกิน 42% ถูก TRIM ตามสัดส่วนกลับไป 40% · 40–42% ไม่ขายแต่ห้าม ADD",
+    rule="single-name hard cap 20% · pricing asset 5% · risk budget 30% ของความเสี่ยงรวม · Sector cap 40% (band 42%): sector เกิน 42% ถูก TRIM ตามสัดส่วนกลับไป 40% · 40–42% ไม่ขายแต่ห้าม ADD · ห้าม ADD ด้วยเมื่อ rating เป็น SELL หรือไม่จัดอันดับ, MoS ไม่ถึงที่ต้องการ, หรือ rating ถูกกดไว้ที่ HOLD เพราะ ROIC ไม่ผ่าน WACC",
     covers=("re:^Position sizing", "ตอนนี้", "Soft / Hard max", "ส่วนแบ่งความเสี่ยง", "Action", "ติดที่")),
   E("rebalance", "7 · Rebalancing Plan", "แสดงผล", "Risk Desk ส่วน 7",
     "รายการซื้อขายจาก Targets แปลงเป็น % จาก → ถึง พร้อมกำไรที่ realize (จาก avg cost) · ภาษี · ค่าเทรด · Priority",

@@ -10,14 +10,17 @@ TWO code paths, and every one of them was a real defect first:
       (D3: the trend delta was built from a raw ROIC against an R&D-adjusted one)
   I3  the anchor fair value must be a value some method actually produced
   I4  the anchor must sit inside the range shown next to it
-  I5  the GARP score on the screen must equal the pillars it claims to combine
+  I5  no other panel may offer what the rating holds back: a GARP candidate, a name the
+      Targets may add to and a buy-side Action are all rated BUY or HOLD / Accumulate
+      (2026-12-24: Targets said ADD on ELV, whose rating the ROIC gate caps at HOLD)
   I6  upside% must equal (anchor - price)/price
   I7  the watchlist row and the holdings row must carry the same fields
       (`2df2ce2 watchlist parity` — the schema used to be written twice)
   I8  a surprise list must be read newest-by-DATE, whatever order the source sent
       (B6: Yahoo returns newest-first, everything else oldest-first)
-  I9  no pillar may score above 5 or below 0, and the composite must lie between the
-      pillars that produced it
+  I9  no pillar may score above 5 or below 0
+  I14 on the same row and in the same market, stronger momentum never gives a weaker
+      Action (2026-12-24: in RISK-OFF strong names read WAIT and weak ones ACCUMULATE)
   PP1 the peer panel and moat trend never move a score, fair value or recommendation
       (E18 in docs/peer-panel/PAST_ERRORS.md)
 
@@ -28,6 +31,11 @@ review rounds found 9 of 16 defects by running real data and noticing two number
 should agree did not — this is that method, written down so it runs every time instead
 of being reinvented each round.
 
+The rows are the user's store when there is one, else the public filing data in
+tests/fixtures/invariants (tools/invariant_fixture.py), so the suite never skips: from
+2026-12-13 to 2026-12-24 it called two functions the engine rebuild had removed and
+every run without a store still passed.
+
 Run: python -m tests.test_invariants
 """
 import json
@@ -37,25 +45,28 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from domain import pead                            # noqa: E402
+from domain import advice, momentum, pead          # noqa: E402
+from domain.engine.contract import BUY_SIDE        # noqa: E402
 from domain.engine.deep_v82 import DeepV82Engine    # noqa: E402
 from domain.facts import FinancialFacts             # noqa: E402
-from pipeline import screen                         # noqa: E402
+from domain.risk.portfolio import add_blocker      # noqa: E402
+from pipeline import rows, screen                  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-STORE = os.path.join(ROOT, "data", "portfolio.json")
+FIXTURE = os.path.join(HERE, "fixtures", "invariants", "facts.json")
 RF = 0.045
 EPS = 0.02          # percentage points: two figures within this are the same number
-from tests._harness import FAIL, check, run_suite  # noqa: E402
+from tests._harness import FAIL, check, full_store, run_suite  # noqa: E402
 
 
 def _rows():
-    """(ticker, facts, valuation) for every stored ticker. Empty when no store."""
-    if not os.path.exists(STORE):
-        return []
-    with open(STORE, encoding="utf-8") as fh:
-        store = json.load(fh)
+    """(ticker, facts, valuation) for every ticker of the user's store, or of the
+    committed fixture when there is no whole store with facts."""
+    store = full_store()
+    if not (store or {}).get("facts"):
+        with open(FIXTURE, encoding="utf-8") as fh:
+            store = json.load(fh)
     fields = set(FinancialFacts.__dataclass_fields__)
     engine = DeepV82Engine()
     out = []
@@ -134,20 +145,57 @@ def test_anchor_inside_its_range():
     check(not bad, "the anchor is always inside the band shown with it", "; ".join(bad))
 
 
-def test_garp_equals_its_pillars():
-    """I5 — the screen recombines pillars the engine already scored; they cannot drift."""
-    print("I5 GARP score == E_econ + P")
-    bad = []
+def _display_row(t, ff, v, momentum_v2=None):
+    return dict(rows.valuation_row(t, ff.to_dict(), v.to_dict(), {}, None, rev_surprises=None,
+                                   has_new_schema=True, fmp_on=False), momentum_v2=momentum_v2 or {})
+
+
+def test_no_panel_offers_what_the_rating_holds_back():
+    """I5 — the rating carries the quality gate (ROIC* below WACC is at most HOLD). The
+    GARP screen, the Targets' ADD and the card's Action each read value on their own, so
+    each could offer a name the rating holds back; the screen and the Targets both did."""
+    print("I5 GARP, ADD and a buy-side Action only on a name rated to buy")
+    garp, add, act = [], [], []
     for t, ff, v in ROWS:
-        g = screen.garp_score(v.E_econ, v.P)
-        if g is None:
-            # must be because a pillar really is missing, not because it was dropped
-            if v.E_econ is not None and v.P is not None:
-                bad.append(f"{t}: both pillars present but no GARP score")
+        if v.recommendation in BUY_SIDE:
             continue
-        if abs(g - (v.E_econ + v.P)) > 1e-9:
-            bad.append(f"{t}: {g} != {v.E_econ}+{v.P}")
-    check(not bad, "screen and engine agree", "; ".join(bad))
+        if screen.item(t, v.to_dict(), ff.price)["candidate"]:
+            garp.append(f"{t} ({v.recommendation})")
+        mos = (v.anchor_value - ff.price) / v.anchor_value if v.anchor_value and ff.price else None
+        if add_blocker({"rating": v.recommendation, "net_mos": mos,
+                        "add_min_mos": (v.uncertainty or {}).get("add_min_mos")}) is None:
+            add.append(f"{t} ({v.recommendation}, MoS {mos * 100:.0f}%)")
+        if advice.action(_display_row(t, ff, v)) in ("BUY", "ACCUMULATE"):
+            act.append(f"{t} ({v.recommendation})")
+    check(not garp, "no GARP candidate the rating holds back", "; ".join(garp))
+    check(not add, "no ADD the rating holds back", "; ".join(add))
+    check(not act, "no buy-side Action the rating holds back", "; ".join(act))
+    held = [t for t, ff, v in ROWS if v.recommendation == "HOLD" and v.anchor_value and ff.price
+            and (v.anchor_value - ff.price) / v.anchor_value >= (v.uncertainty or {}).get("add_min_mos", 9)]
+    print(f"  (names cheap enough to BUY that the quality gate holds at HOLD: {', '.join(held) or 'none'})")
+
+
+ACTION_ORDER = ("REDUCE", "NO ADD", "WATCH", "HOLD?", "HOLD", "ACCUMULATE", "BUY")
+
+
+def test_stronger_momentum_never_weakens_the_action():
+    """I14 — momentum schedules an entry. Whatever the market regime, the same name with
+    better momentum may not read as less of a buy, and RISK-OFF never reads BUY."""
+    print("I14 Action rises (or stays) with momentum, in both regimes")
+    bad, buys = [], []
+    for t, ff, v in ROWS:
+        for regime in ("risk_on", "risk_off"):
+            acts = [advice.action(_display_row(t, ff, v, {
+                "mom_label": lab, "crash_guard": momentum.crash_guard(lab, regime)}))
+                for lab in ("Negative", "Weak", "Neutral", "Positive", "Strong")]
+            unknown = [a for a in acts if a is not None and a not in ACTION_ORDER]
+            ranks = [ACTION_ORDER.index(a) for a in acts if a in ACTION_ORDER]
+            if unknown or ranks != sorted(ranks):
+                bad.append(f"{t} {regime}: {' > '.join(map(str, acts))}")
+            if regime == "risk_off" and "BUY" in acts:
+                buys.append(t)
+    check(not bad, f"no inversion ({len(ROWS)} tickers x 2 regimes)", "; ".join(bad[:4]))
+    check(not buys, "RISK-OFF never reads BUY", ", ".join(buys))
 
 
 def test_upside_identity():
@@ -213,59 +261,13 @@ def test_surprise_lists_are_read_by_date():
           "the same rows in either order give the same answer")
 
 
-def test_composite_is_a_function_of_the_pillars_shown():
-    """I13. The composite must be reproducible from the four pillars printed beside it.
-
-    AXON's pillars weight to 1.3250000000000002 and REGN's to 2.575 — both exactly on
-    the .005 rounding edge, where the last bits of a float decide whether the card reads
-    1.32 or 1.33. Those bits shift with any upstream change that alters no reported
-    value, so replay showed a composite moving while all four pillars were
-    byte-identical: a contradiction on its face, and an hour spent hunting a cause that
-    lived in the float rather than in the logic. Same property I2 demands of ROIC."""
-    print("I13 composite reproduces from the pillars on the card")
-    from domain.engine import deep_v82 as _E
-    bad = []
-    for t, ff, v in ROWS:
-        if v.composite is None:
-            continue
-        again = _E.composite({"D": v.D, "E_exec": v.E_exec, "E_econ": v.E_econ, "P": v.P})
-        if again is None or abs(round(again, 2) - round(v.composite, 2)) > 1e-9:
-            bad.append(f"{t}: shown {v.composite} vs {again}")
-    check(not bad, f"every composite recomputes from its own pillars ({len(ROWS)} rows)",
-          "; ".join(bad))
-
-    # The two rows that produced the phantom drift, weighting to exactly 1.325 and
-    # 2.575. What is asserted is the PROPERTY, not the digit: pinning "1.33" here was
-    # my own version of the same mistake, since which side of the boundary a
-    # representation lands on is an artifact of binary, not a fact about the company.
-    # What must be true is that noise BELOW the printed precision cannot move what is
-    # printed.
-    for pil in (dict(D=3.25, E_exec=1.5, E_econ=0.5, P=0.75),
-                dict(D=0.5, E_exec=2.25, E_econ=3.0, P=3.75)):
-        base = round(_E.composite(pil), 2)
-        check(round(_E.composite(dict(pil)), 2) == base,
-              f"{base} is reproducible from the same pillars")
-        for eps in (1e-13, -1e-13, 5e-14):
-            jitter = {k: v + eps for k, v in pil.items()}
-            check(round(_E.composite(jitter), 2) == base,
-                  f"jitter {eps:+g} below the reported precision cannot move {base}",
-                  str(round(_E.composite(jitter), 2)))
-
-
 def test_scores_stay_in_band():
-    """I9 — the pillars are 0-5 by definition and the composite is a weighted mean of
-    them, so it cannot escape their min/max. An adjustment that overflows shows up here
-    before it shows up as a recommendation nobody can explain."""
-    print("I9 pillars in [0,5] and the composite between them")
-    bad = []
-    for t, ff, v in ROWS:
-        pillars = [x for x in (v.D, v.E_exec, v.E_econ, v.P) if x is not None]
-        for name, x in (("D", v.D), ("E_exec", v.E_exec), ("E_econ", v.E_econ), ("P", v.P)):
-            if x is not None and not (0 - 1e-9 <= x <= 5 + 1e-9):
-                bad.append(f"{t}.{name}={x}")
-        if v.composite is not None and pillars:
-            if not (min(pillars) - 1e-6 <= v.composite <= max(pillars) + 1e-6):
-                bad.append(f"{t}: composite {v.composite} outside pillars {pillars}")
+    """I9 — the pillars are 0-5 by definition. An adjustment that overflows shows up here
+    before it shows up on a card nobody can explain."""
+    print("I9 pillars in [0,5]")
+    bad = [f"{t}.{name}={x}" for t, ff, v in ROWS
+           for name, x in (("D", v.D), ("E_exec", v.E_exec), ("E_econ", v.E_econ), ("P", v.P))
+           if x is not None and not (0 - 1e-9 <= x <= 5 + 1e-9)]
     check(not bad, f"all {len(ROWS)} rows in band", "; ".join(bad))
 
 
@@ -318,10 +320,10 @@ def test_contract_scanner_is_clean_and_declared():
 # --------------------------------------------------------------------------
 # PP1 the peer panel and moat trend are display only
 # --------------------------------------------------------------------------
-PP1_FIELDS = ("composite", "recommendation", "signal", "D", "E_exec", "E_econ", "P",
+PP1_FIELDS = ("recommendation", "signal", "D", "E_exec", "E_econ", "P",
               "anchor_method", "anchor_value", "range_low", "range_high", "fv_dcf",
-              "fv_excess_return", "fv_peg", "fv_fvp", "stars")
-PP1_ROW = ("composite", "recommendation", "anchor_value", "upside_pct", "advice")
+              "fv_excess_return", "fv_peg", "fv_fvp")
+PP1_ROW = ("recommendation", "anchor_value", "upside_pct", "advice")
 
 
 def _pp1_run(attach):
@@ -332,8 +334,7 @@ def _pp1_run(attach):
     import datetime as dt
     from types import SimpleNamespace
     from domain import peer_panel as PPm
-    from pipeline import fundamentals, peers, rows
-    from domain import advice
+    from pipeline import fundamentals, peers
 
     today = dt.date(2026, 11, 16)
     snap = lambda r: PPm.fy_snapshot([[f"{y}-12-31", r * (1 - .1 * i)] for i, y in enumerate(range(2025, 2020, -1))],
@@ -384,7 +385,7 @@ def test_peer_panel_never_moves_a_score():
     """PP1 (E18: REV-23 was a display feature that moved a routing decision).
 
     Every stored ticker is taken through the real wiring twice, once with the panel
-    computed and once with it removed. The composite, every pillar, the fair value,
+    computed and once with it removed. Every pillar, the fair value,
     the recommendation and the display row's verdict must be identical, and the panel
     must actually have been built (a PP1 over empty panels proves nothing)."""
     print("PP1 peer panel and moat trend are display only")
@@ -395,7 +396,7 @@ def test_peer_panel_never_moves_a_score():
     check(len(built) == len(on) and on, f"the panel was built for every row ({len(built)}/{len(on)})")
     check(all(not off[t][2] and not off[t][3] for t in off), "the removed run carries no panel")
     bad = _pp1_diffs(on, off)
-    check(not bad, f"composite, pillars, fair value and recommendation identical ({len(on)} rows)",
+    check(not bad, f"pillars, fair value and recommendation identical ({len(on)} rows)",
           "; ".join(bad[:5]))
 
 
@@ -520,8 +521,6 @@ def test_the_invariants_can_actually_fail():
 
 
 if __name__ == "__main__":
-    if not ROWS:
-        print("no stored facts — invariants need data/portfolio.json; skipping")
-    else:
-        print(f"running system invariants over {len(ROWS)} stored tickers\n")
-        run_suite(globals(), "test_invariants OK - every cross-path identity holds")
+    assert len(ROWS) >= 10, f"only {len(ROWS)} rows: the invariants prove nothing"
+    print(f"running system invariants over {len(ROWS)} tickers\n")
+    run_suite(globals(), "test_invariants OK - every cross-path identity holds")

@@ -4,6 +4,8 @@ diversification, risk attribution, the Diversification Score, and sizing/rebalan
 """
 import math
 
+from domain.engine.contract import BUY_SIDE
+
 
 def _clamp01(x):
     return max(0.0, min(1.0, x))
@@ -241,9 +243,11 @@ def _sells(rating):
 
 def add_blocker(v, add_min_mos=ADD_MIN_NET_MOS):
     """Why a holding may NOT be added to (None = it may): a SELL rating, no fair value,
-    or a margin of safety after trading cost and tax below the bar. The bar is the
-    name's own when its value carries one (`add_min_mos`, from its uncertainty rating:
-    a wider value range asks for a deeper discount), else `add_min_mos`."""
+    a margin of safety after trading cost and tax below the bar, or a rating held at HOLD
+    although the margin clears it (the ROIC gate: a return on capital below its cost, or
+    not measurable). The bar is the name's own when its value carries one (`add_min_mos`,
+    from its uncertainty rating: a wider value range asks for a deeper discount), else
+    `add_min_mos`."""
     v = v or {}
     if _sells(v.get("rating")) or v.get("rating") == NOT_RATED:
         return f"rating {v.get('rating')}"
@@ -256,6 +260,8 @@ def add_blocker(v, add_min_mos=ADD_MIN_NET_MOS):
         nu = v.get("net_upside_pct")
         return (f"MoS หลังหักต้นทุน+ภาษี {m * 100:.1f}% < {add_min_mos * 100:.0f}%"
                 + (f" (net upside {nu:.1f}%)" if nu is not None else ""))
+    if v.get("rating") and v["rating"] not in BUY_SIDE:
+        return f"rating {v['rating']}: ราคาถูกพอ แต่ ROIC ไม่ผ่านเกณฑ์ WACC"
     return None
 
 

@@ -9,6 +9,8 @@ asks for to BUY. It reads the same two things the card shows (moat label, MoS ag
 its bands), not the old Economics + Price subscores, which double-counted quality (a
 moat already lifts fair value, and so the Price score). Pure helpers.
 """
+from domain.engine.contract import BUY_SIDE
+
 MOAT_ORDER = {"wide": 2, "narrow": 1, "none": 0}
 
 
@@ -29,7 +31,7 @@ def item(ticker, v, price, **extra):
             # the rating's own quality gate (ROIC* below WACC -> at most HOLD) applies here
             # too: a name the card holds back is not a GARP candidate (ORCL, ELV)
             "candidate": bool(moat in ("wide", "narrow") and gap is not None and gap >= 0
-                              and v.get("recommendation") in ("BUY", "HOLD / Accumulate")),
+                              and v.get("recommendation") in BUY_SIDE),
             "unscreenable": " + ".join(miss) if miss else None,
             "recommendation": v.get("recommendation")}
 

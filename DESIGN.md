@@ -252,8 +252,8 @@ build-stamp guard (`DASH_BUILD` in `static/js/app.js` vs `config.BUILD` via `/he
 **Tab 1 · My Portfolio** (stored) — **card layout** (`pcard`), value-first (S5):
 header (confidence dot + ⚑ flags + price/P&L as muted context) → **Price-vs-Value gauge**
 (`valueGauge`; pre-profit names show implied-vs-actual CAGR bars) → DEEP★ + reco +
-**Moat/EQ/GARP chips** → Momentum / cross-sectional Rank / Action (`dispAction` applies the
-S9 WAIT·crash-guard display override) → **Anchor FV** (every computed method, ★ = anchor,
+**Moat/EQ/GARP chips** → Momentum / cross-sectional Rank / Action (decided on the
+server, `domain/advice.py`; in a risk-off market none reads BUY) → **Anchor FV** (every computed method, ★ = anchor,
 `EPS×n` blend badge) + upside gross → net (S6) → S9 guard badges → **Earnings** circles +
 PEAD chip → verdict + 💡 Thai advice (`domain/advice.py`) → drawer (WACC/Ke/EVA +
 sub-score audit trail). The **Earnings** block shows up to three rows of up to 5 circles

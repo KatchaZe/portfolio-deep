@@ -5,7 +5,7 @@ Combines every signal already shown on the stock card into one actionable
 recommendation, following the framework's hierarchy:
   1. VALUE first  (upside vs anchor FV; pre-profit -> RevDCF expectations check)
   2. QUALITY      (ROIC-WACC spread = moat; earnings quality = trust the numbers)
-  3. TIMING       (momentum composite as entry timing, S9 crash guard as veto)
+  3. TIMING       (momentum composite as entry timing, S9 crash guard: no BUY in RISK-OFF)
 Numbers + Narrative: price is what you pay, value is what you get (S13/S19);
 momentum only schedules the entry, it never overrides value (S9).
 
@@ -101,7 +101,7 @@ def _quality_clause(spread, eq):
 def _timing_clause(mom, crash):
     """Momentum only schedules the entry; it never overrides value (S9)."""
     if crash:
-        return "จังหวะ: ตลาด RISK-OFF — S9 crash guard ห้ามไล่ราคาแม้สัญญาณบวก"
+        return "จังหวะ: ตลาด RISK-OFF — ไม่นับ momentum บวกเป็นแรงหนุน (S9 crash guard) ทยอยได้ แต่อย่าไล่ราคา"
     if mom in _BULLISH:
         return "จังหวะ: momentum สนับสนุน — ทยอยเข้าได้"
     if mom in _BEARISH:
@@ -114,7 +114,6 @@ def _timing_clause(mom, crash):
 ACTIONS = {
     "BUY": "ซื้อ/เพิ่มน้ำหนักแบบแบ่งไม้ — ถูก×ดี×จังหวะหนุน ครบทั้งสามเงื่อนไข",
     "ACCUMULATE": "ทยอยสะสม (DCA) — มูลค่ากับคุณภาพผ่าน แต่ใช้ momentum เลือกจังหวะเข้า",
-    "WAIT": "รอก่อน — มูลค่ากับคุณภาพผ่าน แต่ตลาด RISK-OFF (S9) พักการเข้าซื้อจนดัชนีกลับเหนือ 200-DMA",
     "WATCH": "ถูกแต่คุณภาพไม่ผ่าน — รอหลักฐานงบดีขึ้นก่อน (value trap risk)",
     "NO ADD": "ธุรกิจดีแต่ราคาแพง — ถือของเดิม ไม่เพิ่ม รอ pullback เข้าโซน Fair Value",
     "REDUCE": "แพงและพื้นฐานไม่เด่น — พิจารณาลดน้ำหนัก/ไม่เข้าใหม่",
@@ -123,13 +122,16 @@ ACTIONS = {
 }
 
 
-def _action(good_value, bad_value, good_quality, good_mom, crash, moat_ok, has_parts):
-    """`moat_ok`: the engine's moat class is wide or narrow (D5); it takes the place of
-    the DEEP composite (>= 3.5 / >= 3), retired with the composite (D26)."""
+def _action(good_value, bad_value, good_quality, good_mom, moat_ok, has_parts):
+    """`good_mom` is False for every name in a RISK-OFF market, so none reads BUY there and
+    all that pass value and quality read ACCUMULATE alike (user decision 2026-12-24: the
+    2026-11-14 backtests found that pausing buys below the 200-day line cost return and
+    hardly cut drawdown). `moat_ok`: the engine's moat class is wide or narrow (D5); it
+    takes the place of the DEEP composite (>= 3.5 / >= 3), retired with it (D26)."""
     if good_value and good_quality and good_mom:
         return "BUY"
     if good_value and good_quality:
-        return "WAIT" if crash else "ACCUMULATE"
+        return "ACCUMULATE"
     if good_value:
         return "WATCH"
     if bad_value and (good_quality or moat_ok):
@@ -147,8 +149,8 @@ def _action(good_value, bad_value, good_quality, good_mom, crash, moat_ok, has_p
 # it may never point the other way. Each rating lists the Actions it allows, and the
 # one an Action outside the list falls back to.
 _ALLOWED = {
-    "BUY": ({"BUY", "ACCUMULATE", "WAIT", "WATCH", "NO ADD", "HOLD", "HOLD?"}, "HOLD"),
-    "HOLD / Accumulate": ({"ACCUMULATE", "WAIT", "WATCH", "NO ADD", "HOLD", "HOLD?", "REDUCE"},
+    "BUY": ({"BUY", "ACCUMULATE", "WATCH", "NO ADD", "HOLD", "HOLD?"}, "HOLD"),
+    "HOLD / Accumulate": ({"ACCUMULATE", "WATCH", "NO ADD", "HOLD", "HOLD?", "REDUCE"},
                           "ACCUMULATE"),
     "HOLD": ({"WATCH", "NO ADD", "HOLD", "HOLD?", "REDUCE"}, "HOLD"),
     "SELL / AVOID": ({"REDUCE"}, "REDUCE"),
@@ -201,7 +203,6 @@ def _decide(row):
         # an unmeasured spread is not a passing one (the engine caps such rows at HOLD)
         good_quality=spread is not None and spread >= 0 and eq != "LOW",
         good_mom=mom in _BULLISH and not crash,
-        crash=crash,
         moat_ok=((((row.get("key_metrics") or {}).get("labels") or {}).get("moat") or {}).get("value")
                  in ("wide", "narrow")),
         has_parts=bool(parts))

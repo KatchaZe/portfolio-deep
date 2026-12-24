@@ -58,7 +58,7 @@ assumptions (ERP / MARKET_PE in `config.py`) raise a banner. The header shows th
 **Price-vs-Value gauge** (black marker on a green/grey/red FV scale; pre-profit names
 show implied-vs-actual CAGR bars instead), DEEP★ score + recommendation with
 **Moat (ROIC−WACC) / EQ / GARP** chips, Momentum + cross-sectional **Rank** + Action
-(with the S9 **WAIT · crash guard** display override in a risk-off market), **Anchor
+(in a risk-off market the S9 crash guard stops positive momentum counting, so none reads BUY), **Anchor
 FV showing every computed method** (★ = the anchor; `EPS×n` blend badge), upside
 gross → **net after cost/tax (S6)**, the **Earnings** track record (EPS/Rev/Mgn
 circles + PEAD drift — see §3b; empty rows are explained: `⟳ refresh` vs `× n/a`),

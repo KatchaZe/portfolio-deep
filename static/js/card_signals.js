@@ -205,14 +205,14 @@ const MOAT_SHOW={wide:['Moat กว้าง','--bull'],narrow:['Moat แคบ'
 function moatChip(x){
   const c=moatClass(x), m=MOAT_SHOW[c]; if(!m)return '';
   const km=x.key_metrics||{}, s=km.spread_pct, l=PP_LABEL[moatLabel(x)];
-  return ' '+chip(`${m[0]}${moatArrow(x)}`,m[1],`${esc((km.labels.moat||{}).text||'')}${s!=null?' · ROIC−WACC วันนี้ '+signed(s)+'%':''}${l?' · ลูกศร = แนวโน้ม moat '+l[0]+' (แท็บ คู่แข่ง & Moat)':''}`);
+  return ' '+chip(`${m[0]}${moatArrow(x)}`,m[1],`${esc(pp2pct((km.labels.moat||{}).text||''))}${s!=null?' · ROIC−WACC วันนี้ '+signed(s)+'%':''}${l?' · ลูกศร = แนวโน้ม moat '+l[0]+' (แท็บ คู่แข่ง & Moat)':''}`);
 }
-// The server decides the Action once (domain/advice.py), including the S9 crash
-// guard's WAIT, so the cell and the advice line always agree.
+// The server decides the Action once (domain/advice.py), so the cell and the advice
+// line always agree. In RISK-OFF it never reads BUY (S9 crash guard).
 function dispAction(x){
   if(!x.action)return MUTED_DASH;
   const crash=((x.momentum_v2||{}).crash_guard)===true;
-  const t=x.action==='WAIT'&&crash?'S9 crash guard: ตลาด RISK-OFF — พักการเข้าซื้อ':'ดูเหตุผลในบรรทัด advice';
+  const t=x.action==='ACCUMULATE'&&crash?'S9 crash guard: ตลาด RISK-OFF — momentum บวกไม่นับเป็นแรงหนุน จึงไม่ขึ้น BUY':'ดูเหตุผลในบรรทัด advice';
   return `<span title="${t}">${tag(esc(x.action),ACT_COLOR[x.action])}</span>`;
 }
 function guardBadges(x){

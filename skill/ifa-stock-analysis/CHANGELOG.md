@@ -1,3 +1,7 @@
+# v9.0 build 2026-12-25a (engine copy rebuilt: review round 1, no fair value or rating moves)
+- `roic_adj_pct` is the ROIC the spread is measured on for every company, R&D or not (TSM printed 55.9% beside a
+  spread built from 44.7%).
+
 # v9.0 build 2026-12-23a (engine copy rebuilt: client funds, E5 acquirer story, plan step 5)
 - Cash leaves out customer money a payments or payroll firm holds beyond restricted cash and segregated
   customer funds (MELI), with a flag when the lines cannot be read.
