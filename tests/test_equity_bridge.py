@@ -63,17 +63,35 @@ def test_current_count_is_the_cover_plus_dilution():
     out = _shares(217.212e6, 214.592e6, 208.9e6)
     check(abs(out["shares_current"] - (208.9e6 + 2.62e6)) < 1, "HCA: 208.9M on the cover + 2.62M dilution",
           str(out["shares_current"]))
-    out = _shares(100e6, 90e6, 91e6, **{S.SHARES_FROM_PREFERRED: 6e6})
-    check(abs(out["shares_current"] - (91e6 + 4e6)) < 1,
-          "shares from converting preferred are not added: the preferred is deducted", str(out["shares_current"]))
 
 
-def test_a_cover_count_far_from_the_average_is_not_used():
+def test_convertible_preferred_is_one_claim_not_two():
+    q = QUARTER["start"]
+    rows = {S.SHARES_DILUTED: [_entry(100e6, start=q)], S.SHARES_BASIC: [_entry(90e6, start=q)],
+            S.SHARES_FROM_PREFERRED: [_entry(6e6, start=q)],
+            "dei:EntityCommonStockSharesOutstanding": [_entry(91e6, end="2026-04-23")]}
+    pref = {"PreferredStockValue": [_entry(500e6)]}
+    out = S.extract(_with({**rows, **pref}))
+    check(abs(out["shares_current"] - (91e6 + 4e6)) < 1, "deducted: its 6M shares are not added",
+          str(out["shares_current"]))
+    out = S.extract(_with({**rows, **pref, "dei:EntityCommonStockSharesOutstanding": [_entry(91e6, end="2025-01-01")]}))
+    check(abs(out["shares_current"] - 94e6) < 1, "no usable cover: out of the average too", str(out["shares_current"]))
+    out = S.extract(_with(rows))
+    check(abs(out["shares_current"] - (91e6 + 10e6)) < 1, "no balance deducted: the shares stay in the count",
+          str(out["shares_current"]))
+
+
+def test_a_cover_count_far_from_the_average_is_held_at_five_percent():
     out = _shares(3539e6, 3326e6, 3952.8e6)
-    check(out["shares_current"] is None and out["shares_diluted"] == 3539e6,
-          "TSLA: the cover holds restricted award shares, the diluted average stays", str(out["shares_current"]))
+    check(abs(out["shares_current"] - (3326e6 * 1.05 + 213e6)) < 1,
+          "TSLA: the cover holds restricted award shares, so it moves the count 5%, not 19%",
+          str(out["shares_current"]))
     check(any("cover-page shares 3,952.8M" in f and "+18.8%" in f for f in out["xbrl_flags"]),
           "and the card says so", str([f for f in out["xbrl_flags"] if "cover" in f]))
+    near, far = (_shares(700e6, 630e6, 630e6 * g)["shares_current"] for g in (1.0499, 1.0501))
+    check(abs(near / far - 1) < 0.001, "RKLB: no jump as an issue crosses 5%", f"{near} {far}")
+    low = _shares(100e6, 99e6, 80e6)["shares_current"]
+    check(abs(low - (99e6 * .95 + 1e6)) < 1, "a large buyback moves it 5% too", str(low))
     check(_shares(100e6, 99e6, 100e6, cover_day="2026-12-01")["shares_current"] is None,
           "a cover more than 120 days after the balance sheet is another period's")
 

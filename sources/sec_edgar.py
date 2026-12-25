@@ -11,6 +11,7 @@ most recently filed value. Growth uses the clean annual series.
 import os
 import re
 import json
+import math
 import time
 import logging
 import threading
@@ -2295,42 +2296,45 @@ def _check_share_scale(x, out):
 # The count value per share is divided by. A weighted average lags a buyback or an issue
 # by half a quarter; the cover page carries the count a few weeks after the balance sheet.
 # current = cover-page shares + the dilution of options and RSUs (diluted - basic average).
-# Shares that convertible preferred would become are left out of that dilution: the
-# preferred itself is deducted (preferred_stock below).
-# A cover count far from the quarter's average is not used: it can hold restricted shares
-# that are forfeited unless a target is met (TSLA's 2025 award took the cover from 3,326M to
-# 3,752M in one quarter), a merger's shares before its revenue, or a split.
+# The cover count is held within COVER_AVERAGE_BAND of the quarter's average: beyond it the
+# cover can hold restricted shares that are forfeited unless a target is met (TSLA's 2025
+# award took it from 3,326M to 3,752M in one quarter), a merger's shares before its revenue,
+# or a split. Held, not dropped, so one share more or less never moves the value by 5%.
+# Shares that convertible preferred would become are left out of the dilution when the
+# preferred itself is deducted (preferred_stock below): one claim, counted once.
 COVER_AVERAGE_BAND = 0.05
 COVER_MAX_LAG_DAYS = 120
 SHARES_BASIC = "WeightedAverageNumberOfSharesOutstandingBasic"
 SHARES_DILUTED = "WeightedAverageNumberOfDilutedSharesOutstanding"
 SHARES_FROM_PREFERRED = "IncrementalCommonSharesAttributableToConversionOfPreferredStock"
 COVER_FAR = ("DATA[info] cover-page shares %sM (%s) are %+.1f%% from the quarter's average %sM "
-             "(restricted or contingent shares, a large issue or a merger): value per share "
-             "uses the quarter's diluted average")
+             "(restricted or contingent shares, a large issue or buyback, or a merger): value per "
+             "share uses the average %+.0f%%")
 
 
 def _current_shares(x, out):
-    """(shares_current or None, flags). None whenever a leg is missing: the engine then
-    divides by shares_diluted."""
+    """(shares_current or None, flags). None when the filer gives no usable cover count
+    and nothing to correct in the average: the engine then divides by shares_diluted."""
     if x.foreign or not out.get("shares_diluted") or out.get("shares_scale_restated"):
         return None, []
     dil = _newest_shortest(x, SHARES_DILUTED, SHARES)
-    cov = cover_shares(x.dei)
-    if not dil or not dil.get("start") or not cov:
+    if not dil or not dil.get("start"):
         return None, []
 
     def same_period(concept):
         return next((e["val"] for e in x.entries(concept, SHARES)
                      if (e.get("start"), e["end"]) == (dil["start"], dil["end"])), None)
 
-    basic = same_period(SHARES_BASIC)
-    if not basic or not 0 <= _days(dil["end"], cov[0]) <= COVER_MAX_LAG_DAYS:
-        return None, []
-    gap = cov[1] / basic - 1
+    converted = (same_period(SHARES_FROM_PREFERRED) or 0.0) if out.get("preferred_stock") else 0.0
+    basic, cov = same_period(SHARES_BASIC), cover_shares(x.dei)
+    if not basic or not cov or not 0 <= _days(dil["end"], cov[0]) <= COVER_MAX_LAG_DAYS:
+        return (dil["val"] - converted if converted else None), []
+    count, gap, flags = cov[1], cov[1] / basic - 1, []
     if abs(gap) > COVER_AVERAGE_BAND:
-        return None, [COVER_FAR % (f"{cov[1]/1e6:,.1f}", cov[0], gap * 100, f"{basic/1e6:,.1f}")]
-    return cov[1] + max(0.0, dil["val"] - basic - (same_period(SHARES_FROM_PREFERRED) or 0.0)), []
+        held = math.copysign(COVER_AVERAGE_BAND, gap)
+        count = basic * (1 + held)
+        flags = [COVER_FAR % (f"{cov[1]/1e6:,.1f}", cov[0], gap * 100, f"{basic/1e6:,.1f}", held * 100)]
+    return count + max(0.0, dil["val"] - basic - converted), flags
 
 
 # Preferred stock is a claim ahead of the common shares, like debt and noncontrolling
@@ -2687,8 +2691,8 @@ def _extract(x, splits, cash_excludes_securities, fy_years=TREND_YEARS):
     out["prior_fallbacks"] = sorted(at.prior_fallbacks)
     out["nonop_source"] = at.nonop_source
     out["xbrl_flags"] += _check_share_scale(x, out)
-    out["shares_current"], flags = _current_shares(x, out)
     out["preferred_stock"], pref = _preferred(x, at)
+    out["shares_current"], flags = _current_shares(x, out)
     out["xbrl_flags"] += flags + pref
     _window_charge_ttm(out)
     return out
