@@ -156,8 +156,9 @@ class FinancialFacts:
     net_income: Optional[float] = None
     eps_gaap: Optional[float] = None
     shares_diluted: Optional[float] = None
-    # cover-page shares + the dilution of options and RSUs: the count a value per share is
-    # divided by (share_count below). None when the filer gives no usable cover count.
+    # the basic average moved by what the cover page did since the middle of the period, plus
+    # the dilution of options and RSUs: the count a value per share is divided by
+    # (share_count below). None when nothing corrects the filed diluted average.
     shares_current: Optional[float] = None
     # P2-1: diluted share count by fiscal year (newest first). The REAL dilution the
     # valuation cares about — net of buybacks — rather than the SBC/market-cap proxy,

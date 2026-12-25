@@ -48,8 +48,9 @@ def from_sec(ticker, facts):
     cf = sec_gap.complete(cik, cf, config.SEC_USER_AGENT, cache_dir=config.CACHE_DIR)
     x = sec_edgar.extract(cf, None, securities_are_operating(ticker, facts.get("industry")))
     if x.get("latest_period_end") != facts.get("fiscal_year"):
-        print(f"{ticker}: SEC now ends {x.get('latest_period_end')}, the store {facts.get('fiscal_year')}: "
-              "refresh the store first")
+        ends, held = x.get("latest_period_end") or "", facts.get("fiscal_year") or ""
+        print(f"{ticker}: " + (f"SEC has {ends}, the store {held}: refresh the store first" if ends > held else
+                               f"files with SEC to {ends}, the store's {held} is an import: nothing to compare"))
         return {}
     client = any("taken out of cash" in f for f in x["xbrl_flags"])
     return {n: x[n] for n in FIELDS + (CASH if client else ()) if x.get(n) is not None}

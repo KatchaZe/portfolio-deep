@@ -1,6 +1,7 @@
-# v9.0 build 2026-12-25j (engine copy rebuilt: independent check of rounds 1-3)
+# v9.0 build 2026-12-25l (engine copy rebuilt: first read of live SEC data)
 
-- The cover-page share count moves the count by at most 5% (it was dropped past 5%); shares from converting preferred are not counted beside the preferred; a loss quarter keeps the dilution of the last period that shows any.
+- Share count = basic average + what the cover-page count did since the middle of the period (at most 5%) + dilution. The cover itself is not used: it holds shares the average does not (LLY's employee trust, TSLA's restricted award). Shares from converting preferred are not counted beside the preferred; a loss quarter uses the newest quarter's dilution within a year and says so.
+- GOOGL's mandatory convertible preferred (18,023M) is read from its own tag and deducted.
 - A bank's preferred comes off its book equity in the excess-return model.
 
 # v9.0 build 2026-12-25c (engine copy rebuilt: review round 3, no fair value moves)

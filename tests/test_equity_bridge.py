@@ -44,11 +44,15 @@ def _with(rows, base=CF):
     return cf
 
 
-def _shares(diluted, basic, cover, cover_day="2026-04-23", **more):
+COVER = "dei:EntityCommonStockSharesOutstanding"
+BEFORE, AFTER = "2026-01-23", "2026-04-23"          # the covers around the quarter that ends on DAY
+
+
+def _shares(diluted, basic, before, after, **more):
+    """extract() of MSFT with one quarter's averages and the covers filed before and after it."""
     q = QUARTER["start"]
-    return S.extract(_with({S.SHARES_DILUTED: [_entry(diluted, start=q)],
-                            S.SHARES_BASIC: [_entry(basic, start=q)],
-                            "dei:EntityCommonStockSharesOutstanding": [_entry(cover, end=cover_day)],
+    return S.extract(_with({S.SHARES_DILUTED: [_entry(diluted, start=q)], S.SHARES_BASIC: [_entry(basic, start=q)],
+                            COVER: [_entry(before, end=BEFORE), _entry(after, end=AFTER)],
                             **{k: [_entry(v, start=q)] for k, v in more.items()}}))
 
 
@@ -59,87 +63,98 @@ def test_the_quarter_average_beats_the_year_to_date_average():
     check(out["shares_diluted"] == 217.212e6, "HCA: 217.2M, not the nine-month 222.2M", str(out["shares_diluted"]))
 
 
-def test_current_count_is_the_cover_plus_dilution():
-    out = _shares(217.212e6, 214.592e6, 208.9e6)
-    check(abs(out["shares_current"] - (208.9e6 + 2.62e6)) < 1, "HCA: 208.9M on the cover + 2.62M dilution",
-          str(out["shares_current"]))
+def _now(basic, before, after):
+    """The average moved by what the cover did from the quarter's middle day (2026-02-15, 23 of
+    the 90 days between the two covers) to the second cover."""
+    return basic + (after - before) * 67 / 90
+
+
+def test_current_count_is_the_average_moved_by_the_cover_plus_dilution():
+    out = _shares(217.212e6, 214.592e6, 216.5e6, 208.9e6)
+    want = _now(214.592e6, 216.5e6, 208.9e6) + 2.62e6
+    check(abs(out["shares_current"] - want) < .05e6 and abs(want - 211.55e6) < .05e6,
+          "HCA: 214.6M on average, 5.7M bought back since, 2.62M dilution", f"{out['shares_current']} {want}")
+
+
+def test_shares_only_one_of_the_two_counts():
+    # LLY 2026-09-30: an employee trust of 50M is on every cover and in no average
+    out = _shares(893.4e6, 891.9e6, 941.4e6, 940.7e6)
+    check(abs(out["shares_current"] - 892.9e6) < .1e6, "LLY: 892.9M, not 5% more", str(out["shares_current"]))
+    # TSLA 2026-09-30: restricted award shares on both covers; 301M of dilution
+    out = _shares(3541e6, 3240e6, 3949.5e6, 3952.8e6)
+    check(abs(out["shares_current"] - 3543.5e6) < 1e6, "TSLA: the award is not counted", str(out["shares_current"]))
+    check(not any("cover-page" in f for f in out["xbrl_flags"]), "and nothing is held")
+    # RKLB 2026-09-30: 41M of participating preferred in the average, on no cover
+    out = _shares(652.3e6, 652.3e6, 598.4e6, 632.0e6)
+    check(abs(out["shares_current"] - _now(652.3e6, 598.4e6, 632.0e6)) < .5e6 and out["shares_current"] > 670e6,
+          "RKLB: they stay in, beside what was issued since", str(out["shares_current"]))
 
 
 def test_convertible_preferred_is_one_claim_not_two():
     q = QUARTER["start"]
     rows = {S.SHARES_DILUTED: [_entry(100e6, start=q)], S.SHARES_BASIC: [_entry(90e6, start=q)],
             S.SHARES_FROM_PREFERRED: [_entry(6e6, start=q)],
-            "dei:EntityCommonStockSharesOutstanding": [_entry(91e6, end="2026-04-23")]}
-    pref = {"PreferredStockValue": [_entry(500e6)]}
-    out = S.extract(_with({**rows, **pref}))
-    check(abs(out["shares_current"] - (91e6 + 4e6)) < 1, "deducted: its 6M shares are not added",
-          str(out["shares_current"]))
-    out = S.extract(_with({**rows, **pref, "dei:EntityCommonStockSharesOutstanding": [_entry(91e6, end="2025-01-01")]}))
-    check(abs(out["shares_current"] - 94e6) < 1, "no usable cover: out of the average too", str(out["shares_current"]))
+            COVER: [_entry(91e6, end=BEFORE), _entry(91e6, end=AFTER)]}
+    out = S.extract(_with({**rows, "PreferredStockValue": [_entry(500e6)]}))
+    check(abs(out["shares_current"] - 94e6) < 1, "deducted: its 6M shares are not added", str(out["shares_current"]))
     out = S.extract(_with(rows))
-    check(abs(out["shares_current"] - (91e6 + 10e6)) < 1, "no balance deducted: the shares stay in the count",
-          str(out["shares_current"]))
-
-
-def test_a_loss_quarter_still_owes_its_options():
-    q, y = QUARTER["start"], "2025-07-01"
-    out = S.extract(_with({S.SHARES_DILUTED: [_entry(100e6, start=q), _entry(110e6, start=y)],
-                           S.SHARES_BASIC: [_entry(100e6, start=q), _entry(100e6, start=y)],
-                           "dei:EntityCommonStockSharesOutstanding": [_entry(101e6, end="2026-04-23")]}))
-    check(abs(out["shares_current"] - 111e6) < 1, "a loss files no dilution: the year to date's 10M is added",
-          str(out["shares_current"]))
-    out = S.extract(_with({S.SHARES_DILUTED: [_entry(100e6, start=q), _entry(110e6, start=y)],
-                           S.SHARES_BASIC: [_entry(100e6, start=q), _entry(100e6, start=y)],
-                           "dei:EntityCommonStockSharesOutstanding": [_entry(101e6, end="2025-01-01")]}))
-    check(abs(out["shares_current"] - 110e6) < 1, "with no usable cover too", str(out["shares_current"]))
+    check(out["shares_current"] is None and out["shares_diluted"] == 100e6,
+          "no balance deducted: the filed diluted average, all 10M in it", str(out["shares_current"]))
 
 
 def _count(rows, splits=None):
-    """[(tag, value, start, end)] -> extract() of MSFT with those share facts."""
-    cf = _with({})
+    """[(tag, value, start, end)] -> extract() of MSFT with those share facts and covers."""
+    cf = _with({COVER: []})
     for tag in {r[0] for r in rows}:
         ns, name = tag.split(":") if ":" in tag else ("us-gaap", tag)
         cf["facts"][ns][name] = {"units": {"shares": [_entry(v, end=e, start=s) for t, v, s, e in rows if t == tag]}}
     return S.extract(cf, splits)
 
 
-COVER = "dei:EntityCommonStockSharesOutstanding"
-
-
-def test_dilution_is_a_rate_so_a_split_cannot_multiply_it():
-    q, old = QUARTER["start"], ("2025-04-01", "2025-06-30")
-    out = _count([(S.SHARES_DILUTED, 10e6, q, DAY), (S.SHARES_BASIC, 10e6, q, DAY), (S.SHARES_DILUTED, 210e6, *old),
-                  (S.SHARES_BASIC, 200e6, *old), (COVER, 10.1e6, None, "2026-04-23")])
-    check(abs(out["shares_current"] - 10.6e6) < 1, "1:20 reverse split since: 5% of 10M, not 10M", str(out["shares_current"]))
-    ancient = ("2024-01-01", "2024-03-31")
-    out = _count([(S.SHARES_DILUTED, 100e6, q, DAY), (S.SHARES_BASIC, 100e6, q, DAY), (S.SHARES_DILUTED, 120e6, *ancient),
-                  (S.SHARES_BASIC, 100e6, *ancient), (COVER, 100e6, None, "2026-04-23")])
-    check(out["shares_current"] == 100e6, "dilution of two years ago is not today's", str(out["shares_current"]))
+def test_a_loss_quarter_still_owes_its_options():
+    # HIMS: a loss in each quarter of 2026, 9.9% of dilution in Q3 2025, 14.8% in fiscal 2025
+    q = QUARTER["start"]
+    now = [(S.SHARES_DILUTED, 100e6, q, DAY), (S.SHARES_BASIC, 100e6, q, DAY)]
+    year = [(S.SHARES_DILUTED, 114.8e6, "2025-01-01", "2025-12-31"), (S.SHARES_BASIC, 100e6, "2025-01-01", "2025-12-31")]
+    quarter = [(S.SHARES_DILUTED, 219.8e6, "2025-07-01", "2025-09-30"), (S.SHARES_BASIC, 200e6, "2025-07-01", "2025-09-30")]
+    out = _count(now + year + quarter)
+    check(abs(out["shares_current"] - 109.9e6) < 1, "a quarter's rate for a quarter, not the year's", str(out["shares_current"]))
+    check(any("9.9% of the period to 2025-09-30" in f for f in out["xbrl_flags"]), "and the card says whose rate it is")
+    out = _count(now + year)
+    check(abs(out["shares_current"] - 114.8e6) < 1, "only a year shows any: the year's", str(out["shares_current"]))
+    out = _count(now + [(S.SHARES_DILUTED, 120e6, "2024-10-01", "2024-12-31"), (S.SHARES_BASIC, 100e6, "2024-10-01", "2024-12-31")])
+    check(out["shares_current"] is None, "dilution of more than a year ago is not today's", str(out["shares_current"]))
+    out = _count(now + [(t, v * 10, a, b) for t, v, a, b in quarter])
+    check(abs(out["shares_current"] - 109.9e6) < 1, "1:20 reverse split since: 9.9% of 100M, not 198M", str(out["shares_current"]))
 
 
 def test_a_split_around_the_filing():
     q, filed = QUARTER["start"], QUARTER["filed"]
-    cover = "2026-04-23"
-    assert DAY < "2026-04-10" < cover < "2026-04-26" < filed < "2026-06-01", filed
-    rows = lambda avg, count: [(S.SHARES_DILUTED, avg * 1.02, q, DAY), (S.SHARES_BASIC, avg, q, DAY),     # noqa: E731
-                               (COVER, count, None, cover)]
-    for note, split, avg, count, want in (
-            ("3:2 before the cover: the filing restated its averages", ("2026-04-10", 1.5), 150e6, 150e6, 153e6),
-            ("2:1 before the cover", ("2026-04-10", 2.0), 200e6, 200e6, 204e6),
+    assert DAY < "2026-04-10" < AFTER < "2026-04-26" < filed < "2026-06-01", filed
+    for note, split, avg, before, after, want in (
+            ("2:1 before the quarter", ("2025-12-15", 2.0), 200e6, 200e6, 200e6, 204e6),
+            ("3:2 before the cover: the filing restated its averages", ("2026-04-10", 1.5), 150e6, 100e6, 150e6, 153e6),
+            ("1:10 before the cover", ("2026-04-10", 0.1), 10e6, 100e6, 10e6, 10.2e6),
             ("3:2 between the cover and the filing: the averages are restated, the cover is not",
-             ("2026-04-26", 1.5), 150e6, 100e6, 153e6),
-            ("2:1 after the filing: the price is on the new shares", ("2026-06-01", 2.0), 100e6, 100e6, 204e6)):
-        got = _count(rows(avg, count), splits=[split])["shares_current"]
-        check(got and abs(got - want) < 1, note, str(got))
-    check(_count(rows(100e6, 200e6))["shares_current"] is None, "not named: the two counts are not compared")
+             ("2026-04-26", 1.5), 150e6, 100e6, 100e6, 153e6),
+            ("2:1 after the filing: the price is on the new shares", ("2026-06-01", 2.0), 100e6, 100e6, 100e6, 204e6)):
+        out = _count([(S.SHARES_DILUTED, avg * 1.02, q, DAY), (S.SHARES_BASIC, avg, q, DAY),
+                      (COVER, before, None, BEFORE), (COVER, after, None, AFTER)], splits=[split])
+        check(abs((out["shares_current"] or out["shares_diluted"]) - want) < 1, note, str(out["shares_current"]))
+    out = _count([(S.SHARES_DILUTED, 102e6, q, DAY), (S.SHARES_BASIC, 100e6, q, DAY),
+                  (COVER, 100e6, None, BEFORE), (COVER, 200e6, None, AFTER)])
+    check(out["shares_current"] is None, "not named: a cover that doubles is not a change to read", str(out["shares_current"]))
 
 
-def test_a_two_class_filer_keeps_its_diluted_average():
+def test_a_two_class_filer():
     q = QUARTER["start"]
-    out = _count([(S.SHARES_DILUTED, 125e6, q, DAY), (S.SHARES_BASIC, 100e6, q, DAY),
-                  (COVER, 100e6, None, "2026-04-23"), (COVER, 25e6, None, "2026-04-23")])
+    rows = [(S.SHARES_DILUTED, 125e6, q, DAY), (S.SHARES_BASIC, 100e6, q, DAY)]
+    cover = lambda a, b, day: [(COVER, a, None, day), (COVER, b, None, day)]           # noqa: E731
+    out = _count(rows + cover(100e6, 25e6, BEFORE) + cover(100e6, 25e6, AFTER))
     check(out["shares_current"] is None and out["shares_diluted"] == 125e6,
-          "basic is class A alone, the cover both: 125M, not 130M", str(out["shares_current"]))
+          "basic is class A alone, the cover both: 125M, not 150M", str(out["shares_current"]))
+    out = _count(rows + cover(100e6, 25e6, BEFORE) + cover(98e6, 25e6, AFTER))
+    check(abs(out["shares_current"] - _now(125e6, 125e6, 123e6)) < 1e4, "2M bought back leave it", str(out["shares_current"]))
 
 
 def test_par_and_paid_in_capital_are_different_lines():
@@ -174,24 +189,31 @@ def test_counts_that_cannot_be_compared_are_left_alone():
           "an ADR's ordinary shares are dropped in both fields", f"{ff.shares_current} {ff.shares_diluted}")
 
 
-def test_a_cover_count_far_from_the_average_is_held_at_five_percent():
-    out = _shares(3539e6, 3326e6, 3952.8e6)
-    check(abs(out["shares_current"] - (3326e6 * 1.05 + 213e6)) < 1,
-          "TSLA: the cover holds restricted award shares, so it moves the count 5%, not 19%",
-          str(out["shares_current"]))
-    check(any("cover-page shares 3,952.8M" in f and "+18.8%" in f for f in out["xbrl_flags"]),
+def test_a_jump_in_the_cover_is_held_at_five_percent():
+    # TSLA, the quarter its award was issued: 3,325.8M to 3,752.4M on the cover
+    out = _shares(3526e6, 3227e6, 3325.8e6, 3752.4e6)
+    check(abs(out["shares_current"] - (3227e6 * 1.05 + 299e6)) < 1, "5%, not 10%", str(out["shares_current"]))
+    check(any("cover-page shares moved +9.8%" in f and "held at +5%" in f for f in out["xbrl_flags"]),
           "and the card says so", str([f for f in out["xbrl_flags"] if "cover" in f]))
-    near, far = (_shares(700e6, 630e6, 630e6 * g)["shares_current"] for g in (1.0499, 1.0501))
-    check(abs(near / far - 1) < 0.001, "RKLB: no jump as an issue crosses 5%", f"{near} {far}")
-    low = _shares(100e6, 99e6, 80e6)["shares_current"]
+    low = _shares(100e6, 99e6, 99e6, 85e6)["shares_current"]
     check(abs(low - (99e6 * .95 + 1e6)) < 1, "a large buyback moves it 5% too", str(low))
-    check(_shares(100e6, 99e6, 100e6, cover_day="2026-12-01")["shares_current"] is None,
-          "a cover more than 120 days after the balance sheet is another period's")
+
+
+def test_no_cover_to_read_a_change_from():
+    q = QUARTER["start"]
+    rows = [(S.SHARES_DILUTED, 102e6, q, DAY), (S.SHARES_BASIC, 100e6, q, DAY)]
+    for note, covers in (("none", []), ("only today's", [(COVER, 104e6, None, AFTER)]),
+                         ("the one before is a year old", [(COVER, 99e6, None, "2025-04-23"), (COVER, 104e6, None, AFTER)]),
+                         ("the next one is of a later period", [(COVER, 99e6, None, "2026-02-10"), (COVER, 104e6, None, "2026-08-20")])):
+        out = _count(rows + covers)
+        check(out["shares_current"] is None and out["shares_diluted"] == 102e6, note + ": the filed diluted average",
+              str(out["shares_current"]))
 
 
 def test_real_filings_msft_and_orcl():
     m = S.extract(copy.deepcopy(CF))
-    check(m["shares_current"] == 7428434704 + (7445e6 - 7426e6), "MSFT: cover 7,428.4M + 19M", str(m["shares_current"]))
+    check(abs(m["shares_current"] - (7426e6 + (7428434704 - 7425629076) * 67 / 91 + 19e6)) < 1,
+          "MSFT: 7,426M on average, 2.1M issued since, 19M of dilution", str(m["shares_current"]))
     check(m["preferred_stock"] is None and not any("preferred stock" in f for f in m["xbrl_flags"]),
           "MSFT has no preferred: nothing deducted, nothing said")
     o = S.extract(copy.deepcopy(ORCL))
@@ -204,6 +226,8 @@ def test_the_higher_of_carrying_and_liquidation():
     book, liq = S.MEZZANINE_BOOK[0], S.MEZZANINE_LIQUIDATION[0]
     out = S.extract(_with({book: [_entry(1760e6)], liq: [_entry(1135e6)]}))
     check(out["preferred_stock"] == 1760e6, "CELH: carrying 1,760M is above liquidation 1,135M")
+    out = S.extract(_with({"ConvertiblePreferredStockNonredeemableOrRedeemableIssuerOptionValue": [_entry(18023e6)]}))
+    check(out["preferred_stock"] == 18023e6, "GOOGL: 18,023M of mandatory convertible, under its own tag", str(out["preferred_stock"]))
     out = S.extract(_with({"PreferredStockValue": [_entry(1e6)],
                            "PreferredStockLiquidationPreferenceValue": [_entry(500e6)]}))
     check(out["preferred_stock"] == 500e6, "preferred carried at par: its liquidation preference")
