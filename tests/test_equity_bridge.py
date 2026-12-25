@@ -299,7 +299,17 @@ def test_a_balance_filed_per_series_is_summed():
             ("two series of one size are two", [("us-gaap:SeriesBPreferredStockMember", 852.4e6)], 1704.8e6),
             ("a series the size of the others together is one more",
              [("us-gaap:SeriesBPreferredStockMember", 500e6), ("us-gaap:SeriesCPreferredStockMember", 352.4e6)],
-             1704.8e6)):
+             1704.8e6),
+            ("two series named in one member are their total",
+             [("us-gaap:SeriesBPreferredStockMember", 600e6), ("x:SeriesAAndSeriesBPreferredStockMember", 1452.4e6)],
+             1452.4e6),
+            ("fixed-to-floating is one series",
+             [("x:SeriesEFixedToFloatingRateNonCumulativePreferredStockMember", 852.4e6)], 1704.8e6),
+            ("redeemable and convertible is one series",
+             [("x:SeriesBRedeemableAndConvertiblePreferredStockMember", 852.4e6)], 1704.8e6),
+            ("series A to C is a total", [("us-gaap:SeriesBPreferredStockMember", 600e6),
+                                          ("x:SeriesAThroughCPreferredStockMember", 1452.4e6)], 1452.4e6),
+            ("a series named by its rate is a series", [("x:Series800PercentPreferredStockMember", 852.4e6)], 1704.8e6)):
         got = sums([ROWS[0]] + [(S.MEZZANINE_BOOK[0], v, DAY, [(axis, m)]) for m, v in rows])
         check(got == {DAY: want}, note, str(got))
 
@@ -437,6 +447,9 @@ def test_the_interest_beside_equity_is_the_one_the_bridge_deducts():
         check(out["minority_interest"] == 40e9 == out["capital_beside_equity"] and taken == 0,
               note + ": beside the common book, not inside it", f"{taken} {out['capital_beside_equity']}")
     eq = S.extract(copy.deepcopy(CF))["equity"]
+    taken, out = bank_book({"MinorityInterest": [_entry(40e9, end=k)], S.TOTAL_EQUITY: [_entry(eq)]})
+    check(out["capital_beside_equity"] == 0 and taken == -40e9, "and when that interest is in the last 10-K only",
+          f"{taken} {out['capital_beside_equity']}")
     taken, out = bank_book({"MinorityInterest": [_entry(40e9)], S.TOTAL_EQUITY: [_entry(eq)]})
     check(out["capital_beside_equity"] == 0 and taken == -40e9,
           "a StockholdersEquity equal to total equity holds the interest: out of the common book, not into capital again",

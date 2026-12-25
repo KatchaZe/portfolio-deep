@@ -154,7 +154,7 @@ INDUSTRY_MIX = {
 }
 
 # Build stamp — bump together with DASH_BUILD in static/js/app.js (frontend/deploy guard).
-BUILD = "2026-12-25h"
+BUILD = "2026-12-25j"
 
 # --- data sources (2026-11-29) --------------------------------------------------------
 # Consensus import: a Claude scheduled task writes Bigdata.com consensus to

@@ -103,12 +103,8 @@ def test_an_rnd_tag_that_stops_half_way_is_not_capital_handed_back():
     plain = M.observations(row, last_fy=2023)[0]["excess"]
     row["rnd"] = [[d, 60.0] for d, _ in row["oi"] if d < "2022"]
     check(abs(M.observations(row, last_fy=2023)[0]["excess"] - plain) < 1e-9, "no R&D in 2022-23: none in any year")
-    row["rnd"] = [[d, 60.0 * 1.2 ** i] for i, (d, _) in enumerate(row["oi"])]
-    full = M.observations(row, last_fy=2023)[0]
-    row["rnd"] = [r for r in row["rnd"] if r[0][:4] != "2019"]
-    part = M.observations(row, last_fy=2023)[0]
-    check(part["excess"] < plain and "lagged" in full and "lagged" not in part,
-          "R&D missing in year six only: capitalized in years 7-10, no reading a year earlier", f"{part} {full}")
+    row["rnd"] = [[d, 60.0 * 1.2 ** i] for i, (d, _) in enumerate(row["oi"]) if d > "2020"]
+    check(abs(M.observations(row, last_fy=2023)[0]["excess"] - plain) < 1e-9, "nor one that starts in year seven")
 
 
 def test_redeemable_preferred_is_capital_here_too():

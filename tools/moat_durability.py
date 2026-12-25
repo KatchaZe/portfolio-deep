@@ -179,8 +179,6 @@ def observations(row, industry_now=None, last_fy=max(MARKET)):
             obs["why"] = GONE if gone else UNTAGGED
         else:
             before = [by_year[t + FIRST - 1]] if t + FIRST - 1 in by_year else []
-            if any(y not in rnd for y in before) and all(y in rnd for y in ahead):
-                before = []              # one year without its R&D must not strip the other four
             years = _capital(oi, ic, rnd, before + ahead)
             hurdle = statistics.mean(wacc_in(y, industry_now) for y in range(t + FIRST + 1, t + LAST + 1))
             obs.update(_measure(years[-4:], years[0] if before else None, hurdle))

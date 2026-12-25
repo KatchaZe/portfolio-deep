@@ -229,7 +229,10 @@ def _append(cf, patch):
 
 CLASS_AXIS = "StatementClassOfStockAxis"
 ALL_PREFERRED = "PreferredStockMember"         # names the whole of it, not one series
-ONE_SERIES = re.compile(r"Series[A-Z0-9]{1,2}(?=[A-Z])")      # SeriesAPreferredStockMember; not AllSeriesMember
+# SeriesAPreferredStockMember, SeriesEFixedToFloatingMember, Series800PercentMember;
+# not AllSeriesMember, SeriesAAndSeriesBMember, SeriesAThroughCMember
+_LETTER = r"(?:[A-Z]\d*|\d+)(?=[A-Z])"
+ONE_SERIES = re.compile(rf"^(?!.*(?:And|Through|To)(?:Series)?{_LETTER}).*(?:Series|Class){_LETTER}")
 
 
 def class_sums(xml_bytes, concepts, accn, form, filed):
