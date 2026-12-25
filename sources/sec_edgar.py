@@ -2316,9 +2316,8 @@ def _check_share_scale(x, out):
 # Only the CHANGE in the cover is read, because the two do not count the same shares: LLY's
 # cover holds 50M of an employee trust that no average has held, TSLA's the restricted
 # shares of its 2025 award, while RKLB's average holds 41M of participating preferred that
-# its cover does not. Over 864 past periods of 19 US filers this gives the count on the
-# cover's day within 0.5% on average from a quarter and 0.9% from a year; the cover itself,
-# held near the average, was about 5% off every quarter for LLY.
+# its cover does not. The average is the newest quarter's, also in a 10-K, which files none
+# for its fourth quarter: a year's average is half a year old.
 # The change is held within COVER_CHANGE_MAX of the average: more is an award that can be
 # forfeited, a merger's shares before its revenue, or a misfiled cover (ORCL 2012-2013).
 # Past COVER_COMPARABLE it is a split the caller did not name, and no change is read.
@@ -2326,20 +2325,25 @@ def _check_share_scale(x, out):
 # presents) and each cover from its own date.
 # dilution = diluted / basic average - 1: options, RSUs and notes that convert. A loss
 # files diluted = basic by accounting rule, so the rate is then the newest quarter's within
-# a year that shows any (a rate, so a split since does not matter), and the card says so.
-# Shares that convertible preferred would become are left out of it when the preferred
-# itself is deducted (preferred_stock below): one claim, counted once.
+# a year that shows any (a rate, so a split since does not matter); the card says whose, or
+# that there is none. Shares that convertible preferred would become are left out of it when
+# the preferred itself is deducted (preferred_stock below): one claim, counted once.
 COVER_CHANGE_MAX = 0.05
 COVER_COMPARABLE = 0.40
-COVER_MAX_LAG_DAYS = 120
+COVER_MAX_LAG_DAYS = 220         # from the end of a third quarter to the cover of a 10-K
 COVER_MAX_GAP_DAYS = 200         # between the two covers a middle day is read from
+QUARTER_DAYS = 100
 SHARES_BASIC = "WeightedAverageNumberOfSharesOutstandingBasic"
 SHARES_DILUTED = "WeightedAverageNumberOfDilutedSharesOutstanding"
 SHARES_FROM_PREFERRED = "IncrementalCommonSharesAttributableToConversionOfPreferredStock"
-COVER_FAR = ("DATA[info] cover-page shares moved %+.1f%% from the middle of the reported period to %s "
+COVER_FAR = ("DATA[info] cover-page shares moved %+.1f%% from the middle of the quarter to %s "
              "(%sM): held at %+.0f%% (restricted or contingent shares, a large issue or buyback, or a merger)")
-DILUTION_BEFORE = ("DATA[info] the period to %s is a loss and files no dilution: value per share uses the "
+COVER_ALONE = ("DATA[info] cover-page shares %sM (%s) are %+.0f%% from the average %sM and no earlier cover "
+               "tells why (a new listing, or shares the average leaves out): value per share uses the average")
+DILUTION_BEFORE = ("DATA[info] a loss in the period to %s files no dilution: value per share uses the "
                    "%.1f%% of the period to %s; if the share price has fallen since, the true rate is lower")
+DILUTION_NONE = ("DATA[info] a loss in the period to %s files no dilution, nor does any period in the year "
+                 "before: options and RSUs are not in the share count, so value per share may be too high")
 
 
 def _current_shares(x, out, splits=None):
@@ -2347,14 +2351,23 @@ def _current_shares(x, out, splits=None):
     filed diluted average: the engine then divides by shares_diluted."""
     if x.foreign or not out.get("shares_diluted") or out.get("shares_scale_restated"):
         return None, []
-    dil = _newest_shortest(x, SHARES_DILUTED, SHARES)
-    basic, dilution, flags = _basic_and_dilution(x, dil, out.get("preferred_stock"))
+    filed = _newest_shortest(x, SHARES_DILUTED, SHARES)
+    period = _newest_quarter(x, filed)
+    basic, dilution, flags = _basic_and_dilution(x, period, out.get("preferred_stock"))
     if not basic:
         return None, []
-    basic *= _filing_factor(dil.get("filed"), splits or [])
-    change, said = _cover_change(_cover_series(x.dei, splits or []), dil, basic)
+    basic *= _filing_factor(period.get("filed"), splits or [])
+    change, said = _cover_change(_cover_series(x.dei, splits or []), period, basic)
     count = basic * (1 + change + dilution)
-    return (count if abs(count - dil["val"]) >= 1 else None), flags + said
+    return (count if abs(count - filed["val"]) >= 1 else None), flags + said
+
+
+def _newest_quarter(x, newest):
+    """The newest single quarter with a diluted average, when it ends within a quarter of
+    `newest` (a year's or nine months' own average is older than its end says); else `newest`."""
+    quarters = [e for e in x.entries(SHARES_DILUTED, SHARES) if e.get("start") and _span(e) <= QUARTER_DAYS
+                and _days(e["end"], newest["end"]) <= QUARTER_DAYS]
+    return max(quarters, key=lambda e: e["end"], default=newest)
 
 
 def _cover_series(dei, splits):
@@ -2370,10 +2383,14 @@ def _cover_series(dei, splits):
 def _cover_change(covers, period, basic):
     """(change in the cover count since the middle of `period`, as a share of `basic`; flags)."""
     day = max((d for d in covers if 0 <= _days(period["end"], d) <= COVER_MAX_LAG_DAYS), default=None)
-    middle = (dt.date.fromisoformat(period["end"][:10]) - dt.timedelta(days=_span(period) / 2)).isoformat()
-    then = _between(covers, middle) if day else None
-    if not then or abs(covers[day] / then - 1) > COVER_COMPARABLE:
+    if not day:
         return 0.0, []
+    middle = (dt.date.fromisoformat(period["end"][:10]) - dt.timedelta(days=_span(period) / 2)).isoformat()
+    then = _between(covers, middle)
+    if not then or abs(covers[day] / then - 1) > COVER_COMPARABLE:
+        gap = covers[day] / basic - 1
+        return 0.0, ([COVER_ALONE % (f"{covers[day]/1e6:,.1f}", day, gap * 100, f"{basic/1e6:,.1f}")]
+                     if abs(gap) > COVER_CHANGE_MAX else [])
     change = (covers[day] - then) / basic
     held = max(-COVER_CHANGE_MAX, min(COVER_CHANGE_MAX, change))
     return held, ([] if held == change else
@@ -2388,26 +2405,42 @@ def _between(line, day):
     return line[before] + (line[after] - line[before]) * _days(before, day) / (_days(before, after) or 1)
 
 
-def _basic_and_dilution(x, newest, preferred_deducted):
-    """(basic average of `newest`'s period or None, dilution rate, flags): diluted / basic - 1
-    of that period, or of the newest quarter (else year) within a year that has any, less
-    what converting preferred adds when the preferred is deducted."""
+def _basic_and_dilution(x, period, preferred_deducted):
+    """(basic average of `period` or None, dilution rate, flags): diluted / basic - 1 of that
+    period or, when it is a loss, of the newest quarter (else year) within a year that has
+    any, less what converting preferred adds when the preferred is deducted. Preferred
+    deducted at less than $1 a converted share is carried at par: its shares are the claim."""
     def by_period(concept):
         return {(e["start"], e["end"]): e["val"] for e in x.entries(concept, SHARES) if e.get("start")}
 
-    if not newest or not newest.get("start"):
+    if not period or not period.get("start"):
         return None, 0.0, []
     basic, diluted, preferred = (by_period(c) for c in (SHARES_BASIC, SHARES_DILUTED, SHARES_FROM_PREFERRED))
-    own = (newest["start"], newest["end"])
+    own = (period["start"], period["end"])
     age = lambda p: _days(p[1], own[1])                                    # noqa: E731
-    periods = sorted((p for p in diluted if basic.get(p) and age(p) <= DILUTION_MAX_DAYS),
-                     key=lambda p: (p != own, _days(*p) > 100, age(p), _days(*p)))
-    for p in periods:
-        if diluted[p] > basic[p]:
-            converted = (preferred.get(p) or 0.0) if preferred_deducted else 0.0
-            rate = max(0.0, diluted[p] - basic[p] - converted) / basic[p]
-            return basic.get(own), rate, ([] if p == own else [DILUTION_BEFORE % (own[1], rate * 100, p[1])])
-    return basic.get(own), 0.0, []
+
+    def rate(p):
+        converted = preferred.get(p) or 0.0
+        return max(0.0, diluted[p] - basic[p] - (converted if (preferred_deducted or 0.0) >= converted else 0.0)) / basic[p]
+
+    if not basic.get(own) or own not in diluted:
+        return basic.get(own), 0.0, []
+    if diluted[own] > basic[own] or not _is_loss(x, own):
+        return basic[own], rate(own), []
+    before = min((p for p in diluted if basic.get(p) and diluted[p] > basic[p] and 0 < age(p) <= DILUTION_MAX_DAYS),
+                 key=lambda p: (_days(*p) > QUARTER_DAYS, age(p), _days(*p)), default=None)
+    if not before:
+        return basic[own], 0.0, [DILUTION_NONE % own[1]]
+    return basic[own], rate(before), [DILUTION_BEFORE % (own[1], rate(before) * 100, before[1])]
+
+
+def _is_loss(x, period):
+    """Whether `period` (start, end) reports a loss, by diluted EPS, else by net income."""
+    for concept, unit in (EPS_DILUTED, ("NetIncomeLoss", USD), ("ProfitLoss", USD)):
+        for e in x.entries(concept, unit):
+            if (e.get("start"), e["end"]) == period and e.get("val") is not None:
+                return e["val"] < 0
+    return False
 
 
 DILUTION_MAX_DAYS = 370
