@@ -1,3 +1,7 @@
+# v9.0 build 2026-12-25c (engine copy rebuilt: review round 3, no fair value moves)
+
+- `config.MOAT_EXCESS_CAP` can hold a wide or narrow moat's terminal ROIC to WACC + a measured number. It is off (None) until tools/moat_durability.py has run on every US filer.
+
 # v9.0 build 2026-12-25b (engine copy rebuilt: review round 2, the equity bridge)
 
 - Preferred stock (the higher of carrying amount and liquidation preference) is deducted before the common shares, beside noncontrolling interest.

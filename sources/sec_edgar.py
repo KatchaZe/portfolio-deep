@@ -2171,13 +2171,18 @@ def _nonperiodic_forms(x):
     return sorted(f for f in _forms(x.ns) if not _periodic({"form": f}, x.foreign))
 
 
-def extract(companyfacts, splits=None, cash_excludes_securities=False):
+TREND_YEARS = 12                 # fiscal years kept in the dated series
+
+
+def extract(companyfacts, splits=None, cash_excludes_securities=False, fy_years=TREND_YEARS):
     """Return a dict of SEC-derived financial values (in reported currency).
 
     `splits`: [(ex-date, ratio)] from the market (Yahoo), oldest first; per-share
     history is then restated by filing date (see _split_adjust_dated).
     `cash_excludes_securities`: for firms whose short-term investments back their
     liabilities (health insurers' claim reserves), cash is cash and equivalents only.
+    `fy_years`: how many fiscal years of balance sheets to read (tools/moat_durability.py
+    asks for all of them).
 
     Only periodic-report facts are read (PERIODIC_FORMS). When the ignored facts would
     have changed a value, a DATA note names the fields: the file is read a second time
@@ -2186,13 +2191,13 @@ def extract(companyfacts, splits=None, cash_excludes_securities=False):
     x = _Xbrl(facts)
     x.cik = companyfacts.get("cik")
     x.dei = facts.get("dei") or {}
-    out = _extract(x, splits, cash_excludes_securities)
+    out = _extract(x, splits, cash_excludes_securities, fy_years)
     forms = _nonperiodic_forms(x)
     if forms:
         xu = _Xbrl(facts, periodic_only=False)
         xu.cik = x.cik
         xu.dei = x.dei
-        unfiltered = _extract(xu, splits, cash_excludes_securities)
+        unfiltered = _extract(xu, splits, cash_excludes_securities, fy_years)
         changed = sorted(k for k in set(out) | set(unfiltered)
                          if k != "xbrl_flags" and out.get(k) != unfiltered.get(k))
         if changed:
@@ -2625,7 +2630,7 @@ def _apply_client_funds(x, at, out, ladders):
 
 
 
-def _extract(x, splits, cash_excludes_securities):
+def _extract(x, splits, cash_excludes_securities, fy_years=TREND_YEARS):
 
     rev, rev_concept, rev_alts = _pick(x, REV)
     rev, rev_concept, rev_alts = _prefer_top_line(x, rev, rev_concept, rev_alts)
@@ -2642,7 +2647,7 @@ def _extract(x, splits, cash_excludes_securities):
     # The trend strip's fiscal-year ends come from the INCOME statement, since every
     # ratio there has it in the numerator; the balance sheet is read at these dates.
     fy_ends = [e for e, _ in (operating["operating_income_annuals_dated"]
-                              or revenue["revenue_annuals_dated"])][:12]
+                              or revenue["revenue_annuals_dated"])][:fy_years]
     at = _Anchor(x.latest_end(rev_concept), fy_ends)
     # E137: the revenue quarters are the calendar a YTD-only charge is attributed on
     at.quarter_calendar = revenue.get("revenue_quarters") or {}

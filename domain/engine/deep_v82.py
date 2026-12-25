@@ -486,6 +486,7 @@ def terminal_roic(roic_now, wacc_val, sector_cap=None, moat=None, own_median=Non
         # none: excess returns are competed away, ROIC = the stable cost of capital.
         # narrow: the industry's return, never above the firm's own.
         # wide: up to WIDE_TERMINAL_PREMIUM over the industry, never above the firm's own.
+        # Both: no more than config.MOAT_EXCESS_CAP over the cost of capital, once measured.
         # The cost of capital is the floor in every case.
         if moat == "none":
             return wacc_val
@@ -495,6 +496,9 @@ def terminal_roic(roic_now, wacc_val, sector_cap=None, moat=None, own_median=Non
             # its 5-year median (on today's adjusted basis)
             own = min(own, own_median)
         top = cap + (WIDE_TERMINAL_PREMIUM if moat == "wide" else 0.0)
+        durable = config.MOAT_EXCESS_CAP.get(moat)
+        if durable is not None:
+            top = min(top, wacc_val + durable)
         return max(wacc_val, min(own, top))
     if roic_now is None or wacc_val is None or wacc_val <= 0:
         # No ROIC to fade from: start at the market-average default and let the
@@ -1937,7 +1941,12 @@ def _growth(f, cap, acq, rf, ctype=CompanyType.STANDARD):
     roic_term = terminal_roic(own_roic, cap.wacc_term, sector_roic,
                               moat=None if ctype is CompanyType.FINANCIAL else (cap.moat or "narrow"),
                               own_median=_own_median_roic(cap.roic_map, cap.basis_ratio))
-    if sector_roic and abs(roic_term - sector_roic) < 1e-9 and roic_term > cap.wacc_term:
+    durable = config.MOAT_EXCESS_CAP.get(cap.moat or "narrow")
+    if (durable is not None and ctype is not CompanyType.FINANCIAL and cap.moat != "none"
+            and abs(roic_term - cap.wacc_term - durable) < 1e-9):
+        _add_flag(f, f"terminal ROIC {roic_term*100:.1f}% held to WACC + {durable*100:.1f}% (what a "
+                     f"{cap.moat or 'narrow'} moat's new capital has earned in years 8-10)")
+    elif sector_roic and abs(roic_term - sector_roic) < 1e-9 and roic_term > cap.wacc_term:
         _add_flag(f, f"terminal ROIC {roic_term*100:.1f}% set by industry ceiling (Damodaran ROC)")
 
     g_cap = sustainable_growth_cap(cap.roic_used, roic_fallback=roic_term)

@@ -84,6 +84,12 @@ CAPGAINS_TAX_RATE = 0.0      # tax on realized gains (0 = gains stay abroad)
 DIVIDEND_WITHHOLDING = 0.15  # US withholding on dividends, US-Thailand treaty rate (W-8BEN)
 TRADING_COST_BPS = 20        # round-trip trading cost in bps (bid-ask + impact); 20 = 0.20%
 
+# The most a moat may earn over its cost of capital FOREVER (terminal ROIC - stable WACC,
+# decimal), by moat class. None = no cap beyond the industry rule. Decision 2026-12-24: the
+# number is the median tools/moat_durability.py measures on every US filer (return on new
+# capital less WACC, years 8-10 after the class was earned, floor 0), never a guess.
+MOAT_EXCESS_CAP = {"wide": None, "narrow": None}
+
 # --- Damodaran S32/33: market-valuation overlay (manual, refresh monthly like ERP)
 # S&P 500 trailing P/E; no free API, update from multpl.com / Damodaran monthly.
 # Overridden at runtime by a dashboard-saved value, like ERP.
@@ -148,7 +154,7 @@ INDUSTRY_MIX = {
 }
 
 # Build stamp — bump together with DASH_BUILD in static/js/app.js (frontend/deploy guard).
-BUILD = "2026-12-25b"
+BUILD = "2026-12-25c"
 
 # --- data sources (2026-11-29) --------------------------------------------------------
 # Consensus import: a Claude scheduled task writes Bigdata.com consensus to

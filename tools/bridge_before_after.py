@@ -1,7 +1,9 @@
-"""Fair value and rating before and after the equity-bridge fixes, per ticker.
+"""Fair value and rating before and after the equity-bridge fixes, per ticker, and at a
+moat cap (config.MOAT_EXCESS_CAP) before it is switched on.
 
     python -m tools.bridge_before_after [path/to/portfolio.json] [--erp 4.62] [--rf 5.01]
     python -m tools.bridge_before_after store.json --read fields.json      # no network
+    python -m tools.bridge_before_after --cap 4.0 1.5        # wide, narrow: % over WACC
 
 Reads SEC for each stored ticker (the app's own cache, else the network), takes only the
 fields the fixes touch, and values the stored facts with each group on its own and with
@@ -10,6 +12,7 @@ all of them. Everything else stays as stored, so the difference is the fixes' al
 Read-only: the store is never written.
 """
 import argparse
+import contextlib
 import dataclasses
 import json
 
@@ -53,16 +56,31 @@ def from_sec(ticker, facts):
     return {n: x[n] for n in fields if x.get(n) is not None}
 
 
-def rows(store, rf, read):
+@contextlib.contextmanager
+def moat_cap(wide, narrow):
+    before = dict(config.MOAT_EXCESS_CAP)
+    config.MOAT_EXCESS_CAP.update(wide=wide, narrow=narrow)
+    try:
+        yield
+    finally:
+        config.MOAT_EXCESS_CAP.update(before)
+
+
+def rows(store, rf, read, cap=None):
     for t, facts in sorted(store["facts"].items()):
         new = read(t, facts)
         parts = {g: {n: new[n] for n in names if n in new} for g, names in GROUPS.items()}
         base = value(facts, rf).anchor_value
+        by_group = {g: value(facts, rf, **p).anchor_value for g, p in parts.items() if p}
         after = value(facts, rf, **new)
+        if cap:
+            with moat_cap(*cap):
+                by_group["moat cap"] = value(facts, rf).anchor_value
+                after = value(facts, rf, **new)
         yield {"ticker": t, "price": facts.get("price"), "before": base, "after": after.anchor_value,
                "rating_before": (store["results"].get(t) or {}).get("recommendation"),
                "rating_after": after.recommendation, "new": new,
-               "parts": {g: value(facts, rf, **p).anchor_value for g, p in parts.items() if p}}
+               "parts": by_group}
 
 
 def _pct(a, b):
@@ -75,6 +93,8 @@ def main(argv=None):
     ap.add_argument("--erp", type=float, default=config.ERP * 100)
     ap.add_argument("--rf", type=float, default=5.0)
     ap.add_argument("--read", help="JSON of the touched fields per ticker, instead of SEC")
+    ap.add_argument("--cap", nargs=2, type=float, metavar=("WIDE", "NARROW"),
+                    help="terminal ROIC at most this many points over WACC")
     a = ap.parse_args(argv)
     config.ERP = a.erp / 100
     with open(a.store, encoding="utf-8") as fh:
@@ -85,7 +105,7 @@ def main(argv=None):
             given = json.load(fh)
         read = lambda t, _facts: given.get(t, {})        # noqa: E731
     print(f"{'ticker':7}{'price':>9}{'before':>10}{'after':>10}{'change':>8}  rating" + " " * 38 + "by group")
-    for r in rows(store, a.rf / 100, read):
+    for r in rows(store, a.rf / 100, read, a.cap and [c / 100 for c in a.cap]):
         moved = r["rating_before"] != r["rating_after"]
         rating = f"{r['rating_before']} -> {r['rating_after']}" if moved else f"{r['rating_after']}"
         parts = ", ".join(f"{g} {_pct(r['before'], v)}" for g, v in r["parts"].items())
