@@ -1712,7 +1712,13 @@ def _capital(f, rf, notes, ctype=CompanyType.STANDARD):
     # book, or they would both lower sales-to-capital and ROIC and be valued again
     # (MSFT: s2c 0.690 -> 0.744). Zero for an exempt firm (_nonop), as in the bridge.
     # The yearly ROIC history (ic_components_dated) has no dated holdings and is as filed.
-    ic = debt_eff + (f.equity or 0) - (f.cash or 0) + f.one_time_addback - _nonop(f)
+    # Noncontrolling interest and redeemable preferred are the same rule from the other
+    # side: the bridge deducts them, so the capital that earned the EBIT holds them.
+    beside = getattr(f, "capital_beside_equity", None) or 0
+    ic = (debt_eff + (f.equity or 0) + beside - (f.cash or 0) + f.one_time_addback - _nonop(f))
+    if beside:
+        notes.append(f"invested capital holds ${beside/1e9:.2f}B of noncontrolling interest and "
+                     f"redeemable preferred (outside stockholders' equity, inside the EBIT)")
     if f.one_time_addback:
         _add_flag(f, f"one-time add-back ${f.one_time_addback/1e9:.2f}B added to invested "
                      f"capital as well as EBIT")
@@ -3700,7 +3706,8 @@ def _roic_delta(f, cap):
         lease_prior = cap.lease
         _add_flag(f, "prior-year lease liability not filed - current lease reused "
                      "for the like-for-like ROIC trend")
-    ic_prior = (f.total_debt_prior or 0) + (lease_prior or 0) + f.equity_prior - f.cash_prior
+    ic_prior = ((f.total_debt_prior or 0) + (lease_prior or 0) + f.equity_prior
+                + (getattr(f, "capital_beside_equity_prior", None) or 0) - f.cash_prior)
     if not (ic_prior and ic_prior > 0):
         return None
     # filed capital beside filed annual EBIT: neither side carries the TTM add-back

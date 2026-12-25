@@ -220,7 +220,7 @@ def roic_series(oi_dated, ic_components, tax_rate):
         eq, cash, debt = comp.get("equity"), comp.get("cash"), comp.get("debt") or 0
         if eq is None or cash is None:
             continue
-        ic = debt + eq - cash
+        ic = debt + eq + (comp.get("beside_equity") or 0) - cash
         if ic > 0:
             out[d] = {"roic": oi[d] * (1 - tax_rate) / ic * 100, "nopat": oi[d] * (1 - tax_rate), "ic": ic}
     return out
@@ -238,7 +238,7 @@ def asset_light_years(oi_dated, ic_components):
         if d not in oi or not isinstance(comp, dict) or oi[d] is None:
             continue
         eq, cash, debt = comp.get("equity"), comp.get("cash"), comp.get("debt") or 0
-        if eq is not None and cash is not None and debt + eq - cash <= 0:
+        if eq is not None and cash is not None and debt + eq + (comp.get("beside_equity") or 0) - cash <= 0:
             out[d] = oi[d] > 0
     return out
 

@@ -1,5 +1,6 @@
-# v9.0 build 2026-12-25n (engine copy rebuilt: first read of live SEC data)
+# v9.0 build 2026-12-25o (engine copy rebuilt: first read of live SEC data)
 
+- Invested capital holds noncontrolling interest and redeemable preferred, today and in every year the moat class reads: the claims the bridge deducts are the capital the EBIT was earned on. CELH: ROIC 32% to 14%, moat narrow to none.
 - Share count = basic average + what the cover-page count did since the middle of the newest quarter (at most 5%) + dilution. The cover itself is not used: it holds shares the average does not (LLY's employee trust, TSLA's restricted award). Shares from converting preferred are not counted beside the preferred; a loss quarter uses the newest quarter's dilution within a year and says so.
 - GOOGL's mandatory convertible preferred (18,023M) is read from its own tag and deducted.
 - A bank's preferred comes off its book equity in the excess-return model.

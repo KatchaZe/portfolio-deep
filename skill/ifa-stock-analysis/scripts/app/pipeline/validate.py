@@ -149,7 +149,8 @@ def _sanity_bands(ff, rf):
                                   or getattr(ff, "accounting_standard", None) == "ifrs"):
         ff.flags.append(f"debt not found in the filing although interest expense is "
                         f"${(ff.interest_expense or 0)/1e6:,.0f}M (or an IFRS filer) - treated as 0 (check the debt tags)")
-    ic = (ff.total_debt or 0) + (ff.equity or 0) - (ff.cash or 0)
+    ic = ((ff.total_debt or 0) + (ff.equity or 0) + (getattr(ff, "capital_beside_equity", None) or 0)
+          - (ff.cash or 0))
     roic = (nopat / ic) if (nopat is not None and ic and ic > 0) else None
     if roic is not None and not (-1.0 <= roic <= 3.0):
         ff.flags.append(f"ROIC {roic:.0%} out of band")

@@ -536,6 +536,40 @@ def test_temporary_equity_enters_capital_only_as_preferred():
           "a dividend of 2011 says nothing of today's line, in the bridge or in capital", str(out["capital_beside_equity"]))
 
 
+def test_the_prior_year_capital_moves_the_trend():
+    kw = dict(preferred_stock=10e9, capital_beside_equity=10e9, equity_prior=38e9, cash_prior=5e9, total_debt_prior=10e9,
+              operating_income_annuals=[10e9, 9.5e9], operating_income_annuals_dated=[["2025-12-31", 10e9], ["2024-12-31", 9.5e9]])
+
+    def delta(**more):
+        ff = _facts(**kw, **more)
+        return E._roic_delta(ff, E._capital(ff, 0.045, [], E._company_type(ff)))
+    without, with_it = delta(), delta(capital_beside_equity_prior=10e9)
+    check(without is not None and with_it > without + 0.02, "issued before last year: no fall in return this year",
+          f"{without} {with_it}")
+    from pipeline import validate
+    flags = []
+    for beside in (None, 40e9):
+        g = _facts(total_debt=1e9, equity=8e9, cash=7e9, capital_beside_equity=beside)
+        validate._sanity_bands(g, 0.045)
+        flags.append(any("ROIC" in x and "out of band" in x for x in g.flags))
+    check(flags == [True, False], "the range check reads the same capital", str(flags))
+
+
+def test_return_on_capital_counts_the_preferred_that_paid_for_it():
+    base, more = _value(preferred_stock=10e9), _value(preferred_stock=10e9, capital_beside_equity=10e9)
+    kb, km = base.key_metrics, more.key_metrics
+    check(abs(km["roic_pct"] / kb["roic_pct"] - 45 / 55) < 0.01, "45B of capital becomes 55B", f"{kb['roic_pct']} {km['roic_pct']}")
+    check(more.dcf["inputs"]["sales_to_capital"] < base.dcf["inputs"]["sales_to_capital"]
+          and more.fv_dcf < base.fv_dcf, "growth costs more capital", f"{base.fv_dcf} {more.fv_dcf}")
+    from domain import trend
+    oi, legs = [["2025-12-31", 10.0]], {"equity": 20.0, "cash": 30.0, "debt": 5.0}
+    check(trend.asset_light_years(oi, {"2025-12-31": legs}) == {"2025-12-31": True}
+          and not trend.asset_light_years(oi, {"2025-12-31": dict(legs, beside_equity=40.0)}),
+          "CELH FY2023: cash the preferred brought in is not a business that needs no capital")
+    check(abs(trend.roic_series(oi, {"2025-12-31": dict(legs, beside_equity=40.0)}, 0.0)["2025-12-31"]["roic"]
+              - 10 / 35 * 100) < 1e-9, "the yearly return is on all of it")
+
+
 def test_every_reader_of_the_bridge_sees_the_claims():
     f = _facts(preferred_stock=10e9, minority_interest=2e9, shares_current=960e6)
     cap = E._capital(f, 0.045, [], E._company_type(f))
