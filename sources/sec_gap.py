@@ -227,17 +227,15 @@ def _append(cf, patch):
 
 
 CLASS_AXIS = "StatementClassOfStockAxis"
-# members that name all preferred, not one series
-ALL_PREFERRED = {"PreferredStockMember", "ConvertiblePreferredStockMember", "RedeemablePreferredStockMember",
-                 "CumulativePreferredStockMember", "NonredeemablePreferredStockMember"}
+ALL_PREFERRED = "PreferredStockMember"         # names the whole of it, not one series
 
 
 def class_sums(xml_bytes, concepts, accn, form, filed):
     """{"us-gaap": {concept: ...}} in companyfacts' shape: each concept's balance summed over
     the members of the class-of-stock axis, for every date the filing gives (this balance
     sheet and last year's). Facts with a second dimension are left out (the same balance
-    cut another way). A member that names all preferred (ALL_PREFERRED), or equals the sum
-    of the others, is a filer's own total and not one more series."""
+    cut another way) and so is common stock (redeemable common is temporary equity too).
+    ALL_PREFERRED, or a member equal to the sum of the others, is the filer's own total."""
     root = ET.fromstring(xml_bytes)
     units, ctx = _units(root), _all_contexts(root)
     found = {}
@@ -246,21 +244,22 @@ def class_sums(xml_bytes, concepts, accn, form, filed):
         unit = units.get(el.get("unitRef"))
         if concept not in concepts or not c or c[0] or not unit:
             continue
-        if _ns(el.tag.split("}")[0]) != "us-gaap" or len(c[2]) != 1 \
-                or c[2][0][0].rsplit(":", 1)[-1] != CLASS_AXIS:
+        axis, member = (n.rsplit(":", 1)[-1] for n in c[2][0]) if len(c[2]) == 1 else ("", "")
+        if _ns(el.tag.split("}")[0]) != "us-gaap" or axis != CLASS_AXIS or "Common" in member:
             continue
         try:
-            found.setdefault((concept, unit, c[1]), {})[c[2][0][1]] = float((el.text or "").strip())
+            found.setdefault((concept, unit, c[1]), {})[member] = float((el.text or "").strip())
         except ValueError:
             continue
     out = {}
     for (concept, unit, day), by_member in sorted(found.items()):
-        series = {m: v for m, v in by_member.items() if m.rsplit(":", 1)[-1] not in ALL_PREFERRED}
-        vals = sorted(series.values()) if series else [max(by_member.values())]
-        if len(vals) > 2 and abs(vals[-1] - sum(vals[:-1])) <= 0.001 * vals[-1]:
+        whole = by_member.pop(ALL_PREFERRED, 0.0)
+        vals = sorted(by_member.values())
+        if len(vals) > 1 and abs(vals[-1] - sum(vals[:-1])) <= 0.001 * vals[-1]:
             vals = vals[:-1]
+        total = max(whole, sum(vals))
         out.setdefault("us-gaap", {}).setdefault(concept, {"units": {}})["units"].setdefault(
-            unit, []).append({"end": day, "val": sum(vals), "accn": accn, "form": form, "filed": filed})
+            unit, []).append({"end": day, "val": total, "accn": accn, "form": form, "filed": filed})
     return out
 
 
@@ -427,7 +426,7 @@ def _fill_preferred(cik10, cf, g, headers, cache_dir, requests_mod, timeout, thr
             log.warning("%s preferred stock in %s not read: %s", cik10, g["accn"], e)
             return cf
         _write(path, patch)
-    return _append(cf, patch)[0]
+    return dict(_append(cf, patch)[0], _preferred_read=True)
 
 
 def _fill(cik10, cf, g, headers, cache_dir, requests_mod, timeout, throttle):

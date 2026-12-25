@@ -68,6 +68,45 @@ def test_what_has_no_reading_is_counted_not_dropped():
     check([o.get("why") for o in M.observations(loss, last_fy=2023)] == [M.LOSS], "a loss by year seven")
 
 
+def test_why_there_is_no_reading():
+    def why(change, **kw):
+        row = _company(8, .30, .12, last=2023)
+        change(row)
+        o = M.observations(dict(row, **kw), last_fy=2023)[-1]
+        return o.get("why") or round(o["excess"], 3)
+
+    def negative(row, year, end=-10.0):
+        row["ic"][f"{year}-12-31"].update(equity=end)
+
+    def lossy(row):
+        negative(row, 2020)
+        negative(row, 2023)
+        row["oi"][-1][1] = -50.0
+    check(why(lossy) == M.LOSS, "a loss on negative capital is a loss, not an idle year")
+    got = why(lambda r: negative(r, 2020))
+    check(isinstance(got, float), "capital from -10 up: the return on what was added is a number", str(got))
+    drop = lambda r: r["oi"].pop()                                       # noqa: E731
+    check(why(drop, last="2023-06-30") == M.GONE, "bought in the middle of year ten")
+    check(why(drop, last="2023-12-31") == M.UNTAGGED and why(drop, last="2024-03-31") == M.UNTAGGED,
+          "still filing at its end")
+
+
+def test_an_rnd_tag_that_stops_half_way_is_not_capital_handed_back():
+    row = _company(9, .30, .12, last=2023)
+    plain = M.observations(row, last_fy=2023)[0]["excess"]
+    row["rnd"] = [[d, 60.0] for d, _ in row["oi"] if d < "2022"]
+    check(abs(M.observations(row, last_fy=2023)[0]["excess"] - plain) < 1e-9, "no R&D in 2022-23: none in any year")
+
+
+def test_redeemable_preferred_is_capital_here_too():
+    row = _company(10, .30, .12, last=2023)
+    for i, y in enumerate((2020, 2021, 2022, 2023)):
+        row["ic"][f"{y}-12-31"]["beside_equity"] = 500.0 * i
+    more = M.observations(row, last_fy=2023)[0]
+    less = M.observations(_company(10, .30, .12, last=2023), last_fy=2023)[0]
+    check(abs(more["spent"] - less["spent"] - 1500.0) < 1e-6 and more["excess"] < less["excess"], "1,500 more raised")
+
+
 def test_a_52_53_week_year_is_one_year():
     row = _company(5, .30, .12, last=2023)
     ends = {"2009": "2010-01-03", "2010": "2011-01-02", "2011": "2012-01-01", "2015": "2016-01-03",
@@ -109,6 +148,8 @@ def test_the_cap_is_the_median_and_the_bounds_count_what_has_no_reading():
     check(s["median"] == .03 and s["low_bound"] == .01 and s["high_bound"] == .03, "two failures below: 1%", str(s))
     s = M.summarize(obs[:3] + [{"cik": 20 + i, "class": "wide", "year": 2013, "why": M.FREE} for i in range(2)], draws=50)
     check(s["wide"]["high_bound"] == .08 and s["wide"]["cap"] == .03, "two that needed no capital above: 8%")
+    s = M.summarize(obs[:3] + [{"cik": 30 + i, "class": "wide", "year": 2013, "why": M.UNTAGGED} for i in range(10)], draws=50)
+    check(s["wide"]["low_bound"] < -1e6 and s["wide"]["high_bound"] > 1e6, "ten that cannot be read: the range is open")
     neg = M.summarize([{"cik": 1, "class": "narrow", "year": 2013, "excess": -.02}], draws=10)
     check(neg["narrow"]["cap"] == 0.0 and neg["wide"]["cap"] is None, "floor 0; no reading, no number")
 

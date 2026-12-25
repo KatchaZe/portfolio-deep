@@ -94,6 +94,57 @@ def test_a_loss_quarter_still_owes_its_options():
     check(abs(out["shares_current"] - 110e6) < 1, "with no usable cover too", str(out["shares_current"]))
 
 
+def _count(rows, splits=None):
+    """[(tag, value, start, end)] -> extract() of MSFT with those share facts."""
+    cf = _with({})
+    for tag in {r[0] for r in rows}:
+        ns, name = tag.split(":") if ":" in tag else ("us-gaap", tag)
+        cf["facts"][ns][name] = {"units": {"shares": [_entry(v, end=e, start=s) for t, v, s, e in rows if t == tag]}}
+    return S.extract(cf, splits)
+
+
+COVER = "dei:EntityCommonStockSharesOutstanding"
+
+
+def test_dilution_is_a_rate_so_a_split_cannot_multiply_it():
+    q, old = QUARTER["start"], ("2025-04-01", "2025-06-30")
+    out = _count([(S.SHARES_DILUTED, 10e6, q, DAY), (S.SHARES_BASIC, 10e6, q, DAY), (S.SHARES_DILUTED, 210e6, *old),
+                  (S.SHARES_BASIC, 200e6, *old), (COVER, 10.1e6, None, "2026-04-23")])
+    check(abs(out["shares_current"] - 10.6e6) < 1, "1:20 reverse split since: 5% of 10M, not 10M", str(out["shares_current"]))
+    ancient = ("2024-01-01", "2024-03-31")
+    out = _count([(S.SHARES_DILUTED, 100e6, q, DAY), (S.SHARES_BASIC, 100e6, q, DAY), (S.SHARES_DILUTED, 120e6, *ancient),
+                  (S.SHARES_BASIC, 100e6, *ancient), (COVER, 100e6, None, "2026-04-23")])
+    check(out["shares_current"] == 100e6, "dilution of two years ago is not today's", str(out["shares_current"]))
+
+
+def test_a_split_between_the_quarter_and_the_cover():
+    q = QUARTER["start"]
+    rows = [(S.SHARES_DILUTED, 102e6, q, DAY), (S.SHARES_BASIC, 100e6, q, DAY), (COVER, 200e6, None, "2026-04-23")]
+    out = _count(rows, splits=[("2026-04-10", 2.0)])
+    check(abs(out["shares_current"] - 204e6) < 1, "2:1, named by the caller: 200M + 2%", str(out["shares_current"]))
+    out = _count(rows[:2] + [(COVER, 100e6, None, "2026-04-05")], splits=[("2026-04-10", 2.0)])
+    check(abs(out["shares_current"] - 204e6) < 1, "2:1 after the cover: the price is on the new shares",
+          str(out["shares_current"]))
+    check(_count(rows)["shares_current"] is None, "not named: the two counts are not compared")
+
+
+def test_a_two_class_filer_keeps_its_diluted_average():
+    q = QUARTER["start"]
+    out = _count([(S.SHARES_DILUTED, 125e6, q, DAY), (S.SHARES_BASIC, 100e6, q, DAY),
+                  (COVER, 100e6, None, "2026-04-23"), (COVER, 25e6, None, "2026-04-23")])
+    check(out["shares_current"] is None and out["shares_diluted"] == 125e6,
+          "basic is class A alone, the cover both: 125M, not 130M", str(out["shares_current"]))
+
+
+def test_par_and_paid_in_capital_are_different_lines():
+    k = "2025-06-30"
+    out = S.extract(_with({"PreferredStockValue": [_entry(1000, end=k)],
+                           "PreferredStockIncludingAdditionalPaidInCapital": [_entry(780e6)],
+                           "PreferredStockLiquidationPreferenceValue": [_entry(800e6, end=k)]}))
+    check(out["preferred_stock"] == 780e6, "liquidation / par of the 10-K is not a rate for the 10-Q's line",
+          str(out["preferred_stock"]))
+
+
 def test_counts_that_cannot_be_compared_are_left_alone():
     q = QUARTER["start"]
     rows = {S.SHARES_DILUTED: [_entry(100e6, start=q)], S.SHARES_BASIC: [_entry(99e6, start=q)],
@@ -178,11 +229,17 @@ def test_an_old_balance_is_never_used_and_the_gap_is_said():
           "a booked preferred dividend with no balance is a warning", str(out["xbrl_flags"]))
 
 
-def test_redeemed_preferred_is_neither_deducted_nor_warned_about():
-    out = S.extract(_with({"PreferredStockValue": [_entry(0)],
-                           "PreferredStockDividendsIncomeStatementImpact": [_entry(14.3e6, start=QUARTER["start"])]}))
-    check(out["preferred_stock"] is None and not any("preferred stock" in f for f in out["xbrl_flags"]),
-          "a balance filed as 0 was read", str(out["xbrl_flags"]))
+def test_a_filed_zero_is_checked_before_it_is_believed():
+    zero = _with({"PreferredStockValue": [_entry(0)],
+                  "PreferredStockDividendsIncomeStatementImpact": [_entry(14.3e6, start=QUARTER["start"])]})
+    filing = {"accn": "0001-26-1", "primary": "x-20260331.htm", "form": "10-Q", "filed": "2026-05-05"}
+    said = lambda o: any(f.startswith("DATA[warn] preferred stock") for f in o["xbrl_flags"])     # noqa: E731
+    out = S.extract(sec_gap._fill_preferred("1", zero, filing, {}, None, _Fetch(_instance(ROWS)), 5, None))
+    check(out["preferred_stock"] == 1760e6, "none of the permanent kind, 1,760M redeemable per series: read",
+          str(out["preferred_stock"]))
+    out = S.extract(sec_gap._fill_preferred("1", zero, filing, {}, None, _Fetch(_instance([])), 5, None))
+    check(out["preferred_stock"] is None and not said(out), "nothing in the filing either: redeemed, no warning")
+    check(said(S.extract(zero)), "the filing not read: the warning stays")
 
 
 CELH_XML = '''<?xml version="1.0" encoding="utf-8"?>
@@ -224,8 +281,13 @@ def test_a_balance_filed_per_series_is_summed():
                               ("a rounded total under the filer's own", "celh:AllSeriesMember", 1760.013e6)):
         got = sums(ROWS[:2] + [(S.MEZZANINE_BOOK[0], val, DAY, [(axis, member)])])
         check(got == {DAY: 1760e6}, note + " is not one more series", str(got))
-    one = sums([ROWS[0], (S.MEZZANINE_BOOK[0], 852.4e6, DAY, [(axis, "us-gaap:PreferredStockMember")])])
-    check(one == {DAY: 852.4e6}, "one series, tagged twice, counts once", str(one))
+    for note, rows, want in (
+            ("one series, tagged twice, counts once", [("us-gaap:PreferredStockMember", 852.4e6)], 852.4e6),
+            ("a total beside one of its series is the total", [("us-gaap:PreferredStockMember", 1760e6)], 1760e6),
+            ("a series called convertible is a series", [("us-gaap:ConvertiblePreferredStockMember", 907.6e6)], 1760e6),
+            ("redeemable common is not preferred", [("us-gaap:CommonClassAMember", 300e6)], 852.4e6)):
+        got = sums([ROWS[0]] + [(S.MEZZANINE_BOOK[0], v, DAY, [(axis, m)]) for m, v in rows])
+        check(got == {DAY: want}, note, str(got))
 
 
 class _Fetch:
@@ -333,16 +395,42 @@ def test_capital_holds_every_claim_the_bridge_deducts():
     check(out["capital_beside_equity"] == 2160e6, "1,760M preferred + 400M noncontrolling interest",
           str(out["capital_beside_equity"]))
     ic = out["ic_components_dated"]
-    check(ic[prior].get("beside_equity") == 1124e6, "a year between two readings takes the earlier one",
+    check(ic[prior].get("beside_equity") == 2060e6, "a year between two readings takes the nearer one",
           str(ic[prior]))
     check("beside_equity" not in ic["2023-06-30"], "nothing before the preferred was issued")
     check(ic[prior]["equity"] == S.extract(copy.deepcopy(CF))["ic_components_dated"][prior]["equity"],
           "equity itself stays as filed (the Bigdata.com cross-check compares it)")
-    eq = CF["facts"]["us-gaap"]["StockholdersEquity"]["units"]["USD"]
-    now = max((e for e in eq if e["end"] == day), key=lambda e: e["filed"])["val"]
-    out = S.extract(_with({"MinorityInterest": [_entry(400e6)], S.TOTAL_EQUITY: [_entry(now)]}))
-    check(out["capital_beside_equity"] is None, "equity that already holds the interest is not raised again",
-          str(out["capital_beside_equity"]))
+    total = "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest"
+    cf = _with({"MinorityInterest": [_entry(300e6, end=prior), _entry(400e6)]})
+    cf["facts"]["us-gaap"][total] = cf["facts"]["us-gaap"].pop("StockholdersEquity")
+    out = S.extract(cf)
+    check(out["equity"] and out["capital_beside_equity"] == 0.0 and out["capital_beside_equity_prior"] == 0.0
+          and "beside_equity" not in out["ic_components_dated"][prior],
+          "UNH files total equity: the interest is in it already", str(out["capital_beside_equity"]))
+
+
+def test_a_year_series_on_total_equity_adds_no_interest():
+    avgo = S.extract(json.load(open(os.path.join(config.FIXTURE_DIR, "AVGO", "sec_companyfacts.json"))))
+    orcl = S.extract(copy.deepcopy(ORCL), fy_years=40)
+    held = [d for x in (avgo, orcl) for d, c in x["ic_components_dated"].items() if c.get("beside_equity")]
+    check(not held, "AVGO's and ORCL's yearly equity is the total one, whatever else a year files", str(held))
+
+
+def test_a_balance_is_read_not_invented():
+    line = {"2022-12-31": 500.0, "2023-12-31": 0, "2024-12-31": 300.0}
+    check(S._on_or_nearest(line, "2023-12-31") == 0, "a filed zero is zero")
+    celh = {"2025-06-30": 824.0, "2025-12-31": 1760.0}
+    check(S._on_or_nearest(celh, "2025-09-30") == 1760.0, "between two, as near to both: the later")
+    check(S._on_or_nearest(celh, "2025-08-15") == 824.0, "nearer the first")
+    check(S._on_or_nearest(celh, "2026-06-30") == 0.0 and S._on_or_nearest(celh, "2024-12-31") == 0.0,
+          "never carried past the last reading or before the first")
+
+
+def test_temporary_equity_enters_capital_only_as_preferred():
+    div = [_entry(14.3e6, start="2010-07-01", end="2011-06-30")]
+    out = S.extract(_with({S.MEZZANINE_BOOK[0]: [_entry(900e6)], "PreferredStockDividendsIncomeStatementImpact": div}))
+    check(out["preferred_stock"] is None and out["capital_beside_equity"] == 0.0,
+          "a dividend of 2011 says nothing of today's line, in the bridge or in capital", str(out["capital_beside_equity"]))
 
 
 def test_every_reader_of_the_bridge_sees_the_claims():

@@ -123,7 +123,7 @@ function storyCosts(reb,tg){
 // names whose prices could not be fetched today and that use an earlier day's measured series
 function lastGoodHTML(m){
   const lg=(m||{}).last_good||{}, t=Object.keys(lg).sort(); if(!t.length)return '';
-  const oldest=t.map(k=>lg[k]).sort()[0];
+  const days=t.map(k=>lg[k]).filter(Boolean).sort(), oldest=days.length===t.length?days[0]:'ไม่ทราบวันที่';
   return `<div class="banner tone t-warn" style="margin-bottom:12px">&#9888; <b>ราคาไม่ใช่ของวันนี้</b> · ดึงราคาไม่ได้ ${t.length} ตัว จึงใช้ราคาจริงที่วัดได้ล่าสุด (เก่าสุดถึง ${esc(oldest)}): ${t.map(esc).join(', ')} · กด Run ใหม่ ระบบจะ retry เฉพาะตัวที่ขาด</div>`;
 }
 function renderRisk(d){

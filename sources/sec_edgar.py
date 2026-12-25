@@ -131,6 +131,7 @@ class _Xbrl:
         self.cik = None                # set by extract from the companyfacts header
         self._debt_book = None
         self.dei = {}                  # the dei namespace (cover page), set by extract
+        self.preferred_read = False    # sec_gap read the filing's own preferred lines, set by extract
 
     def entries(self, concept, prefer=USD):
         """One entry per (start, end) period, keeping the most recently filed."""
@@ -971,14 +972,20 @@ def _fresh(x, ladder, at):
     to the period end of the flow it is divided by. ORCL files a combined debt tag
     annually and the split legs quarterly; ladder-first read debt off a 9-month-old
     balance sheet (-31%) and overstated ROIC by 5.5pp."""
-    best = None
+    _, best = _fresh_pick(x, ladder, at)
+    return best["val"] if best else None
+
+
+def _fresh_pick(x, ladder, at):
+    """(tag, entry) of the value _fresh reads, or (None, None)."""
+    tag, best = None, None
     for t, p in _tag_units(ladder):
         e = x.latest(t, p)
         if not e or e.get("val") is None or not _recent(e.get("end"), at.ref_end):
             continue
         if best is None or (e.get("end") or "") > (best.get("end") or ""):
-            best = e
-    return best["val"] if best else None
+            tag, best = t, e
+    return tag, best
 
 
 # Damodaran's equity bridge adds non-operating assets the operating cash flows do not
@@ -1563,13 +1570,21 @@ def _instants(x, t, p):
 def _prior_year(x, ladder, at):
     """The balance-sheet value one year before the current one (_fresh's date), from
     the first live tag that filed it."""
+    pick = _prior_pick(x, ladder, at)
+    if pick and pick[3]:
+        at.prior_fallbacks.add(pick[0])
+    return pick[2] if pick else None
+
+
+def _prior_pick(x, ladder, at):
+    """(tag, date, value, whether it is the fiscal-year-end stand-in) or None."""
     live = _live_tags(x, ladder, at)
     current = max((x.latest_end(t, p) for t, p in live), default=None)
     for t, p in live:
         series = _instants(x, t, p)
         d = _year_before(series, current)
         if d:
-            return series[d]
+            return t, d, series[d], False
     # not filed a year back (quarter-end instants are optional): the previous fiscal
     # year-end balance, which every 10-K carries, rather than nothing
     fy = next((e for e in at.fy_ends if current and _days(e, current) > 60), None)
@@ -1578,8 +1593,7 @@ def _prior_year(x, ladder, at):
             series = _instants(x, t, p)
             near = [e for e in series if abs(_days(e, fy)) <= 7]
             if near:
-                at.prior_fallbacks.add(t)
-                return series[near[0]]
+                return t, near[0], series[near[0]], True
     return None
 
 
@@ -2192,12 +2206,14 @@ def extract(companyfacts, splits=None, cash_excludes_securities=False, fy_years=
     x = _Xbrl(facts)
     x.cik = companyfacts.get("cik")
     x.dei = facts.get("dei") or {}
+    x.preferred_read = bool(companyfacts.get("_preferred_read"))
     out = _extract(x, splits, cash_excludes_securities, fy_years)
     forms = _nonperiodic_forms(x)
     if forms:
         xu = _Xbrl(facts, periodic_only=False)
         xu.cik = x.cik
         xu.dei = x.dei
+        xu.preferred_read = x.preferred_read
         unfiltered = _extract(xu, splits, cash_excludes_securities, fy_years)
         changed = sorted(k for k in set(out) | set(unfiltered)
                          if k != "xbrl_flags" and out.get(k) != unfiltered.get(k))
@@ -2226,13 +2242,19 @@ def cover_shares(dei):
     """(date, shares) from the newest cover page, every class filed on it summed, or None.
     Companyfacts keeps one undimensioned cover figure per class only when the filer tagged
     them so; a dimensioned per-class count is not in companyfacts at all."""
+    day, classes = _cover_classes(dei)
+    return (day, sum(classes)) if day else None
+
+
+def _cover_classes(dei):
+    """(date, the counts filed on the newest cover, one per class) or (None, ())."""
     es = [e for e in ((dei or {}).get(COVER_SHARES, {}).get("units", {}).get("shares") or [])
           if e.get("end") and isinstance(e.get("val"), (int, float)) and _periodic(e)]
     if not es:
-        return None
+        return None, ()
     top = max(es, key=lambda e: (e.get("filed", ""), e["end"]))
     same = {(e["end"], e["val"]) for e in es if e.get("accn") == top.get("accn") and e["end"] == top["end"]}
-    return top["end"], sum(v for _, v in same)
+    return top["end"], [v for _, v in same]
 
 
 # E78: a two-class or Up-C filer (VERX, YOU) tags its weighted counts per class, on the
@@ -2295,16 +2317,19 @@ def _check_share_scale(x, out):
 
 # The count value per share is divided by. A weighted average lags a buyback or an issue
 # by half a quarter; the cover page carries the count a few weeks after the balance sheet.
-# current = cover-page shares + dilution (diluted - basic average: options, RSUs and notes
-# that convert). A loss period files diluted = basic by accounting rule, so the dilution is
-# the newest period's within a year that shows any.
+# current = cover-page shares x (1 + dilution), dilution = diluted / basic average - 1:
+# options, RSUs and notes that convert. A loss period files diluted = basic by accounting
+# rule, so the rate is the newest period's within a year that shows any (a rate, so a split
+# since does not matter).
 # The cover count is held within COVER_AVERAGE_BAND of the quarter's average: beyond it the
 # cover can hold restricted shares that are forfeited unless a target is met (TSLA's 2025
-# award took it from 3,326M to 3,752M in one quarter), a merger's shares before its revenue,
-# or a split. Held, not dropped, so one share more or less never moves the value by 5%.
+# award took it from 3,326M to 3,752M in one quarter) or a merger's shares before its
+# revenue. Held, not dropped, so one share more or less never moves the value by 5%. Past
+# COVER_COMPARABLE the two do not count the same thing (a split the caller did not name).
 # Shares that convertible preferred would become are left out of the dilution when the
 # preferred itself is deducted (preferred_stock below): one claim, counted once.
 COVER_AVERAGE_BAND = 0.05
+COVER_COMPARABLE = 0.40
 COVER_MAX_LAG_DAYS = 120
 SHARES_BASIC = "WeightedAverageNumberOfSharesOutstandingBasic"
 SHARES_DILUTED = "WeightedAverageNumberOfDilutedSharesOutstanding"
@@ -2314,47 +2339,52 @@ COVER_FAR = ("DATA[info] cover-page shares %sM (%s) are %+.1f%% from the quarter
              "share uses the average %+.0f%%")
 
 
-def _current_shares(x, out):
+def _current_shares(x, out, splits=None):
     """(shares_current or None, flags). None when the filer gives no usable cover count
     and nothing to correct in the average: the engine then divides by shares_diluted."""
     if x.foreign or not out.get("shares_diluted") or out.get("shares_scale_restated"):
         return None, []
     dil = _newest_shortest(x, SHARES_DILUTED, SHARES)
-    if not dil or not dil.get("start"):
-        return None, []
-
     basic, dilution = _basic_and_dilution(x, dil, out.get("preferred_stock"))
-    cov = cover_shares(x.dei)
     if not basic:
         return None, []
-    if not cov or not 0 <= _days(dil["end"], cov[0]) <= COVER_MAX_LAG_DAYS:
-        count = basic + dilution
+    day, classes = _cover_classes(x.dei)
+    if not day or not 0 <= _days(dil["end"], day) <= COVER_MAX_LAG_DAYS:
+        count = basic * (1 + dilution)
         return (count if abs(count - dil["val"]) >= 1 else None), []
-    count, gap, flags = cov[1], cov[1] / basic - 1, []
+    basic *= math.prod(r for ex, r in splits or [] if dil["end"] < ex <= day)
+    count, flags = sum(classes), []
+    gap = count / basic - 1
     if abs(gap) > COVER_AVERAGE_BAND:
+        if len(classes) > 1 or abs(gap) > COVER_COMPARABLE:
+            return None, []          # basic counts one class of two, or a split sits between
         held = math.copysign(COVER_AVERAGE_BAND, gap)
         count = basic * (1 + held)
-        flags = [COVER_FAR % (f"{cov[1]/1e6:,.1f}", cov[0], gap * 100, f"{basic/1e6:,.1f}", held * 100)]
-    return count + dilution, flags
+        flags = [COVER_FAR % (f"{sum(classes)/1e6:,.1f}", day, gap * 100, f"{basic/1e6:,.1f}", held * 100)]
+    return ((count + basic * dilution) * math.prod(r for ex, r in splits or [] if ex > day)), flags
 
 
 def _basic_and_dilution(x, newest, preferred_deducted):
-    """(basic average of `newest`'s period, dilution): diluted - basic of the newest period
-    ending within a year that has any, less what converting preferred would add when the
-    preferred is deducted."""
+    """(basic average of `newest`'s period or None, dilution rate): diluted / basic - 1 of
+    the newest period ending within a year that has any, less what converting preferred
+    adds when the preferred is deducted."""
     def by_period(concept):
         return {(e["start"], e["end"]): e["val"] for e in x.entries(concept, SHARES) if e.get("start")}
 
+    if not newest or not newest.get("start"):
+        return None, 0.0
     basic, diluted, preferred = (by_period(c) for c in (SHARES_BASIC, SHARES_DILUTED, SHARES_FROM_PREFERRED))
-    periods = sorted((p for p in diluted if p in basic and _days(p[1], newest["end"]) <= 370),
+    now = basic.get((newest["start"], newest["end"]))
+    periods = sorted((p for p in diluted if basic.get(p) and _days(p[1], newest["end"]) <= DILUTION_MAX_DAYS),
                      key=lambda p: (_days(p[1], newest["end"]), _days(*p)))
     for p in periods:
-        gap = diluted[p] - basic[p]
-        if gap > 0:
-            return (basic.get((newest["start"], newest["end"])),
-                    max(0.0, gap - (preferred.get(p) or 0.0 if preferred_deducted else 0.0)))
-    return basic.get((newest["start"], newest["end"])), 0.0
+        if diluted[p] > basic[p]:
+            converted = (preferred.get(p) or 0.0) if preferred_deducted else 0.0
+            return now, max(0.0, diluted[p] - basic[p] - converted) / basic[p]
+    return now, 0.0
 
+
+DILUTION_MAX_DAYS = 370
 
 # Preferred stock is a claim ahead of the common shares, like debt and noncontrolling
 # interest: the higher of its carrying amount and its liquidation preference is deducted.
@@ -2376,6 +2406,13 @@ PREFERRED_UNREAD = ("DATA[warn] preferred stock: a preferred dividend of %s was 
                     "value per share may be too high")
 
 
+def _on(line, day):
+    """The reading of {date: value} on `day`, or None."""
+    near = min((d for d in line if abs(_days(d, day)) <= BALANCE_MATCH_DAYS),
+               key=lambda d: abs(_days(d, day)), default=None)
+    return line[near] if near else None
+
+
 def preferred_dividend(x, day):
     """(period end, amount) of a preferred dividend booked to the date `day`, or None."""
     for tag in PREFERRED_DIVIDENDS:
@@ -2385,51 +2422,53 @@ def preferred_dividend(x, day):
     return None
 
 
+def _mezzanine_is_preferred(x, day):
+    """Temporary equity can also be redeemable common or a noncontrolling interest. It is
+    preferred when it has a liquidation preference, or when a preferred dividend was booked
+    within a year of `day` that no permanent preferred explains."""
+    if any(v for t in MEZZANINE_LIQUIDATION for v in x.instants(t).values()):
+        return True
+    if any(_on(x.instants(t), day) for t in PREFERRED_BOOK):
+        return False
+    return any((e.get("val") or 0) > 0 and abs(_days(e["end"], day)) <= 370
+               for t in PREFERRED_DIVIDENDS for e in x.entries(t))
+
+
 def preferred_balance(x, day):
     """[(carrying, liquidation or None)] of the preferred on the balance sheet of `day`,
-    permanent and redeemable; [] when none is filed, or it is filed as 0 (redeemed). A
-    temporary-equity line counts only when it has a liquidation preference, or a preferred
-    dividend that no permanent preferred explains: it can also be redeemable common or a
-    noncontrolling interest."""
-    legs = [_preferred_leg(x, day, PREFERRED_BOOK, PREFERRED_LIQUIDATION),
-            _preferred_leg(x, day, MEZZANINE_BOOK, MEZZANINE_LIQUIDATION)]
-    if legs[1] and legs[1][1] is None and (legs[0] or not preferred_dividend(x, day)):
-        legs[1] = None
+    permanent and redeemable; [] when none is filed or it is filed as 0."""
+    legs = [_preferred_leg(x, day, PREFERRED_BOOK, PREFERRED_LIQUIDATION)]
+    if _mezzanine_is_preferred(x, day):
+        legs.append(_preferred_leg(x, day, MEZZANINE_BOOK, MEZZANINE_LIQUIDATION))
     return [leg for leg in legs if leg]
 
 
 def _preferred_leg(x, day, book_tags, liq_tags):
-    """(carrying on `day`, liquidation preference) or None. Some filers give the
-    liquidation line in the 10-K only: its ratio to the carrying amount of that date is
-    then applied to today's carrying amount, so preferred redeemed since is not counted."""
-    book, liq = {}, {}
-    for tags, out in ((book_tags, book), (liq_tags, liq)):
-        for t in tags:               # par beside par + paid-in capital: the larger is the claim
-            for d, v in x.instants(t).items():
-                if v:
-                    out[d] = max(v, out.get(d, 0.0))
-    now = max((d for d in book if abs(_days(d, day)) <= BALANCE_MATCH_DAYS), default=None)
-    if now is None:
+    """(carrying on `day`, liquidation preference) or None. Of several carrying lines (par
+    beside par + paid-in capital) the largest is the claim. Some filers give the
+    liquidation line in the 10-K only: its ratio to the same carrying line on that date is
+    then applied to today's, so preferred redeemed since is not counted."""
+    lines = {t: x.instants(t) for t in book_tags}
+    now, tag = max(((_on(line, day) or 0.0, t) for t, line in lines.items()), key=lambda p: p[0])
+    if not now:
         return None
-    both = max((d for d in liq if d in book and _recent(d, now) and d <= now), default=None)
-    return book[now], (book[now] * liq[both] / book[both] if both else None)
-
-
-def _unread_dividend(x, day):
-    """The preferred dividend booked to `day` when no preferred line, not even a 0, is filed
-    on that balance sheet; else None."""
-    filed = any(abs(_days(d, day)) <= BALANCE_MATCH_DAYS
-                for t in PREFERRED_BOOK + MEZZANINE_BOOK for d in x.instants(t))
-    return None if filed else preferred_dividend(x, day)
+    liq = {d: v for t in liq_tags for d, v in x.instants(t).items() if v and _days(d, day) >= -BALANCE_MATCH_DAYS}
+    today = _on(liq, day)
+    if today:
+        return now, today
+    both = max((d for d in liq if lines[tag].get(d) and _recent(d, day)), default=None)
+    return now, (now * liq[both] / lines[tag][both] if both else None)
 
 
 def preferred_unread(cf):
-    """True when the newest balance sheet's preferred stock is not in companyfacts though a
-    dividend was booked on it. A filer can tag the balance per series only, and companyfacts
-    serves no per-series fact (CELH since its Series B, 2025-08)."""
+    """True when a preferred dividend was booked on the newest balance sheet and
+    companyfacts gives no preferred on it. A filer can tag the balance per series only, and
+    companyfacts serves no per-series fact (CELH since its Series B, 2025-08); sec_gap then
+    reads the filing itself, once."""
     x = _Xbrl(cf.get("facts") or {})
-    assets = x.latest("Assets")
-    return bool(assets and _unread_dividend(x, assets["end"]))
+    day = (x.latest("Assets") or {}).get("end")
+    return bool(day and not cf.get("_preferred_read") and not preferred_balance(x, day)
+                and preferred_dividend(x, day))
 
 
 def _preferred(x, at):
@@ -2444,8 +2483,9 @@ def _preferred(x, at):
         return value, [PREFERRED_NOTE % (_fmt_m(value), _fmt_m(sum(b for b, _ in legs)),
                                          _fmt_m(sum(l or 0.0 for _, l in legs)) if any(l for _, l in legs)
                                          else "not filed", day)]
-    div = _unread_dividend(x, day)
-    return None, ([PREFERRED_UNREAD % (_fmt_m(div[1]), div[0], day)] if div else [])
+    div = preferred_dividend(x, day)
+    redeemed = x.preferred_read and any(_on(x.instants(t), day) == 0 for t in PREFERRED_BOOK + MEZZANINE_BOOK)
+    return None, ([PREFERRED_UNREAD % (_fmt_m(div[1]), div[0], day)] if div and not redeemed else [])
 
 
 # Capital beside stockholders' equity: a noncontrolling interest and redeemable preferred
@@ -2453,42 +2493,37 @@ def _preferred(x, at):
 # (Damodaran: invested capital = all equity and debt at book, less cash). Leaving CELH's
 # 1,760M of preferred out read a 32% ROIC on 1.4B where 3.2B earns 14%. Permanent
 # preferred is inside stockholders' equity already.
-TOTAL_EQUITY = "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest"
+def _capital_beside_equity(x, equity_tag, day):
+    """Noncontrolling interest + redeemable preferred at book on `day`, beside the equity
+    read from `equity_tag`. The other equity tags (EQUITY_TAGS) are total equity and hold
+    the noncontrolling interest already."""
+    nci = x.instants("MinorityInterest") if equity_tag == "StockholdersEquity" else {}
+    mezzanine = {d: v for d, v in x.instants(MEZZANINE_BOOK[0]).items() if _mezzanine_is_preferred(x, d)}
+    return sum(_on_or_nearest(line, day) for line in (nci, mezzanine))
 
 
-def _capital_beside_equity(x):
-    """day -> noncontrolling interest + redeemable preferred at book on that balance sheet."""
-    nci, total = x.instants("MinorityInterest"), x.instants(TOTAL_EQUITY)
-    equity = x.instants("StockholdersEquity")
-    # a filer whose only equity line is the total has the noncontrolling interest in it
-    nci = {d: v for d, v in nci.items() if v and d in equity and equity[d] != total.get(d)}
-    is_preferred = any(v for t in MEZZANINE_LIQUIDATION for v in x.instants(t).values()) or any(
-        (e.get("val") or 0) > 0 for t in PREFERRED_DIVIDENDS for e in x.entries(t))
-    mezzanine = x.instants(MEZZANINE_BOOK[0]) if is_preferred else {}
-    return lambda day: sum(_on_or_between(line, day) for line in (nci, mezzanine))
-
-
-def _on_or_between(line, day):
-    """{date: value} read on `day`; a day with no reading between two others takes the
-    earlier one (a balance filed per series in one year's reports only); else 0."""
-    near = min((d for d in line if abs(_days(d, day)) <= BALANCE_MATCH_DAYS),
-               key=lambda d: abs(_days(d, day)), default=None)
-    if near is None and any(d > day for d in line):
-        near = max((d for d in line if d < day), default=None)
-    return line[near] or 0.0 if near else 0.0
+def _on_or_nearest(line, day):
+    """The reading on `day`; a day with none between two others takes the nearer, the later
+    on a tie (a balance tagged per series is only in the reports that were read); else 0."""
+    exact = _on(line, day)
+    if exact is not None:
+        return exact
+    if not (any(d < day for d in line) and any(d > day for d in line)):
+        return 0.0
+    return line[min(line, key=lambda d: (abs(_days(d, day)), _days(d, day)))]
 
 
 def _apply_capital_beside_equity(x, at, out):
-    beside = _capital_beside_equity(x)
-    for d, comp in (out.get("ic_components_dated") or {}).items():
-        v = beside(d)
+    years = out.get("ic_components_dated") or {}
+    series_tag = x.instant_at_dates(list(EQUITY_TAGS), at.fy_ends)[1]
+    for d, comp in years.items():
+        v = _capital_beside_equity(x, series_tag, d)
         if v:
             comp["beside_equity"] = v
-    dates = sorted(d for t in EQUITY_TAGS for d in x.instants(t))
-    day = dates[-1] if dates and _recent(dates[-1], at.ref_end) else None
-    prior = _year_before(dates, day) if day else None
-    out["capital_beside_equity"] = (beside(day) or None) if day else None
-    out["capital_beside_equity_prior"] = (beside(prior) or None) if prior else None
+    tag, now = _fresh_pick(x, EQUITY_TAGS, at)
+    out["capital_beside_equity"] = _capital_beside_equity(x, tag, now["end"]) if now else None
+    prior = _prior_pick(x, EQUITY_TAGS, at)
+    out["capital_beside_equity_prior"] = _capital_beside_equity(x, prior[0], prior[1]) if prior else None
 
 
 def _opex_line_sums(get):
@@ -2764,7 +2799,7 @@ def _extract(x, splits, cash_excludes_securities, fy_years=TREND_YEARS):
     out["nonop_source"] = at.nonop_source
     out["xbrl_flags"] += _check_share_scale(x, out)
     out["preferred_stock"], pref = _preferred(x, at)
-    out["shares_current"], flags = _current_shares(x, out)
+    out["shares_current"], flags = _current_shares(x, out, splits)
     out["xbrl_flags"] += flags + pref
     _apply_capital_beside_equity(x, at, out)
     _window_charge_ttm(out)

@@ -3374,7 +3374,8 @@ def _young_priced_in(f, pi, anc, gr):
 def _excess_return(f, cap, gr):
     """Excess-return value of a bank or insurer (domain/engine/financial.py), on the common
     shareholder's book: preferred stock inside stockholders' equity is taken out. ROE stays
-    on total equity, which reads low by what the preferred earns above its dividend."""
+    net income over total equity (no preferred dividend is read), which values it low by
+    what the preferred's money earns above its dividend."""
     beside = getattr(f, "capital_beside_equity", None)
     beside = getattr(f, "minority_interest", None) or 0.0 if beside is None else beside
     preferred_inside = max(0.0, claims_before_common(f) - beside)

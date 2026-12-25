@@ -14,8 +14,9 @@ after the classification, by class, floor 0, over every US company SEC has data 
 
 Definitions, all the app's own: moat class = deep_v82.moat_class on the five fiscal years
 ending in year T, against that year's WACC. Return on new capital = change in NOPAT / change
-in invested capital from the end of year T+7 to the end of year T+10
-(trend.incremental_roic_pct), R&D capitalized as the terminal ROIC it caps is. WACC in a past
+in invested capital from the end of year T+7 to the end of year T+10 (as
+trend.incremental_roic_pct, and also from capital at or below zero), R&D capitalized as the
+terminal ROIC it caps is. WACC in a past
 year = the industry's cost of capital today (Damodaran), moved by the change in the market's
 own cost of capital since; the market's where no industry is known. NOPAT is taxed at one
 rate in every year so a tax law is not read as a moat.
@@ -29,9 +30,9 @@ three years, the return with capital taken a year earlier, and the class as one 
 
 What it cannot see. SEC data starts around fiscal 2009, so only classes earned in 2013-2015
 have ten later years: one decade, mostly low rates, ending in an inflation. A company with no
-reading is counted. The low bound puts every failed one (bought, bankrupt, loss-making by
-year 7) at the bottom; the high bound puts every one that raised profits without new capital
-at the top. Operating leases are left out of capital here and are in it in the app.
+reading is counted. The low bound puts every one that failed (bought, bankrupt, in loss),
+shrank or cannot be read at the bottom; the high bound puts every one that raised profits
+without new capital or cannot be read at the top. Operating leases are left out of capital here and are in it in the app.
 """
 import argparse
 import datetime as dt
@@ -58,7 +59,7 @@ ALL_YEARS = 40
 # a lender, an insurer or a property company: its capital is not what this measures
 NOT_OPERATING = ("Deposits", "PremiumsEarnedNet", "InterestAndDividendIncomeOperating",
                  "RealEstateInvestmentPropertyNet")
-LOSS = "profit was not positive at the start"
+LOSS = "a loss at year 7 or year 10"
 GONE = "stopped filing before year 10"
 UNTAGGED = "a year is missing"
 FREE = "profit rose without new capital"
@@ -136,25 +137,31 @@ def _by_fiscal_year(pairs):
     return {f"{fiscal_year(d)}-12-31": v for d, v in sorted(pairs)}
 
 
-def _with_research(roic, rnd):
-    """The yearly map with R&D capitalized (deep_v82.rd_capitalize), for the years that have
-    R&D of their own; the others as they are."""
-    out = {}
-    for d, r in roic.items():
-        spent = [rnd[y] for y in sorted(rnd, reverse=True) if y <= d]
-        adj = (E.rd_capitalize(spent, r["nopat"] / (1 - TAX), r["ic"], TAX) if d in rnd else None)
-        out[d] = {"nopat": adj[0] * (1 - TAX), "ic": adj[1]} if adj else r
+def _capital(oi, ic, rnd, days):
+    """[(nopat, invested capital)] on each of `days`, any sign, R&D capitalized
+    (deep_v82.rd_capitalize) when every one of them has R&D of its own: a tag that stops
+    half way would read as capital handed back."""
+    out = []
+    for d in days:
+        c = ic[d]
+        profit, capital = oi[d], c["debt"] + c["equity"] + c.get("beside_equity", 0) - c["cash"]
+        if all(y in rnd for y in days):
+            spent = [rnd[y] for y in sorted(rnd, reverse=True) if y <= d]
+            adj = E.rd_capitalize(spent, profit, 1.0, TAX)
+            if adj:
+                profit, capital = adj[0], capital + adj[1] - 1.0
+        out.append((profit * (1 - TAX), capital))
     return out
 
 
 def observations(row, industry_now=None, last_fy=max(MARKET)):
     """[{class, year, excess | why}] for every fiscal year T this company can be classed in
     and whose year T+10 has already happened."""
-    oi, ic = list(_by_fiscal_year(row["oi"]).items()), _by_fiscal_year(row["ic"].items())
-    roic, light = trend.roic_series(oi, ic, TAX), trend.asset_light_years(oi, ic)
-    full = _with_research(roic, _by_fiscal_year(row.get("rnd") or []))
+    oi, ic = _by_fiscal_year(row["oi"]), _by_fiscal_year(row["ic"].items())
+    rnd = _by_fiscal_year(row.get("rnd") or [])
+    roic, light = trend.roic_series(list(oi.items()), ic, TAX), trend.asset_light_years(list(oi.items()), ic)
     by_year = {int(d[:4]): d for d in sorted(set(roic) | set(light))}
-    last_filed = fiscal_year(row["last"]) if row.get("last") else max(by_year, default=0)
+    year_end = max(d[5:10] for d, _ in row["oi"]).replace("02-29", "02-28")
     out = []
     for t, day in by_year.items():
         past = [d for d in set(roic) | set(light) if d <= day]
@@ -165,27 +172,41 @@ def observations(row, industry_now=None, last_fy=max(MARKET)):
         obs = {"cik": row["cik"], "class": cls, "year": t}
         ahead = [by_year.get(y) for y in range(t + FIRST, t + LAST + 1)]
         if None in ahead:
-            obs["why"] = GONE if last_filed < t + LAST else UNTAGGED
-        elif any(d in light for d in ahead):
-            obs["why"] = FREE if light.get(ahead[-1]) else IDLE
-        elif full[ahead[0]]["nopat"] <= 0:
-            obs["why"] = LOSS
+            # the last report came before the end of year T+10 (ten days' grace for its date)
+            gone = (row.get("last") or "9999")[:10] < f"{t + LAST}-{year_end}" and _days(
+                row["last"], f"{t + LAST}-{year_end}") > 10
+            obs["why"] = GONE if gone else UNTAGGED
         else:
-            first, last = full[ahead[0]], full[ahead[-1]]
-            r, _ = trend.incremental_roic_pct(full, ahead)
-            if r is None:
-                obs["why"] = FREE if last["nopat"] > first["nopat"] else IDLE
-            else:
-                hurdle = statistics.mean(wacc_in(y, industry_now) for y in range(t + FIRST + 1, t + LAST + 1))
-                gain, spent = last["nopat"] - first["nopat"], last["ic"] - first["ic"]
-                obs.update(excess=r / 100 - hurdle, hurdle=hurdle, gain=gain, spent=spent,
-                           growth=spent / first["ic"])
-                before = full.get(by_year.get(t + FIRST - 1))
-                lagged = before and full[ahead[-2]]["ic"] - before["ic"]
-                if lagged and lagged > trend.MIN_IC_DELTA_FRAC * before["ic"]:
-                    obs["lagged"] = gain / lagged - hurdle
+            before = [by_year[t + FIRST - 1]] if t + FIRST - 1 in by_year else []
+            years = _capital(oi, ic, rnd, before + ahead)
+            hurdle = statistics.mean(wacc_in(y, industry_now) for y in range(t + FIRST + 1, t + LAST + 1))
+            obs.update(_measure(years[-4:], years[0] if before else None, hurdle))
         out.append(obs)
     return out
+
+
+def _days(a, b):
+    return (dt.date.fromisoformat(b[:10]) - dt.date.fromisoformat(a[:10])).days
+
+
+def _spent(a, b):
+    """Capital added from a to b, or None when the base barely moved."""
+    return b - a if b - a > trend.MIN_IC_DELTA_FRAC * max(a, b) and b - a > 0 else None
+
+
+def _measure(ahead, before, hurdle):
+    """The reading of years T+7..T+10, each (nopat, capital), or why there is none.
+    `before` = year T+6, for the capital a year earlier."""
+    (p0, c0), (p1, c1) = ahead[0], ahead[-1]
+    spent = _spent(c0, c1)
+    if p0 <= 0 or p1 <= 0:
+        return {"why": LOSS}
+    if spent is None:
+        return {"why": FREE if p1 > p0 else IDLE}
+    out = {"excess": (p1 - p0) / spent - hurdle, "hurdle": hurdle, "gain": p1 - p0, "spent": spent,
+           "growth": spent / c0 if c0 > 0 else float("inf")}
+    lagged = _spent(before[1], ahead[-2][1]) if before else None
+    return dict(out, lagged=(p1 - p0) / lagged - hurdle) if lagged else out
 
 
 def _median(vals):
@@ -206,7 +227,8 @@ def summarize(obs, draws=1000, seed=7):
         rnd, groups = random.Random(seed), [[e for _, e in v] for v in firms.values()]
         meds = sorted(_median([e for g in rnd.choices(groups, k=len(groups)) for e in g])
                       for _ in range(draws)) if groups else []
-        failed, free = (sum(o.get("why") in w for o in rows) for w in ((GONE, LOSS), (FREE,)))
+        low, high = (sum(o.get("why") in w for o in rows)
+                     for w in ((GONE, LOSS, IDLE, UNTAGGED), (FREE, UNTAGGED)))
         solid = [o for o in rows if o.get("growth", 0) >= SOLID_GROWTH]
         read = [o for o in rows if "spent" in o]
         spent = sum(o["spent"] for o in read)
@@ -218,7 +240,7 @@ def summarize(obs, draws=1000, seed=7):
         out[cls] = {
             "median": med, "cap": None if med is None else round(max(0.0, med), 3),
             "interval_90": (meds[int(.05 * draws)], meds[int(.95 * draws) - 1]) if meds else None,
-            "low_bound": _median(measured + [-1e9] * failed), "high_bound": _median(measured + [1e9] * free),
+            "low_bound": _median(measured + [-1e9] * low), "high_bound": _median(measured + [1e9] * high),
             "capital_grew_15pct": _median([o["excess"] for o in solid]),
             "capital_a_year_earlier": _median([o["lagged"] for o in rows if "lagged" in o]),
             "class_as_one_company": (sum(o["gain"] for o in read) / spent

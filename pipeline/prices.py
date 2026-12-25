@@ -462,7 +462,7 @@ def fetch_returns(tickers, fmp_key="", quota_used=0, quota_cap=250,
     good_now = {t: r for t, r in _good(data).items() if t not in stale}
     kept = _last_good([t for t in tickers if t not in good_now]) if use_cache else {}
     for t, r in stale.items():
-        if (r.get("as_of") or "") > ((kept.get(t) or {}).get("as_of") or ""):
+        if t not in kept or (r.get("as_of") or "") > (kept[t].get("as_of") or ""):
             kept[t] = r
     if use_cache and good_now:
         _save(key, good_now, kept)
