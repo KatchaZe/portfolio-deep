@@ -32,7 +32,7 @@ What it cannot see. SEC data starts around fiscal 2009, so only classes earned i
 have ten later years: one decade, mostly low rates, ending in an inflation. A company with no
 reading is counted. The low bound puts every one that failed (bought, bankrupt, in loss),
 shrank or cannot be read at the bottom; the high bound puts every one that raised profits
-without new capital or cannot be read at the top. Operating leases are left out of capital here and are in it in the app.
+without new capital, came back from a loss or cannot be read at the top. Operating leases are left out of capital here and are in it in the app.
 """
 import argparse
 import datetime as dt
@@ -59,7 +59,8 @@ ALL_YEARS = 40
 # a lender, an insurer or a property company: its capital is not what this measures
 NOT_OPERATING = ("Deposits", "PremiumsEarnedNet", "InterestAndDividendIncomeOperating",
                  "RealEstateInvestmentPropertyNet")
-LOSS = "a loss at year 7 or year 10"
+LOSS = "a loss at year 7, and still at year 10"
+TURNED = "a loss at year 7, a profit by year 10"
 GONE = "stopped filing before year 10"
 UNTAGGED = "a year is missing"
 FREE = "profit rose without new capital"
@@ -178,6 +179,8 @@ def observations(row, industry_now=None, last_fy=max(MARKET)):
             obs["why"] = GONE if gone else UNTAGGED
         else:
             before = [by_year[t + FIRST - 1]] if t + FIRST - 1 in by_year else []
+            if any(y not in rnd for y in before) and all(y in rnd for y in ahead):
+                before = []              # one year without its R&D must not strip the other four
             years = _capital(oi, ic, rnd, before + ahead)
             hurdle = statistics.mean(wacc_in(y, industry_now) for y in range(t + FIRST + 1, t + LAST + 1))
             obs.update(_measure(years[-4:], years[0] if before else None, hurdle))
@@ -191,16 +194,17 @@ def _days(a, b):
 
 def _spent(a, b):
     """Capital added from a to b, or None when the base barely moved."""
-    return b - a if b - a > trend.MIN_IC_DELTA_FRAC * max(a, b) and b - a > 0 else None
+    return b - a if b - a > trend.MIN_IC_DELTA_FRAC * max(abs(a), abs(b)) else None
 
 
 def _measure(ahead, before, hurdle):
-    """The reading of years T+7..T+10, each (nopat, capital), or why there is none.
-    `before` = year T+6, for the capital a year earlier."""
+    """The reading of years T+7..T+10, each (nopat, capital), or why there is none. Profit
+    that ends in a loss is a reading, a bad one; profit that starts from a loss is not a
+    return on what was added. `before` = year T+6, for the capital a year earlier."""
     (p0, c0), (p1, c1) = ahead[0], ahead[-1]
     spent = _spent(c0, c1)
-    if p0 <= 0 or p1 <= 0:
-        return {"why": LOSS}
+    if p0 <= 0:
+        return {"why": TURNED if p1 > 0 else LOSS}
     if spent is None:
         return {"why": FREE if p1 > p0 else IDLE}
     out = {"excess": (p1 - p0) / spent - hurdle, "hurdle": hurdle, "gain": p1 - p0, "spent": spent,
@@ -228,7 +232,7 @@ def summarize(obs, draws=1000, seed=7):
         meds = sorted(_median([e for g in rnd.choices(groups, k=len(groups)) for e in g])
                       for _ in range(draws)) if groups else []
         low, high = (sum(o.get("why") in w for o in rows)
-                     for w in ((GONE, LOSS, IDLE, UNTAGGED), (FREE, UNTAGGED)))
+                     for w in ((GONE, LOSS, IDLE, TURNED, UNTAGGED), (FREE, TURNED, UNTAGGED)))
         solid = [o for o in rows if o.get("growth", 0) >= SOLID_GROWTH]
         read = [o for o in rows if "spent" in o]
         spent = sum(o["spent"] for o in read)

@@ -66,6 +66,21 @@ def test_a_year_sec_lacks_is_added_at_the_filings_own_rate():
     check(not any("รายได้ ต่าง" in x for x in lines), "revenue is not compared against the rate read off it", str(lines))
 
 
+def test_a_year_it_adds_keeps_the_last_filed_capital_beside_equity():
+    recs, _ = fi.parse(_doc([{"fy_end": f"{y}-12-31", "revenue": 100, "operating_income": 30,
+                              "total_debt": 10, "cash": 20, "equity": 50} for y in (2025, 2026)]), TODAY)
+    f = _ff()
+    f.ic_components_dated["2025-12-31"]["beside_equity"] = 9e9
+    f.ic_components_dated["2024-06-30"] = None
+    fi.crosscheck(f, recs["XYZ"], 1.0)
+    check(f.ic_components_dated["2026-12-31"].get("beside_equity") == 9e9, "FY2026 has FY2025's 9bn")
+    f = _ff()
+    f.ic_components_dated["2025-12-31"] = None
+    f.ic_components_dated["2024-12-31"]["beside_equity"] = 9e9
+    fi.crosscheck(f, recs["XYZ"], 1.0)
+    check("beside_equity" not in f.ic_components_dated["2026-12-31"], "a year read as nothing carries nothing on")
+
+
 def test_stale_or_malformed_records_are_refused():
     recs, why = fi.parse(_doc([{"fy_end": "2025-12-31", "revenue": 1}], as_of="2026-11-01"), TODAY)
     check(not recs and "XYZ" in why, "a record 42 days old is refused with the reason", str(why))

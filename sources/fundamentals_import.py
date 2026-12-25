@@ -126,7 +126,7 @@ def crosscheck(ff, record, fx=None):
             ic[d_ic] = comp
         new_year = d_rev is None and d_oi is None and d_ic is None
         # the import has no line for it: capital beside equity stays as the last filed year has it
-        beside = next((ic[d].get("beside_equity") for d in sorted(ic, reverse=True) if d < end), None)
+        beside = next(((ic[d] or {}).get("beside_equity") for d in sorted(ic, reverse=True) if d < end), None)
         if new_year and {"revenue", "operating_income", "equity", "cash"} <= set(y):
             rev[end], oi[end] = y["revenue"], y["operating_income"]
             ic[end] = {"equity": y["equity"], "cash": y["cash"], "debt": y.get("total_debt") or 0,

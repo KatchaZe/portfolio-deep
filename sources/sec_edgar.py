@@ -631,8 +631,9 @@ def _debt_legs(on, nc, u_nc, tot, u_tot, ltd_is_total):
     return v, used
 
 
-EQUITY_TAGS = ("StockholdersEquity", "Equity",
-               "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest")
+TOTAL_EQUITY = "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest"
+EQUITY_TAGS = ("StockholdersEquity", "Equity", TOTAL_EQUITY)
+NCI_TAGS = ("MinorityInterest", "MinorityInterestInConsolidatedSubsidiaries")
 # The current-year and prior-year lookups share one ladder each, so the two can never
 # resolve to different concepts and produce a bogus delta.
 AR_TAGS = ("AccountsReceivableNetCurrent", "ReceivablesNetCurrent",
@@ -1949,7 +1950,7 @@ FIELD_LADDERS = {
     "eps_annuals_dated": (_annual_dated, (EPS_DILUTED,)),
     # Noncontrolling interest at book, the latest balance sheet: a claim on the
     # consolidated firm that is not the common shareholder's (deducted like debt).
-    "minority_interest": (_fresh, ("MinorityInterest", "MinorityInterestInConsolidatedSubsidiaries")),
+    "minority_interest": (_fresh, NCI_TAGS),
     "nonop_investments_to_assets": (_share_of_assets, NONOP_INVESTMENT_TAGS),
 }
 
@@ -2326,6 +2327,8 @@ def _check_share_scale(x, out):
 # award took it from 3,326M to 3,752M in one quarter) or a merger's shares before its
 # revenue. Held, not dropped, so one share more or less never moves the value by 5%. Past
 # COVER_COMPARABLE the two do not count the same thing (a split the caller did not name).
+# A split moves the averages from the day the filing is made (it restates every period it
+# presents) and the cover from the cover's own date.
 # Shares that convertible preferred would become are left out of the dilution when the
 # preferred itself is deducted (preferred_stock below): one claim, counted once.
 COVER_AVERAGE_BAND = 0.05
@@ -2352,16 +2355,17 @@ def _current_shares(x, out, splits=None):
     if not day or not 0 <= _days(dil["end"], day) <= COVER_MAX_LAG_DAYS:
         count = basic * (1 + dilution)
         return (count if abs(count - dil["val"]) >= 1 else None), []
-    basic *= math.prod(r for ex, r in splits or [] if dil["end"] < ex <= day)
-    count, flags = sum(classes), []
+    basic *= _filing_factor(dil.get("filed"), splits or [])
+    filed = sum(classes)
+    count, flags = filed * math.prod(r for ex, r in splits or [] if ex > day), []
     gap = count / basic - 1
     if abs(gap) > COVER_AVERAGE_BAND:
         if len(classes) > 1 or abs(gap) > COVER_COMPARABLE:
             return None, []          # basic counts one class of two, or a split sits between
         held = math.copysign(COVER_AVERAGE_BAND, gap)
         count = basic * (1 + held)
-        flags = [COVER_FAR % (f"{sum(classes)/1e6:,.1f}", day, gap * 100, f"{basic/1e6:,.1f}", held * 100)]
-    return ((count + basic * dilution) * math.prod(r for ex, r in splits or [] if ex > day)), flags
+        flags = [COVER_FAR % (f"{filed/1e6:,.1f}", day, gap * 100, f"{basic/1e6:,.1f}", held * 100)]
+    return count + basic * dilution, flags
 
 
 def _basic_and_dilution(x, newest, preferred_deducted):
@@ -2424,9 +2428,9 @@ def preferred_dividend(x, day):
 
 def _mezzanine_is_preferred(x, day):
     """Temporary equity can also be redeemable common or a noncontrolling interest. It is
-    preferred when it has a liquidation preference, or when a preferred dividend was booked
-    within a year of `day` that no permanent preferred explains."""
-    if any(v for t in MEZZANINE_LIQUIDATION for v in x.instants(t).values()):
+    preferred when, within a year of `day`, it has a liquidation preference, or a preferred
+    dividend was booked that no permanent preferred explains."""
+    if any(v and abs(_days(d, day)) <= 370 for t in MEZZANINE_LIQUIDATION for d, v in x.instants(t).items()):
         return True
     if any(_on(x.instants(t), day) for t in PREFERRED_BOOK):
         return False
@@ -2493,13 +2497,20 @@ def _preferred(x, at):
 # (Damodaran: invested capital = all equity and debt at book, less cash). Leaving CELH's
 # 1,760M of preferred out read a 32% ROIC on 1.4B where 3.2B earns 14%. Permanent
 # preferred is inside stockholders' equity already.
-def _capital_beside_equity(x, equity_tag, day):
+def _capital_beside_equity(x, equity_tag, day, bridge_nci=None):
     """Noncontrolling interest + redeemable preferred at book on `day`, beside the equity
     read from `equity_tag`. The other equity tags (EQUITY_TAGS) are total equity and hold
-    the noncontrolling interest already."""
-    nci = x.instants("MinorityInterest") if equity_tag == "StockholdersEquity" else {}
+    the noncontrolling interest already, and so does a StockholdersEquity equal to the total.
+    `bridge_nci`: today's interest as the equity bridge reads it, which can be the last
+    10-K's; the two must be the same claim (the bank model subtracts one from the other)."""
     mezzanine = {d: v for d, v in x.instants(MEZZANINE_BOOK[0]).items() if _mezzanine_is_preferred(x, d)}
-    return sum(_on_or_nearest(line, day) for line in (nci, mezzanine))
+    beside = _on_or_nearest(mezzanine, day)
+    total = _on(x.instants(TOTAL_EQUITY), day)
+    if equity_tag != "StockholdersEquity" or total and total == _on(x.instants(equity_tag), day):
+        return beside
+    if bridge_nci is not None:
+        return beside + bridge_nci
+    return beside + next(filter(None, (_on_or_nearest(x.instants(t), day) for t in NCI_TAGS)), 0.0)
 
 
 def _on_or_nearest(line, day):
@@ -2521,7 +2532,8 @@ def _apply_capital_beside_equity(x, at, out):
         if v:
             comp["beside_equity"] = v
     tag, now = _fresh_pick(x, EQUITY_TAGS, at)
-    out["capital_beside_equity"] = _capital_beside_equity(x, tag, now["end"]) if now else None
+    out["capital_beside_equity"] = (
+        _capital_beside_equity(x, tag, now["end"], out.get("minority_interest") or 0.0) if now else None)
     prior = _prior_pick(x, EQUITY_TAGS, at)
     out["capital_beside_equity_prior"] = _capital_beside_equity(x, prior[0], prior[1]) if prior else None
 

@@ -117,15 +117,21 @@ def test_dilution_is_a_rate_so_a_split_cannot_multiply_it():
     check(out["shares_current"] == 100e6, "dilution of two years ago is not today's", str(out["shares_current"]))
 
 
-def test_a_split_between_the_quarter_and_the_cover():
-    q = QUARTER["start"]
-    rows = [(S.SHARES_DILUTED, 102e6, q, DAY), (S.SHARES_BASIC, 100e6, q, DAY), (COVER, 200e6, None, "2026-04-23")]
-    out = _count(rows, splits=[("2026-04-10", 2.0)])
-    check(abs(out["shares_current"] - 204e6) < 1, "2:1, named by the caller: 200M + 2%", str(out["shares_current"]))
-    out = _count(rows[:2] + [(COVER, 100e6, None, "2026-04-05")], splits=[("2026-04-10", 2.0)])
-    check(abs(out["shares_current"] - 204e6) < 1, "2:1 after the cover: the price is on the new shares",
-          str(out["shares_current"]))
-    check(_count(rows)["shares_current"] is None, "not named: the two counts are not compared")
+def test_a_split_around_the_filing():
+    q, filed = QUARTER["start"], QUARTER["filed"]
+    cover = "2026-04-23"
+    assert DAY < "2026-04-10" < cover < "2026-04-26" < filed < "2026-06-01", filed
+    rows = lambda avg, count: [(S.SHARES_DILUTED, avg * 1.02, q, DAY), (S.SHARES_BASIC, avg, q, DAY),     # noqa: E731
+                               (COVER, count, None, cover)]
+    for note, split, avg, count, want in (
+            ("3:2 before the cover: the filing restated its averages", ("2026-04-10", 1.5), 150e6, 150e6, 153e6),
+            ("2:1 before the cover", ("2026-04-10", 2.0), 200e6, 200e6, 204e6),
+            ("3:2 between the cover and the filing: the averages are restated, the cover is not",
+             ("2026-04-26", 1.5), 150e6, 100e6, 153e6),
+            ("2:1 after the filing: the price is on the new shares", ("2026-06-01", 2.0), 100e6, 100e6, 204e6)):
+        got = _count(rows(avg, count), splits=[split])["shares_current"]
+        check(got and abs(got - want) < 1, note, str(got))
+    check(_count(rows(100e6, 200e6))["shares_current"] is None, "not named: the two counts are not compared")
 
 
 def test_a_two_class_filer_keeps_its_diluted_average():
@@ -208,6 +214,8 @@ def test_the_higher_of_carrying_and_liquidation():
           str(out["preferred_stock"]))
     out = S.extract(_with({book: [_entry(900e6)]}))
     check(out["preferred_stock"] is None, "temporary equity with no sign of preferred is not deducted")
+    out = S.extract(_with({book: [_entry(900e6)], liq: [_entry(700e6, end="2019-06-30")]}))
+    check(out["preferred_stock"] is None, "nor with a liquidation preference last filed in 2019", str(out["preferred_stock"]))
     out = S.extract(_with({book: [_entry(900e6)], **div}))
     check(out["preferred_stock"] == 900e6, "with a preferred dividend it is")
     out = S.extract(_with({book: [_entry(900e6)], "PreferredStockValue": [_entry(100e6)], **div}))
@@ -285,7 +293,13 @@ def test_a_balance_filed_per_series_is_summed():
             ("one series, tagged twice, counts once", [("us-gaap:PreferredStockMember", 852.4e6)], 852.4e6),
             ("a total beside one of its series is the total", [("us-gaap:PreferredStockMember", 1760e6)], 1760e6),
             ("a series called convertible is a series", [("us-gaap:ConvertiblePreferredStockMember", 907.6e6)], 1760e6),
-            ("redeemable common is not preferred", [("us-gaap:CommonClassAMember", 300e6)], 852.4e6)):
+            ("redeemable common is not preferred", [("us-gaap:CommonClassAMember", 300e6)], 852.4e6),
+            ("preferred that converts into common is", [("x:PreferredStockConvertibleIntoCommonStockMember", 300e6)],
+             1152.4e6),
+            ("two series of one size are two", [("us-gaap:SeriesBPreferredStockMember", 852.4e6)], 1704.8e6),
+            ("a series the size of the others together is one more",
+             [("us-gaap:SeriesBPreferredStockMember", 500e6), ("us-gaap:SeriesCPreferredStockMember", 352.4e6)],
+             1704.8e6)):
         got = sums([ROWS[0]] + [(S.MEZZANINE_BOOK[0], v, DAY, [(axis, m)]) for m, v in rows])
         check(got == {DAY: want}, note, str(got))
 
@@ -390,7 +404,7 @@ def test_capital_holds_every_claim_the_bridge_deducts():
     day, prior = DAY, "2025-06-30"
     div = {"PreferredStockDividendsIncomeStatementImpact": [_entry(14.3e6, start=QUARTER["start"])]}
     out = S.extract(_with({S.MEZZANINE_BOOK[0]: [_entry(824e6, end="2024-06-30"), _entry(1760e6)],
-                           S.MEZZANINE_LIQUIDATION[0]: [_entry(1135e6)],
+                           S.MEZZANINE_LIQUIDATION[0]: [_entry(550e6, end="2024-06-30"), _entry(1135e6)],
                            "MinorityInterest": [_entry(300e6, end=prior), _entry(400e6)], **div}))
     check(out["capital_beside_equity"] == 2160e6, "1,760M preferred + 400M noncontrolling interest",
           str(out["capital_beside_equity"]))
@@ -407,6 +421,26 @@ def test_capital_holds_every_claim_the_bridge_deducts():
     check(out["equity"] and out["capital_beside_equity"] == 0.0 and out["capital_beside_equity_prior"] == 0.0
           and "beside_equity" not in out["ic_components_dated"][prior],
           "UNH files total equity: the interest is in it already", str(out["capital_beside_equity"]))
+
+
+def test_the_interest_beside_equity_is_the_one_the_bridge_deducts():
+    def bank_book(rows):
+        out = S.extract(_with(rows))
+        f = _facts(equity=out["equity"], minority_interest=out["minority_interest"],
+                   preferred_stock=out["preferred_stock"], capital_beside_equity=out["capital_beside_equity"])
+        return out["equity"] - max(0.0, claims_before_common(f) - f.capital_beside_equity) - out["equity"], out
+
+    k = "2025-12-31"
+    for note, rows in (("filed in the last 10-K only", {"MinorityInterest": [_entry(40e9, end=k)]}),
+                       ("filed under the other tag", {"MinorityInterestInConsolidatedSubsidiaries": [_entry(40e9)]})):
+        taken, out = bank_book(rows)
+        check(out["minority_interest"] == 40e9 == out["capital_beside_equity"] and taken == 0,
+              note + ": beside the common book, not inside it", f"{taken} {out['capital_beside_equity']}")
+    eq = S.extract(copy.deepcopy(CF))["equity"]
+    taken, out = bank_book({"MinorityInterest": [_entry(40e9)], S.TOTAL_EQUITY: [_entry(eq)]})
+    check(out["capital_beside_equity"] == 0 and taken == -40e9,
+          "a StockholdersEquity equal to total equity holds the interest: out of the common book, not into capital again",
+          f"{taken} {out['capital_beside_equity']}")
 
 
 def test_a_year_series_on_total_equity_adds_no_interest():

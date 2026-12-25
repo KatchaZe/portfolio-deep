@@ -22,6 +22,7 @@ import copy
 import json
 import logging
 import os
+import re
 import time
 import xml.etree.ElementTree as ET
 
@@ -228,6 +229,7 @@ def _append(cf, patch):
 
 CLASS_AXIS = "StatementClassOfStockAxis"
 ALL_PREFERRED = "PreferredStockMember"         # names the whole of it, not one series
+ONE_SERIES = re.compile(r"Series[A-Z0-9]{1,2}(?=[A-Z])")      # SeriesAPreferredStockMember; not AllSeriesMember
 
 
 def class_sums(xml_bytes, concepts, accn, form, filed):
@@ -235,7 +237,8 @@ def class_sums(xml_bytes, concepts, accn, form, filed):
     the members of the class-of-stock axis, for every date the filing gives (this balance
     sheet and last year's). Facts with a second dimension are left out (the same balance
     cut another way) and so is common stock (redeemable common is temporary equity too).
-    ALL_PREFERRED, or a member equal to the sum of the others, is the filer's own total."""
+    ALL_PREFERRED, or a member that names no series and equals the sum of the others, is the
+    filer's own total."""
     root = ET.fromstring(xml_bytes)
     units, ctx = _units(root), _all_contexts(root)
     found = {}
@@ -245,7 +248,9 @@ def class_sums(xml_bytes, concepts, accn, form, filed):
         if concept not in concepts or not c or c[0] or not unit:
             continue
         axis, member = (n.rsplit(":", 1)[-1] for n in c[2][0]) if len(c[2]) == 1 else ("", "")
-        if _ns(el.tag.split("}")[0]) != "us-gaap" or axis != CLASS_AXIS or "Common" in member:
+        if _ns(el.tag.split("}")[0]) != "us-gaap" or axis != CLASS_AXIS:
+            continue
+        if "Common" in member and "Preferred" not in member:
             continue
         try:
             found.setdefault((concept, unit, c[1]), {})[member] = float((el.text or "").strip())
@@ -254,10 +259,12 @@ def class_sums(xml_bytes, concepts, accn, form, filed):
     out = {}
     for (concept, unit, day), by_member in sorted(found.items()):
         whole = by_member.pop(ALL_PREFERRED, 0.0)
-        vals = sorted(by_member.values())
-        if len(vals) > 1 and abs(vals[-1] - sum(vals[:-1])) <= 0.001 * vals[-1]:
-            vals = vals[:-1]
-        total = max(whole, sum(vals))
+        for m, v in by_member.items():
+            others = sum(by_member.values()) - v
+            if others and not ONE_SERIES.search(m) and abs(v - others) <= 0.001 * v:
+                del by_member[m]
+                break
+        total = max(whole, sum(by_member.values()))
         out.setdefault("us-gaap", {}).setdefault(concept, {"units": {}})["units"].setdefault(
             unit, []).append({"end": day, "val": total, "accn": accn, "form": form, "filed": filed})
     return out
