@@ -156,6 +156,9 @@ class FinancialFacts:
     net_income: Optional[float] = None
     eps_gaap: Optional[float] = None
     shares_diluted: Optional[float] = None
+    # cover-page shares + the dilution of options and RSUs: the count a value per share is
+    # divided by (share_count below). None when the filer gives no usable cover count.
+    shares_current: Optional[float] = None
     # P2-1: diluted share count by fiscal year (newest first). The REAL dilution the
     # valuation cares about — net of buybacks — rather than the SBC/market-cap proxy,
     # which measures gross grants and moves with the share PRICE. A share count, so it
@@ -171,6 +174,8 @@ class FinancialFacts:
     operating_leases: Optional[float] = None    # P1-5: lease liability (SEC ASC 842) — treated as debt
     operating_leases_prior: Optional[float] = None  # REV-4: prior-year lease liability (like-for-like IC trend)
     minority_interest: Optional[float] = None   # NCI at book (balance sheet); a claim on the firm ahead of common equity
+    # preferred stock, the higher of carrying amount and liquidation preference: ahead of common
+    preferred_stock: Optional[float] = None
     # E4: cross holdings (long-term / equity-method investments, non-marketable equity,
     # noncurrent securities) at book, divided by total_assets so the number carries no
     # currency; the engine adds share x total_assets to equity (sources/sec_edgar.py rule)
@@ -430,3 +435,15 @@ class FinancialFacts:
         d = {k: v for k, v in self.__dict__.items()}
         d["tax_rate"] = self.tax_rate
         return d
+
+
+def share_count(f):
+    """The count a value per share is divided by: today's, else the diluted average. An
+    earnings-per-share figure keeps shares_diluted, the average its earnings ran on."""
+    return getattr(f, "shares_current", None) or f.shares_diluted
+
+
+def claims_before_common(f):
+    """Noncontrolling interest at book + preferred stock: what an equity bridge deducts
+    beside debt. Absent is zero."""
+    return (getattr(f, "minority_interest", None) or 0.0) + (getattr(f, "preferred_stock", None) or 0.0)

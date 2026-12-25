@@ -97,9 +97,12 @@ def test_E100_consensus_years_1_2_rule_only_at_a_peak():
     check(not any(E.CYCLE_CONSENSUS_NOTE in fl for fl in v.flags), "no peak-consensus flag below the peak")
     check(not v.key_metrics["cycle"].get("consensus_years"), "no margin held for consensus years")
     share = (v.dcf or {}).get("terminal_share_pct") or 0
-    check((v.recommendation == E.NOT_RATED) == (share > E.TERMINAL_SHARE_UNRATABLE),
-          "the rule as written: NOT RATED exactly when the terminal share passes 100%",
-          f"{v.recommendation} at terminal share {share}%")
+    f = _facts("TSLA")
+    check((v.recommendation == E.NOT_RATED) == (share > E.TERMINAL_SHARE_UNRATABLE
+                                                or v.anchor_value < E.STORY_VALUE_SHARE * f.price),
+          "the rule as written: NOT RATED when the terminal share passes 100% or the value is "
+          "under 10% of the price", f"{v.recommendation} at terminal share {share}%, "
+          f"${v.anchor_value} on ${f.price}")
     mu = _value("MU", rev_growth_path=[[0.70, 25], [0.05, 20], [0.40, 15]])
     check(mu.dcf["inputs"]["growth_path"][:3] == [0.70, 0.045, 0.045], "MU at a peak uses year 1 only (E124)")
     check(mu.key_metrics["cycle"]["consensus_years"] == 2, "MU holds today's margin for those 2 years")

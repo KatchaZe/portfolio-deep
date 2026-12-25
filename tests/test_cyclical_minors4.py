@@ -49,7 +49,7 @@ def test_m1_apps_no_rating_without_a_range():
           "APPS routes FCFF or young only", str(rows))
     v = _value("APPS_approx")
     unc = {"rating": "Unrated", "width": None}
-    anc = type("A", (), {"method": "FCFF DCF", "ydcf": {}, "dcf": {"terminal_share_pct": 60}})()
+    anc = type("A", (), {"method": "FCFF DCF", "value": None, "ydcf": {}, "dcf": {"terminal_share_pct": 60}})()
     check(any("no value range" in w for w in E.not_rated_reasons(unc, anc, _facts("APPS_approx"))),
           "an FCFF anchor without scenarios is NOT RATED, not scored on the Unrated bands")
     check(v.company_type == "cyclical", "APPS on approximate facts: cyclical (its TTM 11.5% is back "

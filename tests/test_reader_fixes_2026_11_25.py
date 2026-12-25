@@ -25,16 +25,17 @@ class ShareScale(unittest.TestCase):
     """E77. A share count tagged with its table's unit (thousands, millions)."""
 
     def test_E77_loar_count_filed_in_thousands_is_restated(self):
-        # Q3 2026 release, 2026-11-05 ("amounts in thousands"): diluted weighted shares
-        # 95,647 for the nine months. The 10-Q (0001193125-26-448708) tags 95,647 shares.
+        # Q3 2026 release, 2026-11-05 ("amounts in thousands"): the 10-Q
+        # (0001193125-26-448708) tags 95,769 shares for the quarter, 95,647 for nine months.
         d = extract("LOAR")
-        self.assertEqual(d["shares_diluted"], 95647000)
-        self.assertTrue(any("in thousands" in f and "95,647" in f for f in d["xbrl_flags"]))
+        self.assertEqual(d["shares_diluted"], 95769000)
+        self.assertTrue(any("in thousands" in f and "95,769" in f for f in d["xbrl_flags"]))
 
     def test_E77_mcd_count_filed_in_millions_is_restated(self):
-        # Q2 2026 release, 2026-08-04 ("shares in millions"): diluted 712.3 for six months.
+        # Q2 2026 release, 2026-08-04 ("shares in millions"): diluted 711.1 for the quarter
+        # (712.3 for six months).
         d = extract("MCD")
-        self.assertAlmostEqual(d["shares_diluted"], 712.3e6, delta=1)
+        self.assertAlmostEqual(d["shares_diluted"], 711.1e6, delta=1)
         self.assertTrue(any("in millions" in f for f in d["xbrl_flags"]))
 
     def test_E77_a_count_that_disagrees_with_the_cover_page_is_unknown(self):
@@ -53,7 +54,7 @@ class ShareScale(unittest.TestCase):
         cf["facts"].pop("dei")
         for e in cf["facts"]["us-gaap"]["WeightedAverageNumberOfDilutedSharesOutstanding"]["units"]["shares"]:
             e["val"] = e["val"] * 2500
-        self.assertEqual(S.extract(cf)["shares_diluted"], 95647 * 2500)
+        self.assertEqual(S.extract(cf)["shares_diluted"], 95769 * 2500)
 
 
 class ImplausibleMarketCap(unittest.TestCase):

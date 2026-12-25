@@ -19,7 +19,8 @@ from . import scenarios as scenarios_mod
 from . import financial as financial_mod
 from . import uncertainty as uncertainty_mod
 from .contract import DeepEngine, Valuation
-from domain.facts import NONOP_NONE_FILED, NONOP_NONE_FILED_LEGACY, NONOP_CURRENT_ONLY
+from domain.facts import (NONOP_CURRENT_ONLY, NONOP_NONE_FILED, NONOP_NONE_FILED_LEGACY,
+                          claims_before_common, share_count)
 from sources.damodaran import MARGINAL_TAX_US as _MARGINAL_TAX  # noqa: E402
 
 # Functions read config.ERP / config.ERP_AS_OF at call time so the dashboard's
@@ -166,11 +167,6 @@ def _clamp(x, lo=0.0, hi=5.0):
     return max(lo, min(hi, x))
 
 
-def _nci(f):
-    """Noncontrolling interest at book; absent is zero (the bridge is unchanged)."""
-    return getattr(f, "minority_interest", None) or 0.0
-
-
 NONOP_UNAVAILABLE = ("non-operating investments: SEC data has no investment line the app reads "
                      "(long-term, equity-method, non-marketable equity or noncurrent "
                      "securities) - the equity bridge adds none")
@@ -212,9 +208,9 @@ def _nonop(f):
 
 def _enterprise_value(f, cap):
     """EV of the operating firm the WACC priced: market cap + debt (leases included) -
-    cash - non-operating investments + noncontrolling interest. One definition for the
+    cash - non-operating investments + noncontrolling interest and preferred. One definition for the
     reverse DCF and the FCF yield."""
-    return cap.mcap + (cap.debt_eff or 0) - (f.cash or 0) - _nonop(f) + _nci(f)
+    return cap.mcap + (cap.debt_eff or 0) - (f.cash or 0) - _nonop(f) + claims_before_common(f)
 
 
 def _nonop_note(f, ctype):
@@ -625,7 +621,7 @@ def _fcff_path_pv(x, m, *, revenue, tax, g, roic_t, wacc_val, wacc_term, margin_
 
 def reverse_dcf(price, shares, revenue, rev_1y, total_debt, cash, wacc_val, g, tax, margin,
                 wacc_term=None, roic_term=None, market_cap=None, margin_now=None,
-                actual_growth=None, roic_now=None, minority_interest=0.0,
+                actual_growth=None, roic_now=None, senior_claims=0.0,
                 nonoperating_assets=0.0):
     """Full-path reverse DCF: solve the revenue CAGR x such that PV(FCFF years 1..H)
     + PV(terminal value) = enterprise value, i.e. what growth the market prices in.
@@ -647,7 +643,7 @@ def reverse_dcf(price, shares, revenue, rev_1y, total_debt, cash, wacc_val, g, t
         return {"triggered": False}
     mcap = market_cap if (market_cap and market_cap > 0) else price * shares
     ev = (mcap + (total_debt or 0) - (cash or 0) - (nonoperating_assets or 0)
-          + (minority_interest or 0))
+          + (senior_claims or 0))
 
     def implied(m):
         if m <= 0 or ev <= 0:
@@ -1166,6 +1162,8 @@ def _q2(d):
 
 
 NOT_RATED = "NOT RATED"
+STORY_VALUE_SHARE = 0.10             # a value under this share of the price is not a
+                                     # rating: the price rests on a story the inputs lack
 TERMINAL_SHARE_UNRATABLE = 100.0     # % of value in the terminal: past this the
                                      # explicit years subtract value - no rating holds
 # Mirrors sources/sec_edgar.GAP_FLAG / VALUE_DRIVING_TTM: the flag text is the
@@ -1215,10 +1213,10 @@ def unfit_for_dcf(f):
 
 def not_rated_reasons(unc, anc, f):
     """Why this row cannot carry a rating (empty = it can). Any one is enough: the
-    value range is Extreme; the fair value is the liquidation floor, not a going
-    concern; the primary model puts over 100% of its value in the terminal; or a
-    value-driving TTM field had no value because its quarters were not contiguous. The
-    recommendation and the composite are withheld (B1, E125); the pillars stay shown."""
+    value is under 10% of the price; the value range is Extreme; the fair value is the
+    liquidation floor, not a going concern; the primary model puts over 100% of its value
+    in the terminal; or a value-driving TTM field had no value because its quarters were
+    not contiguous. The recommendation and the composite are withheld (B1, E125); the pillars stay shown."""
     out = []
     if (unc or {}).get("rating") == "Extreme":
         out.append("uncertainty Extreme - the value range is too wide to rate")
@@ -1227,6 +1225,9 @@ def not_rated_reasons(unc, anc, f):
     y = (anc.ydcf if anc else None) or {}
     if young and y.get("floored"):
         out.append("fair value is the liquidation floor, not a going-concern value")
+    if anc and anc.value is not None and f.price and anc.value < STORY_VALUE_SHARE * f.price:
+        out.append(f"fair value ${anc.value:g} is {anc.value / f.price * 100:.0f}% of the price: the market "
+                   "prices a story these inputs do not contain - check growth and margin")
     share = (y.get("terminal_share_of_value_pct") if young
              else ((anc.dcf or {}).get("terminal_share_pct") if anc and method == "FCFF DCF"
                    else None))
@@ -2170,7 +2171,7 @@ def _priced_in(f, cap, gr, rf, ctype=CompanyType.STANDARD):
         # a pre-profit firm has no margin of its own for the forward model to hold
         rdcf = reverse_dcf(price=f.price, shares=f.shares_diluted, revenue=f.revenue, rev_1y=rev_1y,
                            total_debt=cap.debt_eff or None, cash=f.cash, wacc_val=cap.wacc,
-                           g=gr.g_stable, minority_interest=_nci(f),
+                           g=gr.g_stable, senior_claims=claims_before_common(f),
                            nonoperating_assets=_nonop(f),
                            tax=cap.tax, margin=tmargin, wacc_term=cap.wacc_term,
                            roic_term=gr.roic_term, market_cap=cap.mcap, margin_now=m_now,
@@ -2225,7 +2226,7 @@ def _quote_shares(f, cap):
     """The share count per-share values are divided by, in the QUOTE's unit. A
     depositary listing (one ADR = several ordinary shares) files ordinary shares while
     the price is per ADR; market cap / price recovers the ADR count."""
-    sh = f.shares_diluted
+    sh = share_count(f)
     if cap.mcap and f.price:
         implied = cap.mcap / f.price
         if not sh or abs(sh / implied - 1) > QUOTE_SHARES_TOLERANCE:
@@ -3157,7 +3158,7 @@ def _dcf_inputs(f, cap, gr, ctype, rf):
               growth_path=g_path, g_stable=gr.g_stable, sales_to_capital=s2c,
               tax_now=cap.tax, tax_marginal=_MARGINAL_TAX, wacc=cap.wacc,
               wacc_stable=max(cap.wacc_term, gr.g_stable + 0.01), roic_stable=gr.roic_term,
-              cash=f.cash, debt=cap.debt_eff, minority_interest=_nci(f),
+              cash=f.cash, debt=cap.debt_eff, senior_claims=claims_before_common(f),
               nonoperating_assets=_nonop(f),
               shares=_quote_shares(f, cap), margin_years=years, fade_start_cap=GROWTH_CAP,
               release_capital=cyc is None,
@@ -3407,11 +3408,9 @@ def _anchor(f, cap, fcff, gr, dil_rate, pv, pi, rf, ctype=CompanyType.STANDARD):
     # A primary value far below the price stays the anchor. Charge-laden EBIT, the
     # case the old "below 10% of price -> discard" guard caught, is now normalized
     # upstream (domain/one_time.py); swapping models on a low answer let TSLA's $30
-    # DCF be replaced by an $18 PEG. Damodaran reports the value and the gap.
-    if value is not None and f.price and value < 0.1 * f.price:
-        _add_flag(f, (f"{method} ${value} is under 10% of the price: the market prices a "
-                      f"story these inputs do not contain - check growth and margin"))
-    elif value is None and ctype is not CompanyType.YOUNG:
+    # DCF be replaced by an $18 PEG. The value and the gap are reported, and the row is
+    # NOT RATED under STORY_VALUE_SHARE (not_rated_reasons).
+    if value is None and ctype is not CompanyType.YOUNG:
         primary = (exret if ctype is CompanyType.FINANCIAL else dcf)
         model = "excess-return model" if ctype is CompanyType.FINANCIAL else "FCFF DCF"
         why = ("equity value <= 0 (reinvestment for the assumed growth exceeds what the "
@@ -3514,7 +3513,7 @@ def _young_company_anchor(f, cap, fcff, gr, dil_rate, pi, own_target=None):
     cyc = cycle_of(f)
     try:
         ydcf = young_dcf.evaluate(
-            f, g_stable=gr.g_stable, minority_interest=_nci(f), nonoperating_assets=_nonop(f),
+            f, g_stable=gr.g_stable, senior_claims=claims_before_common(f), nonoperating_assets=_nonop(f),
             wacc=cap.wacc,
             roic_term=gr.roic_term, invested_capital=cap.ic,
             debt_eff=cap.debt_eff, tax=cap.tax, target_margin=tmargin,

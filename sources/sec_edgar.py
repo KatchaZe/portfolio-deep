@@ -946,9 +946,20 @@ def _quarters(x, ladder, at):
     return _or(x.quarters(t, p) for t, p in _live_tags(x, ladder, at))
 
 
-def _latest_value(x, ladder, at):
-    e = next((e for e in (x.latest(t, p) for t, p in _live_tags(x, ladder, at)) if e), None)
+def _latest_shares(x, ladder, at):
+    """The newest share count. A 10-Q files two averages ending on the same day, the
+    quarter's and the year-to-date's; the quarter's is the nearer to today's count (HCA
+    2026-09-30: 217.2M against 222.2M over nine months of buybacks)."""
+    e = next((e for e in (_newest_shortest(x, t, p) for t, p in _live_tags(x, ladder, at)) if e), None)
     return e.get("val") if e else None
+
+
+def _newest_shortest(x, concept, prefer):
+    es = x.entries(concept, prefer)
+    if not es:
+        return None
+    end = max(e["end"] for e in es)
+    return min((e for e in es if e["end"] == end), key=lambda e: _span(e) if e.get("start") else 0)
 
 
 def _fresh(x, ladder, at):
@@ -1855,7 +1866,7 @@ FIELD_LADDERS = {
     # downstream; eps_annuals_dated pairs with a LOCAL-currency price and is not.
     "eps_gaap": (_ttm, (EPS_DILUTED, ("DilutedEarningsLossPerShare",
                                       ("USD/shares", "DKK/shares", "EUR/shares")))),
-    "shares_diluted": (_latest_value, tuple((t, SHARES) for t in (
+    "shares_diluted": (_latest_shares, tuple((t, SHARES) for t in (
         "WeightedAverageNumberOfDilutedSharesOutstanding", "AdjustedWeightedAverageShares",
         "WeightedAverageShares", "CommonStockSharesOutstanding"))),
     # The actual diluted count NET of buybacks, year by year. The SBC$/market-cap proxy
@@ -2276,6 +2287,129 @@ def _check_share_scale(x, out):
     return ["DATA[warn] " + out["shares_unknown_reason"]]
 
 
+# The count value per share is divided by. A weighted average lags a buyback or an issue
+# by half a quarter; the cover page carries the count a few weeks after the balance sheet.
+# current = cover-page shares + the dilution of options and RSUs (diluted - basic average).
+# Shares that convertible preferred would become are left out of that dilution: the
+# preferred itself is deducted (preferred_stock below).
+# A cover count far from the quarter's average is not used: it can hold restricted shares
+# that are forfeited unless a target is met (TSLA's 2025 award took the cover from 3,326M to
+# 3,752M in one quarter), a merger's shares before its revenue, or a split.
+COVER_AVERAGE_BAND = 0.05
+COVER_MAX_LAG_DAYS = 120
+SHARES_BASIC = "WeightedAverageNumberOfSharesOutstandingBasic"
+SHARES_DILUTED = "WeightedAverageNumberOfDilutedSharesOutstanding"
+SHARES_FROM_PREFERRED = "IncrementalCommonSharesAttributableToConversionOfPreferredStock"
+COVER_FAR = ("DATA[info] cover-page shares %sM (%s) are %+.1f%% from the quarter's average %sM "
+             "(restricted or contingent shares, a large issue or a merger): value per share "
+             "uses the quarter's diluted average")
+
+
+def _current_shares(x, out):
+    """(shares_current or None, flags). None whenever a leg is missing: the engine then
+    divides by shares_diluted."""
+    if x.foreign or not out.get("shares_diluted") or out.get("shares_scale_restated"):
+        return None, []
+    dil = _newest_shortest(x, SHARES_DILUTED, SHARES)
+    cov = cover_shares(x.dei)
+    if not dil or not dil.get("start") or not cov:
+        return None, []
+
+    def same_period(concept):
+        return next((e["val"] for e in x.entries(concept, SHARES)
+                     if (e.get("start"), e["end"]) == (dil["start"], dil["end"])), None)
+
+    basic = same_period(SHARES_BASIC)
+    if not basic or not 0 <= _days(dil["end"], cov[0]) <= COVER_MAX_LAG_DAYS:
+        return None, []
+    gap = cov[1] / basic - 1
+    if abs(gap) > COVER_AVERAGE_BAND:
+        return None, [COVER_FAR % (f"{cov[1]/1e6:,.1f}", cov[0], gap * 100, f"{basic/1e6:,.1f}")]
+    return cov[1] + max(0.0, dil["val"] - basic - (same_period(SHARES_FROM_PREFERRED) or 0.0)), []
+
+
+# Preferred stock is a claim ahead of the common shares, like debt and noncontrolling
+# interest: the higher of its carrying amount and its liquidation preference is deducted.
+# Permanent preferred sits in stockholders' equity (ORCL 4,954M at 2026-11-30), redeemable
+# preferred between debt and equity (CELH 1,760M at 2026-09-30).
+PREFERRED_BOOK = ("PreferredStockValue", "PreferredStockValueOutstanding",
+                  "PreferredStockIncludingAdditionalPaidInCapital")
+PREFERRED_LIQUIDATION = ("PreferredStockLiquidationPreferenceValue",)
+MEZZANINE_BOOK = ("TemporaryEquityCarryingAmountAttributableToParent",)
+MEZZANINE_LIQUIDATION = ("TemporaryEquityLiquidationPreference",)
+PREFERRED_TAGS = PREFERRED_BOOK + PREFERRED_LIQUIDATION + MEZZANINE_BOOK + MEZZANINE_LIQUIDATION
+PREFERRED_DIVIDENDS = ("PreferredStockDividendsIncomeStatementImpact",
+                       "PreferredStockDividendsAndOtherAdjustments", "DividendsPreferredStock")
+BALANCE_MATCH_DAYS = 10          # a balance on the newest balance sheet, never an older one
+PREFERRED_NOTE = ("preferred stock: %s deducted before the common shares (carrying %s, "
+                  "liquidation %s, balance sheet %s)")
+PREFERRED_UNREAD = ("DATA[warn] preferred stock: a preferred dividend of %s was booked to %s but no "
+                    "preferred balance on the %s balance sheet was read; nothing is deducted, so "
+                    "value per share may be too high")
+
+
+def preferred_dividend(x, day):
+    """(period end, amount) of a preferred dividend booked to the date `day`, or None."""
+    for tag in PREFERRED_DIVIDENDS:
+        e = _newest_shortest(x, tag, USD)
+        if e and e.get("val") and e["val"] > 0 and abs(_days(e["end"], day)) <= BALANCE_MATCH_DAYS:
+            return e["end"], e["val"]
+    return None
+
+
+def preferred_balance(x, day):
+    """[(carrying, liquidation or None)] of the preferred on the balance sheet of `day`,
+    permanent and redeemable. A temporary-equity line counts only when a liquidation
+    preference or a preferred dividend shows it is preferred: it can also be redeemable
+    common or a noncontrolling interest."""
+    legs = [_preferred_leg(x, day, PREFERRED_BOOK, PREFERRED_LIQUIDATION),
+            _preferred_leg(x, day, MEZZANINE_BOOK, MEZZANINE_LIQUIDATION)]
+    if legs[1] and legs[1][1] is None and not preferred_dividend(x, day):
+        legs[1] = None
+    return [leg for leg in legs if leg]
+
+
+def _preferred_leg(x, day, book_tags, liq_tags):
+    """(carrying on `day`, liquidation preference) or None. Some filers give the
+    liquidation line in the 10-K only: its ratio to the carrying amount of that date is
+    then applied to today's carrying amount, so preferred redeemed since is not counted."""
+    book, liq = {}, {}
+    for tags, out in ((book_tags, book), (liq_tags, liq)):
+        for t in reversed(tags):
+            out.update({d: v for d, v in x.instants(t).items() if v})
+    now = max((d for d in book if abs(_days(d, day)) <= BALANCE_MATCH_DAYS), default=None)
+    if now is None:
+        return None
+    both = max((d for d in liq if d in book and _recent(d, now) and d <= now), default=None)
+    return book[now], (book[now] * liq[both] / book[both] if both else None)
+
+
+def preferred_unread(cf):
+    """The balance-sheet date whose preferred stock companyfacts does not carry though a
+    preferred dividend was booked to it, or None. A filer can tag the balance per series
+    only, and companyfacts serves no per-series fact (CELH since its Series B, 2025-08)."""
+    x = _Xbrl(cf.get("facts") or {})
+    assets = x.latest("Assets")
+    day = assets and assets["end"]
+    return day if day and not preferred_balance(x, day) and preferred_dividend(x, day) else None
+
+
+def _preferred(x, at):
+    """(preferred_stock or None, flags)."""
+    assets = x.latest("Assets")
+    day = assets["end"] if assets and _recent(assets["end"], at.ref_end) else at.ref_end
+    if not day:
+        return None, []
+    legs = preferred_balance(x, day)
+    if legs:
+        value = sum(max(b, l or 0.0) for b, l in legs)
+        return value, [PREFERRED_NOTE % (_fmt_m(value), _fmt_m(sum(b for b, _ in legs)),
+                                         _fmt_m(sum(l or 0.0 for _, l in legs)) if any(l for _, l in legs)
+                                         else "not filed", day)]
+    div = preferred_dividend(x, day)
+    return None, ([PREFERRED_UNREAD % (_fmt_m(div[1]), div[0], day)] if div else [])
+
+
 def _opex_line_sums(get):
     """Cumulative sums of the listed opex lines for one period (`get(concept)` -> value or
     None): SG&A (the total, else its two parts) + R&D, then each further line added in
@@ -2365,7 +2499,8 @@ def _gain_annuals(x, at, op_dated, rev_dated):
 # cover sits in the firm's cash and securities: it is taken out of cash on the same
 # balance-sheet date. MELI FY2025: funds payable to customers 13,029M, restricted cash
 # 9,867M -> 3,162M out of cash and short-term investments 6,299M.
-# Filers tag these lines in their own namespace, so every namespace is read by name.
+# The lines sit in us-gaap, srt (MELI: srt:PayablesToCustomers) or the filer's own
+# namespace, so every namespace companyfacts serves is read by name.
 CLIENT_FUNDS_LIABILITY = re.compile(
     r"^(FundsPayableToCustomers|FundsPayableAndAmountsDueToCustomers|PayablesToCustomers"
     r"|CustomerFundsObligations?|ClientFundsObligations?|FundsPayableToUsers)(Current|Noncurrent)?$")
@@ -2547,6 +2682,9 @@ def _extract(x, splits, cash_excludes_securities):
     out["prior_fallbacks"] = sorted(at.prior_fallbacks)
     out["nonop_source"] = at.nonop_source
     out["xbrl_flags"] += _check_share_scale(x, out)
+    out["shares_current"], flags = _current_shares(x, out)
+    out["preferred_stock"], pref = _preferred(x, at)
+    out["xbrl_flags"] += flags + pref
     _window_charge_ttm(out)
     return out
 
@@ -2769,7 +2907,8 @@ POPULATED = (
     "rnd_annuals", "operating_income_annuals",
     "equity_prior", "total_debt_prior", "cash_prior",
     "acquisitions_net", "intangible_amortization", "deferred_revenue", "deferred_revenue_prior",
-    "operating_leases", "operating_leases_prior", "minority_interest",
+    "operating_leases", "operating_leases_prior", "minority_interest", "preferred_stock",
+    "shares_current",                # a COUNT, never FX-converted
     "nonop_investments_to_assets",   # a RATIO of two same-currency lines, never FX-converted
     "sbc",
     "shares_diluted_annuals",        # a COUNT, never FX-converted

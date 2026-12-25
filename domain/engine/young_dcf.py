@@ -40,6 +40,8 @@ flagged as an assumption, and Monte-Carlo'd +/- 6pp.
 import random
 import statistics
 
+from domain.facts import share_count
+
 # Sales-to-capital is a ratio of two filed numbers, but a near-zero invested
 # capital sends it to infinity. Two-sided band, and a bind is always reported —
 # never a silent clamp (this file exists because of silent clamps).
@@ -301,7 +303,7 @@ def _held_to_industry(s2c, label, industry):
 def evaluate(f, *, g_stable, wacc, roic_term, invested_capital, debt_eff, tax,
              target_margin, target_margin_label, annual_dilution, fcff,
              growth_fallback, target_margin_anchored=False, wacc_stable=None,
-             tax_terminal=None, industry_s2c=None, growth_rows=None, minority_interest=0.0,
+             tax_terminal=None, industry_s2c=None, growth_rows=None, senior_claims=0.0,
              margin_cap=None, margin_year=MARGIN_YEAR_DEFAULT, nonoperating_assets=0.0):
     """Value a pre-profit company from a FinancialFacts. Returns a dict ready to
     hang off the Valuation, or None when the inputs cannot support a valuation.
@@ -343,11 +345,12 @@ def evaluate(f, *, g_stable, wacc, roic_term, invested_capital, debt_eff, tax,
         cur_margin, target_margin = min(cur_margin, margin_cap), min(target_margin, margin_cap)
     p_surv, p_why = survival_probability(f.cash, f.cfo, fcff, f.revenue)
     # liquidation floor: operations worth nothing, cash (and cross holdings, E4) net of
-    # debt is what is left. Noncontrolling interest is a claim ahead of the common
-    # equity, like debt.
-    nci = minority_interest or 0.0
+    # debt is what is left. Noncontrolling interest and preferred stock are claims ahead
+    # of the common equity, like debt.
+    senior = senior_claims or 0.0
+    shares = share_count(f)
     liquid = (f.cash or 0) + (nonoperating_assets or 0.0)
-    distress = max(0.0, liquid - (debt_eff or 0) - nci) / f.shares_diluted
+    distress = max(0.0, liquid - (debt_eff or 0) - senior) / shares
 
     d = {"current_revenue": f.revenue, "g_high": g_high, "g_stable": g_stable, "horizon": 10,
          "margin_year": max(1, min(10, int(margin_year or MARGIN_YEAR_DEFAULT))),
@@ -355,7 +358,7 @@ def evaluate(f, *, g_stable, wacc, roic_term, invested_capital, debt_eff, tax,
          "sales_to_capital": s2c, "tax": tax, "wacc": wacc, "roic_stable": roic_term,
          "wacc_stable": wacc_stable or wacc,
          "tax_terminal": tax if tax_terminal is None else tax_terminal,
-         "net_debt": (debt_eff or 0) - liquid + nci, "shares": f.shares_diluted,
+         "net_debt": (debt_eff or 0) - liquid + senior, "shares": shares,
          # The margins are GAAP, so stock-based pay is already an expense in every
          # projected year. Growing the share count as well charged it twice (-39% at
          # 5%/yr over 10 years); the rate stays in `inputs` as a disclosure only.

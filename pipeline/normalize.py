@@ -17,7 +17,7 @@ _MONEY = ("revenue", "operating_income", "net_income", "total_debt", "cash",
           "cfo", "total_assets", "receivables", "interest_expense", "rnd_expense",
           "equity_prior", "total_debt_prior", "cash_prior",
           "acquisitions_net", "intangible_amortization", "deferred_revenue", "deferred_revenue_prior",
-          "operating_leases", "operating_leases_prior", "minority_interest",
+          "operating_leases", "operating_leases_prior", "minority_interest", "preferred_stock",
           "sbc",
           "impairment_ttm", "restructuring_ttm", "acquired_iprd_ttm", "gain_ttm", "operating_income_gaap",
           "receivables_prior", "inventory", "inventory_prior",
@@ -188,6 +188,7 @@ def _resolve_shares(ff):
             f"{mcap/1e9:.0f}B (implied ratio {ratio:.2f}x - ADR or unadjusted split); "
             f"using the market-cap-derived count")
         ff.set("shares_diluted", round(derived), "derived (market cap / price, SEC count rejected)")
+        ff.shares_current = None            # the same filed unit that was just rejected
 
 
 def _cagr_over(annuals, yrs):

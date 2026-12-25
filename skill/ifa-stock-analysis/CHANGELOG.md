@@ -1,3 +1,9 @@
+# v9.0 build 2026-12-25b (engine copy rebuilt: review round 2, the equity bridge)
+
+- Preferred stock (the higher of carrying amount and liquidation preference) is deducted before the common shares, beside noncontrolling interest.
+- Value per share is divided by the cover-page share count + option and RSU dilution, not by a year-to-date average; the quarter's diluted average stays when the cover is more than 5% from it.
+- A fair value under 10% of the price is NOT RATED (it was SELL / AVOID).
+
 # v9.0 build 2026-12-25a (engine copy rebuilt: review round 1, no fair value or rating moves)
 - `roic_adj_pct` is the ROIC the spread is measured on for every company, R&D or not (TSM printed 55.9% beside a
   spread built from 44.7%).

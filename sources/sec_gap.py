@@ -13,7 +13,10 @@ with NO dimensions (the consolidated figures companyfacts publishes), and append
 in companyfacts' own shape, so sec_edgar.extract runs unchanged. The result carries
 `_sec_gap` = {form, filed, period, accn, read, facts | error} for the flags.
 
-Pure parts (latest_filing, gap, parse_facts, merge) are separated from the fetch.
+The same instance is read for one more thing companyfacts leaves out: a preferred stock
+balance tagged per series only (_fill_preferred).
+
+Pure parts (latest_filing, gap, parse_facts, class_sums, merge) are separated from the fetch.
 """
 import copy
 import json
@@ -148,24 +151,29 @@ def _units(root):
 
 def _contexts(root):
     """{id: (start or None, end)} for contexts with NO dimensions."""
+    return {i: (start, end) for i, (start, end, dims) in _all_contexts(root).items() if not dims}
+
+
+def _all_contexts(root):
+    """{id: (start or None, end, [(axis, member)])}."""
     out = {}
     for c in root:
         if _local(c.tag) != "context":
             continue
         start = end = instant = None
-        dims = False
+        dims = []
         for el in c.iter():
             name = _local(el.tag)
             if name in ("explicitMember", "typedMember"):
-                dims = True
+                dims.append((el.get("dimension") or "", (el.text or "").strip()))
             elif name == "startDate":
                 start = (el.text or "").strip()
             elif name == "endDate":
                 end = (el.text or "").strip()
             elif name == "instant":
                 instant = (el.text or "").strip()
-        if not dims and (end or instant):
-            out[c.get("id")] = (start, end or instant)
+        if end or instant:
+            out[c.get("id")] = (start, end or instant, dims)
     return out
 
 
@@ -205,18 +213,56 @@ def parse_facts(xml_bytes, accn, form, filed):
     return out
 
 
-def merge(cf, patch, info):
-    """A copy of companyfacts with the patch's entries appended, marked `_sec_gap`
-    (the newest filling; `filled` lists every accession read so far)."""
-    out = copy.deepcopy(cf)
+def _append(cf, patch):
+    """(a copy of companyfacts with the patch's entries added, how many)."""
+    out, n = copy.deepcopy(cf), 0
     facts = out.setdefault("facts", {})
-    n = 0
     for ns, concepts in patch.items():
         for concept, node in concepts.items():
             dst = facts.setdefault(ns, {}).setdefault(concept, {"units": {}})
             for unit, arr in node["units"].items():
                 dst.setdefault("units", {}).setdefault(unit, []).extend(arr)
                 n += len(arr)
+    return out, n
+
+
+CLASS_AXIS = "StatementClassOfStockAxis"
+
+
+def class_sums(xml_bytes, concepts, day, accn, form, filed):
+    """{"us-gaap": {concept: ...}} in companyfacts' shape: each concept's balance on `day`
+    summed over the members of the class-of-stock axis. Facts with a second dimension are
+    left out (the same balance cut another way), and so is a member that equals the sum of
+    the others (a filer's own subtotal)."""
+    root = ET.fromstring(xml_bytes)
+    units, ctx = _units(root), _all_contexts(root)
+    found = {}
+    for el in root:
+        concept, c = _local(el.tag), ctx.get(el.get("contextRef"))
+        unit = units.get(el.get("unitRef"))
+        if concept not in concepts or not c or c[0] or c[1] != day or not unit:
+            continue
+        if _ns(el.tag.split("}")[0]) != "us-gaap" or len(c[2]) != 1 \
+                or c[2][0][0].rsplit(":", 1)[-1] != CLASS_AXIS:
+            continue
+        try:
+            found.setdefault((concept, unit), {})[c[2][0][1]] = float((el.text or "").strip())
+        except ValueError:
+            continue
+    out = {}
+    for (concept, unit), by_member in found.items():
+        vals = sorted(by_member.values())
+        if len(vals) > 2 and abs(vals[-1] - sum(vals[:-1])) <= 1:
+            vals = vals[:-1]
+        out.setdefault("us-gaap", {}).setdefault(concept, {"units": {}})["units"][unit] = [
+            {"end": day, "val": sum(vals), "accn": accn, "form": form, "filed": filed}]
+    return out
+
+
+def merge(cf, patch, info):
+    """A copy of companyfacts with the patch's entries appended, marked `_sec_gap`
+    (the newest filling; `filled` lists every accession read so far)."""
+    out, n = _append(cf, patch)
     prev = cf.get("_sec_gap") or {}
     if prev.get("read") is False:               # an earlier filing stays unread: say so
         out["_sec_gap"] = dict(prev, filled=list(prev.get("filled") or []) + [info["accn"]])
@@ -308,6 +354,7 @@ def complete(cik, cf, user_agent, cache_dir=None, requests_mod=None, timeout=30,
     for g in gaps(sub, cf):                     # oldest first: the newest wins `_sec_gap`
         out = _fill(cik10, out, g, headers, cache_dir, requests_mod, timeout, throttle)
     out = _confirm_used(out)
+    out = _fill_preferred(cik10, out, latest_filing(sub), headers, cache_dir, requests_mod, timeout, throttle)
     if latest_filing(sub):
         out["_latest_filed"] = latest_filing(sub)["filed"]
     if sic_of(sub):
@@ -338,29 +385,55 @@ def _confirm_used(cf):
     return out
 
 
+def _fetch_instance(cik10, g, headers, requests_mod, timeout, throttle):
+    """The bytes of a filing's XBRL instance; raises when there is none."""
+    if throttle:
+        throttle()
+    url = _instance_url(int(cik10), g["accn"], g["primary"], requests_mod, headers, timeout)
+    if not url:
+        raise ValueError("no XBRL instance in the filing")
+    if throttle:
+        throttle()
+    r = requests_mod.get(url, headers=headers, timeout=timeout)
+    if getattr(r, "status_code", 200) == 404 and g["primary"]:
+        # the "<primary>_htm.xml" name is a convention, not a rule (York Space
+        # Systems' 10-K, live 2026-10-23): look the instance up in the index
+        url = _instance_url(int(cik10), g["accn"], "", requests_mod, headers, timeout)
+        if not url:
+            raise ValueError("no XBRL instance in the filing index")
+        r = requests_mod.get(url, headers=headers, timeout=timeout)
+    r.raise_for_status()
+    return r.content
+
+
+def _fill_preferred(cik10, cf, g, headers, cache_dir, requests_mod, timeout, throttle):
+    """companyfacts with a per-series preferred balance added as its total. Unchanged when
+    there is none to read or the read fails; sec_edgar then flags the unread balance."""
+    from sources import sec_edgar
+    day = sec_edgar.preferred_unread(cf)
+    if not day or not g:
+        return cf
+    path = os.path.join(cache_dir, "sec_gap", f"preferred_{g['accn']}.json") if cache_dir else None
+    patch = _cached_json(path, None)            # a filing never changes
+    if patch is None:
+        try:
+            xml = _fetch_instance(cik10, g, headers, requests_mod, timeout, throttle)
+            patch = class_sums(xml, sec_edgar.PREFERRED_TAGS, day, g["accn"], g["form"], g["filed"])
+        except Exception as e:
+            log.warning("%s preferred stock in %s not read: %s", cik10, g["accn"], e)
+            return cf
+        _write(path, patch)
+    return _append(cf, patch)[0]
+
+
 def _fill(cik10, cf, g, headers, cache_dir, requests_mod, timeout, throttle):
     info = {k: g[k] for k in ("form", "filed", "period", "accn")}
     patch_path = os.path.join(cache_dir, "sec_gap", f"facts_{g['accn']}.json") if cache_dir else None
     patch = _cached_json(patch_path, None)      # a filing never changes
     if patch is None:
         try:
-            if throttle:
-                throttle()
-            url = _instance_url(int(cik10), g["accn"], g["primary"], requests_mod, headers, timeout)
-            if not url:
-                raise ValueError("no XBRL instance in the filing")
-            if throttle:
-                throttle()
-            r = requests_mod.get(url, headers=headers, timeout=timeout)
-            if getattr(r, "status_code", 200) == 404 and g["primary"]:
-                # the "<primary>_htm.xml" name is a convention, not a rule (York Space
-                # Systems' 10-K, live 2026-10-23): look the instance up in the index
-                url = _instance_url(int(cik10), g["accn"], "", requests_mod, headers, timeout)
-                if not url:
-                    raise ValueError("no XBRL instance in the filing index")
-                r = requests_mod.get(url, headers=headers, timeout=timeout)
-            r.raise_for_status()
-            patch = parse_facts(r.content, g["accn"], g["form"], g["filed"])
+            xml = _fetch_instance(cik10, g, headers, requests_mod, timeout, throttle)
+            patch = parse_facts(xml, g["accn"], g["form"], g["filed"])
             if not patch:
                 raise ValueError("instance has no us-gaap/ifrs facts")
             _write(patch_path, patch)

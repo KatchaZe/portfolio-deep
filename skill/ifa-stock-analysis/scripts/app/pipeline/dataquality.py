@@ -327,7 +327,8 @@ FALLBACK_CLEARS = ("cfo", "total_assets", "interest_expense", "rnd_expense",
                    "receivables", "receivables_prior", "inventory", "inventory_prior",
                    "accounts_payable", "accounts_payable_prior", "deferred_revenue",
                    "deferred_revenue_prior", "equity_prior", "cash_prior", "total_debt_prior",
-                   "operating_leases", "operating_leases_prior", "minority_interest", "acquisitions_net",
+                   "operating_leases", "operating_leases_prior", "minority_interest", "preferred_stock", "acquisitions_net",
+                   "shares_current",
                    "intangible_amortization",
                    "impairment_ttm", "restructuring_ttm", "acquired_iprd_ttm", "gain_ttm")
 # The fields above that carry a CURRENCY, derived from the unit contract so the two

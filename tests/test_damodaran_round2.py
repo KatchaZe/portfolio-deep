@@ -267,8 +267,10 @@ def test_broken_dcf_is_not_the_anchor():
     # the old guard swapped to the earnings paths, which handed TSLA an $18 PEG in place
     # of its $30 DCF; charge-laden EBIT is now normalized upstream instead
     check(v.anchor_method == "FCFF DCF" and v.anchor_value == v.fv_dcf
-          and any("under 10% of the price" in x for x in v.flags),
-          "the DCF is the anchor and the card says the price holds a story", v.anchor_method)
+          and v.recommendation == E.NOT_RATED
+          and any(x.startswith("NOT RATED: fair value") and "the market prices a story" in x for x in v.flags),
+          "the DCF is the anchor, the row is NOT RATED and the card says the price holds a story",
+          f"{v.anchor_method} {v.recommendation}")
     neg = E.DeepV82Engine().evaluate(_operating(total_debt=150e9), rf=RF)  # equity < 0
     check(neg.fv_dcf is None and any("equity value <= 0" in x for x in neg.flags),
           "a negative equity value is named, not hidden", str(neg.fv_dcf))

@@ -73,7 +73,7 @@ def frames_cy(end, tags=None):
 
 FY_HIST = 5                      # fiscal years a stored point keeps (FY0..FY-4)
 # the balance-sheet legs of EV (domain/relative.point), kept so the row can be checked leg by leg
-EV_LEGS = ("total_debt", "operating_leases", "cash", "minority_interest")
+EV_LEGS = ("total_debt", "operating_leases", "cash", "minority_interest", "preferred_stock")
 
 
 def fy_snapshot(rev_dated, gp_dated=None, cost_dated=None, oi_dated=None, as_of=None, tags=None):

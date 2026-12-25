@@ -91,7 +91,7 @@ def point(sym, x, price, price_date, today, market_cap=None, shares=None, check_
         return None, f"latest filing {end or 'unknown'} older than 6 months"
     if not price or price <= 0 or not price_date:
         return None, "no T-1 close"
-    shares = shares or x.get("shares_diluted")
+    shares = shares or x.get("shares_current") or x.get("shares_diluted")
     mcap = market_cap or (price * shares if shares else None)
     if not mcap or mcap <= 0:
         return None, x.get("shares_unknown_reason") or "no share count"
@@ -99,8 +99,9 @@ def point(sym, x, price, price_date, today, market_cap=None, shares=None, check_
     if why:
         return None, why
     debt = (x.get("total_debt") or 0) + (x.get("operating_leases") or 0)
-    # noncontrolling interest is a claim on the consolidated firm, like debt
-    ev = mcap + debt - (x.get("cash") or 0) + (x.get("minority_interest") or 0)
+    # noncontrolling interest and preferred stock are claims ahead of the common, like debt
+    ev = (mcap + debt - (x.get("cash") or 0) + (x.get("minority_interest") or 0)
+          + (x.get("preferred_stock") or 0))
     if ev <= 0:
         return None, "enterprise value not positive (cash above market cap + debt)"
     margin = oi / rev

@@ -499,11 +499,11 @@ def test_nci_deducted():
               g_stable=0.0, sales_to_capital=2.0, tax_now=0.0, tax_marginal=0.0,
               wacc=0.10, wacc_stable=0.10, roic_stable=0.10, cash=10.0, debt=30.0,
               shares=1.0, growth_path=[0.0] * 5)
-    out = fcff_dcf.value(**kw, minority_interest=8.0)
+    out = fcff_dcf.value(**kw, senior_claims=8.0)
     firm = out["firm_value"]
     assert abs(firm - 1000.0) < 1, firm            # 100/yr forever at 10%, scaled x10
     assert abs(out["equity_value"] - (firm + 10 - 30 - 8)) < 1, out["equity_value"]
-    small = fcff_dcf.value(**dict(kw, revenue=100.0), minority_interest=8.0)
+    small = fcff_dcf.value(**dict(kw, revenue=100.0), senior_claims=8.0)
     assert abs(small["equity_value"] - 72.0) < 0.5, small["equity_value"]
     # young-company leg: NCI sits in net debt and in the distress floor
     d = dict(current_revenue=100.0, g_high=0.0, g_stable=0.0, horizon=10, current_margin=0.1,
@@ -531,7 +531,7 @@ def test_nci_absent_no_change():
               g_stable=0.02, sales_to_capital=2.0, tax_now=0.2, tax_marginal=0.25,
               wacc=0.09, wacc_stable=0.08, roic_stable=0.12, cash=10.0, debt=30.0,
               shares=3.0)
-    assert fcff_dcf.value(**kw) == fcff_dcf.value(**kw, minority_interest=0.0)
+    assert fcff_dcf.value(**kw) == fcff_dcf.value(**kw, senior_claims=0.0)
     a = E.DeepV82Engine().evaluate(_op_facts(), rf=0.045)
     b = E.DeepV82Engine().evaluate(_op_facts(minority_interest=None), rf=0.045)
     assert a.dcf == b.dcf and a.anchor_value == b.anchor_value

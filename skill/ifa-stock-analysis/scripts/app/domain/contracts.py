@@ -83,6 +83,7 @@ CLOCK = {
     "total_debt": INSTANT, "cash": INSTANT, "equity": INSTANT, "total_assets": INSTANT,
     "receivables": INSTANT, "inventory": INSTANT, "accounts_payable": INSTANT,
     "operating_leases": INSTANT, "deferred_revenue": INSTANT, "shares_diluted": INSTANT,
+    "shares_current": INSTANT, "preferred_stock": INSTANT,
     "equity_prior": INSTANT, "cash_prior": INSTANT, "total_debt_prior": INSTANT,
     "receivables_prior": INSTANT, "inventory_prior": INSTANT,
     "accounts_payable_prior": INSTANT, "operating_leases_prior": INSTANT,
@@ -154,6 +155,7 @@ UNIT = {
     "equity_prior": MONEY, "cash_prior": MONEY, "total_debt_prior": MONEY,
     "receivables_prior": MONEY, "inventory_prior": MONEY, "accounts_payable_prior": MONEY,
     "operating_leases_prior": MONEY, "deferred_revenue_prior": MONEY, "minority_interest": MONEY,
+    "preferred_stock": MONEY,
     "revenue_annuals": MONEY, "operating_income_annuals": MONEY, "rnd_annuals": MONEY,
     "revenue_annuals_dated": MONEY, "operating_income_annuals_dated": MONEY,
     "cfo_annuals_dated": MONEY, "capex_annuals_dated": MONEY,
@@ -166,7 +168,7 @@ UNIT = {
     "impairment_quarters": MONEY, "restructuring_quarters": MONEY,
     "acquired_iprd_quarters": MONEY, "gain_quarters": MONEY,
     # share counts — deliberately NOT converted
-    "shares_diluted": SHARES, "shares_diluted_annuals": SHARES,
+    "shares_diluted": SHARES, "shares_current": SHARES, "shares_diluted_annuals": SHARES,
     # per-share — money over shares; converting one leg would break the ratio
     "price": PER_SHARE, "eps_gaap": PER_SHARE, "dividend_ps": PER_SHARE,
     "forward_eps": PER_SHARE, "forward_eps_raw": PER_SHARE, "forward_eps_low": PER_SHARE,
@@ -249,6 +251,7 @@ PANEL_CLOCK = {
     "revenue_ttm": TTM, "ebit_ttm": TTM, "net_income_ttm": TTM, "op_margin_ttm": TTM,
     "addback": TTM, "price": SPOT, "ev": SPOT, "market_cap": SPOT,
     "total_debt": INSTANT, "operating_leases": INSTANT, "cash": INSTANT, "minority_interest": INSTANT,
+    "preferred_stock": INSTANT,
     "ev_sales": TTM, "ev_ebit": TTM, "pe": TTM,
     # each company's own fiscal years, joined by date
     "fy0": FY_DATED, "fy1": FY_DATED, "fy3": FY_DATED, "fy_hist": FY_DATED,
@@ -292,7 +295,7 @@ PANEL_UNIT = {
     "revenue_ttm": MONEY, "ebit_ttm": MONEY, "net_income_ttm": MONEY, "ev": MONEY,
     "market_cap": MONEY, "revenue": MONEY, "gross_profit": MONEY, "operating_income": MONEY,
     "total_debt": MONEY, "operating_leases": MONEY, "cash": MONEY, "minority_interest": MONEY,
-    "price": PER_SHARE,
+    "preferred_stock": MONEY, "price": PER_SHARE,
     "addback": RATIO, "op_margin_ttm": RATIO, "growth_fy": RATIO, "cagr3_fy": RATIO,
     "gross_margin_fy": RATIO, "ev_sales": RATIO, "ev_ebit": RATIO, "pe": RATIO,
     "target_share": RATIO, "top5_share": RATIO, "hhi": RATIO, "coverage": RATIO,

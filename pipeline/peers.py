@@ -26,6 +26,7 @@ import config
 from types import SimpleNamespace
 
 from domain import moat_trend, one_time, peer_panel, relative, pricing
+from domain.facts import claims_before_common, share_count
 from pipeline import batch, lastgood
 from pipeline.cik import resolve_cik
 from sources import fmp, sec_edgar, sec_gap, stooq, yahoo
@@ -491,7 +492,7 @@ class Universe:
         if not m or not target:
             return None
         out = relative.industry_implied(target, m["ev_sales"], m["margin"], net_debt,
-                                        f.shares_diluted)
+                                        share_count(f))
         return dict(out, industry=industry, basis=basis, n=m["n"], as_of=self.as_of)
 
 
@@ -505,15 +506,15 @@ def _target(f, today):
     """(point, net_debt, why) for the target from its CURRENT facts."""
     x = {k: getattr(f, k, None) for k in ("currency", "revenue", "operating_income",
                                           "total_debt", "operating_leases", "cash",
-                                          "minority_interest",
+                                          "minority_interest", "preferred_stock",
                                           "revenue_annuals_dated", "shares_diluted")}
     # normalize._resolve_shares already put the count in the price's unit (ADRs), so
     # the target is valued exactly like a peer: price x diluted shares
     tp, why = relative.point(f.ticker, x, f.price, today.isoformat(), today,
-                             shares=f.shares_diluted, check_base=False, need_growth=False,
+                             shares=share_count(f), check_base=False, need_growth=False,
                              margin_floor=False)
     net_debt = ((f.total_debt or 0) + (f.operating_leases or 0) - (f.cash or 0)
-                + (getattr(f, "minority_interest", None) or 0))
+                + claims_before_common(f))
     return tp, net_debt, why
 
 
@@ -587,7 +588,7 @@ def relative_value(f, fmp_key, today, prev=None, budget=None, memo=None, univers
     if tp is None:
         block["target_excluded"] = t_why
     elif model is not None:
-        block.update(relative.implied(model, tp, net_debt, f.shares_diluted))
+        block.update(relative.implied(model, tp, net_debt, share_count(f)))
     return block, calls
 
 
