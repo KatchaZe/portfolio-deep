@@ -3372,8 +3372,14 @@ def _young_priced_in(f, pi, anc, gr):
 
 
 def _excess_return(f, cap, gr):
-    """Excess-return value of a bank or insurer (domain/engine/financial.py)."""
-    out = financial_mod.value(book_equity=f.equity, roe=cap.roic_used, ke=cap.ke,
+    """Excess-return value of a bank or insurer (domain/engine/financial.py), on the common
+    shareholder's book: preferred stock inside stockholders' equity is taken out. ROE stays
+    on total equity, which reads low by what the preferred earns above its dividend."""
+    beside = getattr(f, "capital_beside_equity", None)
+    beside = getattr(f, "minority_interest", None) or 0.0 if beside is None else beside
+    preferred_inside = max(0.0, claims_before_common(f) - beside)
+    book = f.equity - preferred_inside if f.equity is not None else None
+    out = financial_mod.value(book_equity=book, roe=cap.roic_used, ke=cap.ke,
                               g_high=gr.growth, g_stable=gr.g_stable,
                               shares=_quote_shares(f, cap))
     if out:

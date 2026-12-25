@@ -29,7 +29,7 @@ def _company(cik, roic, new_return, first=2009, last=2025, growth=0.10, stop=Non
         d = f"{y}-12-31"
         oi.append([d, nopat / (1 - M.TAX)])
         ic[d] = {"equity": cap, "cash": 0.0, "debt": 0.0}
-    return {"cik": cik, "name": str(cik), "oi": oi, "ic": ic}
+    return {"cik": cik, "name": str(cik), "oi": oi, "ic": ic, "last": oi[-1][0]}
 
 
 def test_the_market_cost_of_capital_is_damodarans():
@@ -55,20 +55,60 @@ def test_return_on_new_capital_in_years_8_to_10():
 def test_what_has_no_reading_is_counted_not_dropped():
     gone = M.observations(_company(2, .30, .12, stop=2018), last_fy=2023)
     check([o.get("why") for o in gone] == [M.GONE], "bought or failed in year five", str(gone))
+    quiet = dict(_company(2, .30, .12, stop=2018), last="2025-12-31")
+    check([o["why"] for o in M.observations(quiet, last_fy=2023)] == [M.UNTAGGED],
+          "still filing, only the operating income tag is gone: not a failure")
     flat = M.observations(_company(3, .30, .12, last=2023, growth=0.001), last_fy=2023)
-    check([o.get("why") for o in flat] == ["capital did not grow"], "no new capital, no return on it", str(flat))
+    check([o.get("why") for o in flat] == [M.FREE], "profit up without new capital", str(flat))
+    shrunk = _company(3, .30, .12, last=2023, growth=0.001)
+    shrunk["oi"] = [[d, v if d < "2023" else v * .8] for d, v in shrunk["oi"]]
+    check([o.get("why") for o in M.observations(shrunk, last_fy=2023)] == [M.IDLE], "neither grew")
     loss = _company(4, .30, .12, last=2023)
     loss["oi"] = [[d, v if d < "2018" else -50.0] for d, v in loss["oi"]]
     check([o.get("why") for o in M.observations(loss, last_fy=2023)] == [M.LOSS], "a loss by year seven")
 
 
-def test_the_cap_is_the_median_and_the_strict_median_counts_failures():
+def test_a_52_53_week_year_is_one_year():
+    row = _company(5, .30, .12, last=2023)
+    ends = {"2009": "2010-01-03", "2010": "2011-01-02", "2011": "2012-01-01", "2015": "2016-01-03",
+            "2016": "2017-01-01", "2020": "2021-01-03", "2021": "2022-01-02", "2022": "2023-01-01"}
+    move = lambda d: ends.get(d[:4], d)                                    # noqa: E731
+    jnj = dict(row, oi=[[move(d), v] for d, v in row["oi"]], ic={move(d): c for d, c in row["ic"].items()})
+    a, b = M.observations(row, last_fy=2023), M.observations(jnj, last_fy=2023)
+    check(len(b) == 1 and a[0]["excess"] == b[0]["excess"], "JNJ's calendar reads like a December one", f"{a} {b}")
+    check(M.fiscal_year("2026-01-25") == 2026 and M.fiscal_year("2023-01-01") == 2022, "NVDA's January year end stays")
+
+
+def test_research_is_capital_as_in_the_terminal_roic():
+    row = _company(6, .30, .30, last=2023)
+    row["rnd"] = [[d, 60.0 * 1.10 ** i] for i, (d, _) in enumerate(row["oi"])]
+    plain = M.observations(dict(row, rnd=[]), last_fy=2023)[0]["excess"]
+    full = M.observations(row, last_fy=2023)[0]["excess"]
+    check(full < plain, "a dollar of R&D is a dollar of capital: a lower return on it", f"{plain:.3f} {full:.3f}")
+
+
+def test_the_side_readings():
+    obs = M.observations(_company(7, .30, .12, last=2023), last_fy=2023)
+    s = M.summarize(obs, draws=20)["wide"]
+    check(abs(s["class_as_one_company"] - s["median"]) < 1e-3 and s["capital_grew_15pct"] == s["median"],
+          "one company: every reading is its own", str(s))
+    check(s["capital_a_year_earlier"] > s["median"], "capital a year earlier was smaller: the return reads higher")
+    mix = [{"cik": i, "class": "wide", "year": 2013, "excess": e, "hurdle": .08, "gain": (e + .08) * g * 100,
+            "spent": g * 100, "growth": g} for i, (e, g) in enumerate(((.02, .30), (.03, .40), (.90, .06)))]
+    s = M.summarize(mix, draws=20)["wide"]
+    check(s["median"] == .03 and s["capital_grew_15pct"] == .025, "the 98% return on almost no capital is set apart",
+          str(s))
+
+
+def test_the_cap_is_the_median_and_the_bounds_count_what_has_no_reading():
     obs = [{"cik": i, "class": "wide", "year": 2013, "excess": e} for i, e in enumerate((.01, .03, .08))]
     s = M.summarize(obs, draws=50)["wide"]
     check(s["median"] == .03 and s["cap"] == .03 and s["companies"] == 3, "median of three", str(s))
     obs += [{"cik": 10 + i, "class": "wide", "year": 2013, "why": w} for i, w in enumerate((M.GONE, M.LOSS))]
     s = M.summarize(obs, draws=50)["wide"]
-    check(s["median"] == .03 and s["strict_median"] == .01, "two failures below: 1%", str(s))
+    check(s["median"] == .03 and s["low_bound"] == .01 and s["high_bound"] == .03, "two failures below: 1%", str(s))
+    s = M.summarize(obs[:3] + [{"cik": 20 + i, "class": "wide", "year": 2013, "why": M.FREE} for i in range(2)], draws=50)
+    check(s["wide"]["high_bound"] == .08 and s["wide"]["cap"] == .03, "two that needed no capital above: 8%")
     neg = M.summarize([{"cik": 1, "class": "narrow", "year": 2013, "excess": -.02}], draws=10)
     check(neg["narrow"]["cap"] == 0.0 and neg["wide"]["cap"] is None, "floor 0; no reading, no number")
 

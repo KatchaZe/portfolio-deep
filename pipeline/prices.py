@@ -38,6 +38,7 @@ REMOTE_CACHE_NAME = "risk_cache.json"   # Drive-shared copy: one machine pays th
 _last_remote_pull = 0.0                 # FMP quota, every instance reuses it
 _remote_cache = {}                      # what the last pull returned, any day's
 REMOTE_PULL_MIN_SECS = 60
+STALE_TIER = "yahoo-cache-stale"        # _fetch_one's last tier: the price cache at any age
 LAST_GOOD_MAX_DAYS = 10     # [JUDG] a measured series this old still beats an assumed vol
 LAST_GOOD_SOURCE = "risk-cache-stale"
 
@@ -347,7 +348,7 @@ def _fetch_one(ticker, fmp_key, may_use_fmp, days):
         tiers.append(("fmp", fmp_adjusted))
     tiers += [("stooq", stooq_any),
               # an old realized series still beats an assumed 0.60 correlation
-              ("yahoo-cache-stale", lambda: cached(pricecache.read_any))]
+              (STALE_TIER, lambda: cached(pricecache.read_any))]
     for source, got in _attempts(ticker, tiers, quiet=True):
         if got is not None:
             series, used_fmp = got
@@ -430,9 +431,9 @@ def fetch_returns(tickers, fmp_key="", quota_used=0, quota_cap=250,
     Returns (data, fmp_calls, meta); never raises.
 
     Each name comes from the first that has it: today's local risk cache, the
-    Drive-shared copy another machine paid for, `_fetch_one`'s ladder, then its last good
-    series from an earlier day (`meta["last_good"]` = {ticker: as_of}), never saved as
-    today's."""
+    Drive-shared copy another machine paid for, `_fetch_one`'s ladder, then its last
+    measured series from an earlier day (`meta["last_good"]` = {ticker: as_of}), never
+    saved as today's."""
     tickers = list(dict.fromkeys(t for t in tickers if t))      # de-dupe, keep order
     key = holdings_key(tickers)
     good = _local_good(key, tickers) if use_cache else {}
@@ -455,14 +456,18 @@ def fetch_returns(tickers, fmp_key="", quota_used=0, quota_cap=250,
 
     fetched, calls = _fetch_missing(todo, fmp_key, quota_used, quota_cap, days, prefer_fmp)
     data = {**good, **fetched}
-    kept = {}
-    if use_cache:
-        good_now = _good(data)
-        kept = _last_good([t for t in tickers if t not in good_now])
-        if good_now:
-            _save(key, good_now, kept)
-            _mirror_to_drive()
-        data.update(kept)
+    # an old price-cache series is not today's either: the newer of it and the last good
+    # risk-cache one is used, named in last_good, and tried again on the next run
+    stale = {t: r for t, r in _good(data).items() if r["source"] == STALE_TIER}
+    good_now = {t: r for t, r in _good(data).items() if t not in stale}
+    kept = _last_good([t for t in tickers if t not in good_now]) if use_cache else {}
+    for t, r in stale.items():
+        if (r.get("as_of") or "") > ((kept.get(t) or {}).get("as_of") or ""):
+            kept[t] = r
+    if use_cache and good_now:
+        _save(key, good_now, kept)
+        _mirror_to_drive()
+    data.update(kept)
     degraded = any(v["source"] != "fmp" for v in data.values()) and bool(fmp_key)
     return data, calls, {"cache": ("partial" if good else "miss"), "key": key,
                          "quota_degraded": degraded, "drive_cache_merged": drive_merged,

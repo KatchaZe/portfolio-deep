@@ -81,6 +81,42 @@ def test_convertible_preferred_is_one_claim_not_two():
           str(out["shares_current"]))
 
 
+def test_a_loss_quarter_still_owes_its_options():
+    q, y = QUARTER["start"], "2025-07-01"
+    out = S.extract(_with({S.SHARES_DILUTED: [_entry(100e6, start=q), _entry(110e6, start=y)],
+                           S.SHARES_BASIC: [_entry(100e6, start=q), _entry(100e6, start=y)],
+                           "dei:EntityCommonStockSharesOutstanding": [_entry(101e6, end="2026-04-23")]}))
+    check(abs(out["shares_current"] - 111e6) < 1, "a loss files no dilution: the year to date's 10M is added",
+          str(out["shares_current"]))
+    out = S.extract(_with({S.SHARES_DILUTED: [_entry(100e6, start=q), _entry(110e6, start=y)],
+                           S.SHARES_BASIC: [_entry(100e6, start=q), _entry(100e6, start=y)],
+                           "dei:EntityCommonStockSharesOutstanding": [_entry(101e6, end="2025-01-01")]}))
+    check(abs(out["shares_current"] - 110e6) < 1, "with no usable cover too", str(out["shares_current"]))
+
+
+def test_counts_that_cannot_be_compared_are_left_alone():
+    q = QUARTER["start"]
+    rows = {S.SHARES_DILUTED: [_entry(100e6, start=q)], S.SHARES_BASIC: [_entry(99e6, start=q)],
+            "dei:EntityCommonStockSharesOutstanding": [_entry(98e6, end="2026-04-23")]}
+    foreign = _with(rows)
+    for node in foreign["facts"]["us-gaap"].values():
+        for arr in node["units"].values():
+            for e in arr:
+                e["form"] = {"10-K": "20-F", "10-Q": "6-K"}.get(e.get("form"), e.get("form"))
+    x = S._Xbrl(foreign["facts"])
+    x.dei = foreign["facts"]["dei"]
+    check(x.foreign and S._current_shares(x, {"shares_diluted": 100e6}) == (None, []),
+          "a 20-F filer: ordinary shares, the price is per depositary share")
+    x = S._Xbrl(_with(rows)["facts"])
+    check(S._current_shares(x, {"shares_diluted": 1e8, "shares_scale_restated": 1000}) == (None, []),
+          "a count restated from thousands")
+    from pipeline import normalize
+    ff = _facts(shares_diluted=5000e6, shares_current=5000e6, market_cap=100e9, price=100.0)
+    getattr(normalize, "_resolve_shares")(ff)
+    check(ff.shares_current is None and ff.shares_diluted == 1000e6,
+          "an ADR's ordinary shares are dropped in both fields", f"{ff.shares_current} {ff.shares_diluted}")
+
+
 def test_a_cover_count_far_from_the_average_is_held_at_five_percent():
     out = _shares(3539e6, 3326e6, 3952.8e6)
     check(abs(out["shares_current"] - (3326e6 * 1.05 + 213e6)) < 1,
@@ -123,6 +159,14 @@ def test_the_higher_of_carrying_and_liquidation():
     check(out["preferred_stock"] is None, "temporary equity with no sign of preferred is not deducted")
     out = S.extract(_with({book: [_entry(900e6)], **div}))
     check(out["preferred_stock"] == 900e6, "with a preferred dividend it is")
+    out = S.extract(_with({book: [_entry(900e6)], "PreferredStockValue": [_entry(100e6)], **div}))
+    check(out["preferred_stock"] == 100e6, "unless permanent preferred explains the dividend", str(out["preferred_stock"]))
+    out = S.extract(_with({book: [_entry(900e6)], "PreferredStockDividendsAndOtherAdjustments":
+                           [_entry(14.3e6, start=QUARTER["start"])]}))
+    check(out["preferred_stock"] is None, "accretion booked with 'other adjustments' is no evidence")
+    out = S.extract(_with({"PreferredStockValue": [_entry(1000)],
+                           "PreferredStockIncludingAdditionalPaidInCapital": [_entry(800e6)]}))
+    check(out["preferred_stock"] == 800e6, "par beside paid-in capital: the 800M", str(out["preferred_stock"]))
 
 
 def test_an_old_balance_is_never_used_and_the_gap_is_said():
@@ -132,6 +176,13 @@ def test_an_old_balance_is_never_used_and_the_gap_is_said():
     check(out["preferred_stock"] is None, "CELH before the class read: the 2025-06-30 balance is not today's")
     check(any(f.startswith("DATA[warn] preferred stock") for f in out["xbrl_flags"]),
           "a booked preferred dividend with no balance is a warning", str(out["xbrl_flags"]))
+
+
+def test_redeemed_preferred_is_neither_deducted_nor_warned_about():
+    out = S.extract(_with({"PreferredStockValue": [_entry(0)],
+                           "PreferredStockDividendsIncomeStatementImpact": [_entry(14.3e6, start=QUARTER["start"])]}))
+    check(out["preferred_stock"] is None and not any("preferred stock" in f for f in out["xbrl_flags"]),
+          "a balance filed as 0 was read", str(out["xbrl_flags"]))
 
 
 CELH_XML = '''<?xml version="1.0" encoding="utf-8"?>
@@ -161,14 +212,20 @@ ROWS = [(S.MEZZANINE_BOOK[0], 852.4e6, DAY, [A]), (S.MEZZANINE_BOOK[0], 907.6e6,
 
 
 def test_a_balance_filed_per_series_is_summed():
-    out = sec_gap.class_sums(_instance(ROWS), S.PREFERRED_TAGS, DAY, "a", "10-Q", "2026-11-05")["us-gaap"]
-    got = {k: v["units"]["USD"][0]["val"] for k, v in out.items()}
-    check(got == {S.MEZZANINE_BOOK[0]: 1760e6, S.MEZZANINE_LIQUIDATION[0]: 1135e6},
-          "CELH: 852.4 + 907.6 and 550 + 585, this date only, one axis only", str(got))
-    total = ROWS[:2] + [(S.MEZZANINE_BOOK[0], 1760e6, DAY,
-                         [("us-gaap:StatementClassOfStockAxis", "us-gaap:PreferredStockMember")])]
-    out = sec_gap.class_sums(_instance(total), S.PREFERRED_TAGS, DAY, "a", "10-Q", "2026-11-05")["us-gaap"]
-    check(out[S.MEZZANINE_BOOK[0]]["units"]["USD"][0]["val"] == 1760e6, "a filer's own subtotal is not added again")
+    def sums(rows, tag=S.MEZZANINE_BOOK[0]):
+        out = sec_gap.class_sums(_instance(rows), S.PREFERRED_TAGS, "a", "10-Q", "2026-11-05")["us-gaap"]
+        return {e["end"]: e["val"] for e in out[tag]["units"]["USD"]}
+
+    check(sums(ROWS) == {DAY: 1760e6, "2025-12-31": 824.5e6}, "CELH: 852.4 + 907.6, and last year's, one axis only",
+          str(sums(ROWS)))
+    check(sums(ROWS, S.MEZZANINE_LIQUIDATION[0]) == {DAY: 1135e6}, "550 + 585")
+    axis = "us-gaap:StatementClassOfStockAxis"
+    for note, member, val in (("a total under the general member", "us-gaap:PreferredStockMember", 1760e6),
+                              ("a rounded total under the filer's own", "celh:AllSeriesMember", 1760.013e6)):
+        got = sums(ROWS[:2] + [(S.MEZZANINE_BOOK[0], val, DAY, [(axis, member)])])
+        check(got == {DAY: 1760e6}, note + " is not one more series", str(got))
+    one = sums([ROWS[0], (S.MEZZANINE_BOOK[0], 852.4e6, DAY, [(axis, "us-gaap:PreferredStockMember")])])
+    check(one == {DAY: 852.4e6}, "one series, tagged twice, counts once", str(one))
 
 
 class _Fetch:
@@ -196,6 +253,20 @@ def test_the_filing_is_read_only_when_the_balance_is_missing():
     out = S.extract(sec_gap._fill_preferred("0001341766", need, filing, *args, _Fetch(None), 5, None))
     check(out["preferred_stock"] is None and any("DATA[warn] preferred stock" in f for f in out["xbrl_flags"]),
           "a failed read deducts nothing and says so")
+
+
+def test_the_refresh_reads_it_on_its_way_in():
+    need = _with({"PreferredStockDividendsIncomeStatementImpact": [_entry(14.3e6, start=QUARTER["start"])]})
+    feed = {"sic": "2086", "sicDescription": "BEVERAGES", "filings": {"recent": {
+        "form": ["10-Q"], "filingDate": [QUARTER["filed"]], "reportDate": [DAY],
+        "accessionNumber": [QUARTER["accn"]], "primaryDocument": ["celh-20260930.htm"]}}}
+    web = _Fetch(_instance(ROWS))
+    read = web.get
+    web.get = lambda url, headers=None, timeout=None: (
+        type("R", (), {"json": lambda s: feed, "raise_for_status": lambda s: None})()
+        if "submissions" in url else read(url))
+    out = S.extract(sec_gap.complete("1341766", need, "ua", requests_mod=web))
+    check(out["preferred_stock"] == 1760e6, "sec_gap.complete, the call every refresh makes", str(out["preferred_stock"]))
 
 
 def _facts(**kw):
@@ -251,6 +322,70 @@ def test_meli_client_funds_are_read_from_the_srt_namespace():
                            "RestrictedCashAndCashEquivalentsAtCarryingValue": [_entry(14_559e6)]}))
     check(abs(base["cash"] - out["cash"] - 2_841e6) < 1, "2,841M of customer money leaves cash",
           str(base["cash"] - out["cash"]))
+
+
+def test_capital_holds_every_claim_the_bridge_deducts():
+    day, prior = DAY, "2025-06-30"
+    div = {"PreferredStockDividendsIncomeStatementImpact": [_entry(14.3e6, start=QUARTER["start"])]}
+    out = S.extract(_with({S.MEZZANINE_BOOK[0]: [_entry(824e6, end="2024-06-30"), _entry(1760e6)],
+                           S.MEZZANINE_LIQUIDATION[0]: [_entry(1135e6)],
+                           "MinorityInterest": [_entry(300e6, end=prior), _entry(400e6)], **div}))
+    check(out["capital_beside_equity"] == 2160e6, "1,760M preferred + 400M noncontrolling interest",
+          str(out["capital_beside_equity"]))
+    ic = out["ic_components_dated"]
+    check(ic[prior].get("beside_equity") == 1124e6, "a year between two readings takes the earlier one",
+          str(ic[prior]))
+    check("beside_equity" not in ic["2023-06-30"], "nothing before the preferred was issued")
+    check(ic[prior]["equity"] == S.extract(copy.deepcopy(CF))["ic_components_dated"][prior]["equity"],
+          "equity itself stays as filed (the Bigdata.com cross-check compares it)")
+    eq = CF["facts"]["us-gaap"]["StockholdersEquity"]["units"]["USD"]
+    now = max((e for e in eq if e["end"] == day), key=lambda e: e["filed"])["val"]
+    out = S.extract(_with({"MinorityInterest": [_entry(400e6)], S.TOTAL_EQUITY: [_entry(now)]}))
+    check(out["capital_beside_equity"] is None, "equity that already holds the interest is not raised again",
+          str(out["capital_beside_equity"]))
+
+
+def test_every_reader_of_the_bridge_sees_the_claims():
+    f = _facts(preferred_stock=10e9, minority_interest=2e9, shares_current=960e6)
+    cap = E._capital(f, 0.045, [], E._company_type(f))
+    plain = _facts()
+    check(E._enterprise_value(f, cap) - E._enterprise_value(plain, cap) == 12e9, "EV (FCF yield, reverse DCF)")
+    implied = [_value(**k).reverse_dcf.get("implied_cagr_pct") for k in ({}, {"preferred_stock": 10e9})]
+    check(None not in implied and implied[1] > implied[0], "a bigger claim to earn: the price implies more growth",
+          str(implied))
+    from pipeline import dataquality, peers
+    import datetime as dt
+    kw = dict(currency="USD", revenue_annuals_dated=[["2025-12-31", 46e9], ["2024-12-31", 43e9]])
+    t0, n0, _ = peers._target(_facts(**kw, provenance={"price": "yahoo close 2026-12-23 (T-1)"}), dt.date(2026, 12, 24))
+    t1, n1, _ = peers._target(_facts(**kw, preferred_stock=10e9, minority_interest=2e9, shares_current=960e6,
+                                     provenance={"price": "yahoo close 2026-12-23 (T-1)"}), dt.date(2026, 12, 24))
+    check(n1 - n0 == 12e9, "the peer method's net debt")
+    check(t0 and t1 and t1["market_cap"] == 96e9 and t1["ev"] - t0["ev"] == 12e9 - 4e9, "the target's own EV", f"{t0} {t1}")
+    for n in ("preferred_stock", "shares_current", "capital_beside_equity", "capital_beside_equity_prior"):
+        check(n in dataquality.FALLBACK_CLEARS, f"{n} never outlives the SEC year it came from")
+
+
+def test_the_young_company_model_uses_both():
+    young = dict(operating_income=-2e9, net_income=-2e9, eps_gaap=-2.0, income_before_tax=-2e9, tax_expense=0.0,
+                 cash=30e9, total_debt=1e9, cfo=-1e9, operating_income_annuals=[-2e9, -2e9, -2e9],
+                 operating_income_annuals_dated=[["2025-12-31", -2e9], ["2024-12-31", -2e9]])
+    base, pref, fewer = _value(**young), _value(**young, preferred_stock=10e9), _value(**young, shares_current=800e6)
+    check(base.anchor_method.startswith("Young-Company"), "fixture: the young model", base.anchor_method)
+    d = lambda v: v.young_dcf["distress_per_share"]        # noqa: E731
+    check(abs(d(base) - 29.0) < 0.01 and abs(d(pref) - 19.0) < 0.01 and abs(d(fewer) - 36.25) < 0.01,
+          "liquidation value: cash - debt - preferred, over today's shares", f"{d(base)} {d(pref)} {d(fewer)}")
+    check(pref.anchor_value < base.anchor_value < fewer.anchor_value, "and the value follows",
+          f"{pref.anchor_value} {base.anchor_value} {fewer.anchor_value}")
+
+
+def test_a_bank_is_valued_on_the_common_book():
+    bank = dict(damodaran_industry="Bank (Money Center)", industry="Banks - Diversified", equity=100e9, equity_prior=95e9)
+    base, pref = _value(**bank), _value(**bank, preferred_stock=20e9)
+    check(base.anchor_method == "Excess Return Model", "fixture: the bank model", base.anchor_method)
+    check(abs(pref.anchor_value / base.anchor_value - 0.8) < 0.01, "20 of 100 of book is the preferred holders'",
+          f"{base.anchor_value} {pref.anchor_value}")
+    nci = _value(**bank, minority_interest=20e9)
+    check(nci.anchor_value == base.anchor_value, "noncontrolling interest was never in stockholders' equity")
 
 
 def test_a_value_under_a_tenth_of_the_price_is_not_rated():

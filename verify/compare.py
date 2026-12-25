@@ -122,10 +122,12 @@ def _multiples(s, x, ref, scale=1.0):
             if leg == "minority_interest":
                 a, b = a or 0, b or 0
             out.append(cmp_money(s, leg, a, b, "balance sheet %s, reference ladder" % ref.get("balance_date")))
-        legs = [x.get(k) for k in ("market_cap", "total_debt", "operating_leases", "cash", "minority_interest")]
+        # the reference ladder reads no preferred stock: it is only added to the row's own EV
+        legs = [x.get(k) for k in ("market_cap", "total_debt", "operating_leases", "cash",
+                                   "minority_interest", "preferred_stock")]
         if es is not None and x.get("revenue_ttm") and legs[0] is not None:
-            ev = legs[0] + (legs[1] or 0) + (legs[2] or 0) - (legs[3] or 0) + (legs[4] or 0)
-            out.append(cmp_money(s, "EV = market cap + debt + leases - cash + minority (row's own legs)",
+            ev = legs[0] + (legs[1] or 0) + (legs[2] or 0) - (legs[3] or 0) + (legs[4] or 0) + (legs[5] or 0)
+            out.append(cmp_money(s, "EV = market cap + debt + leases - cash + minority + preferred (row's own legs)",
                                  es * x["revenue_ttm"], ev, "R5"))
     if ref.get("ev_sales") is not None:
         add = x.get("addback") or 0

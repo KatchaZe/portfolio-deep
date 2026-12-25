@@ -53,6 +53,18 @@ def _build(spec, series=None):
     return p
 
 
+def test_prices_from_an_earlier_day_are_named_in_the_report():
+    given = _provider({})
+
+    def with_old(tickers, *a, **kw):
+        out, calls, meta = given(tickers, *a, **kw)
+        return out, calls, dict(meta, last_good={"NV": "2026-10-20"})
+    spec = {"NV": dict(sector="Technology"), "PF": dict(sector="Healthcare")}
+    p, _ = risk_report.build(_store(spec), "", 0, 250, 20.0, 1.0, False, fetch_returns=with_old, fetch_long=lambda t: {})
+    assert p["meta"]["last_good"] == {"NV": "2026-10-20"}, p["meta"].get("last_good")
+    assert _build(spec)["meta"]["last_good"] == {}
+
+
 # --------------------------------------------------------------------------- A6
 def test_semiconductor_multiplier_reads_the_industry():
     w = {"NV": 1.0}

@@ -176,6 +176,10 @@ class FinancialFacts:
     minority_interest: Optional[float] = None   # NCI at book (balance sheet); a claim on the firm ahead of common equity
     # preferred stock, the higher of carrying amount and liquidation preference: ahead of common
     preferred_stock: Optional[float] = None
+    # noncontrolling interest + redeemable preferred at book: outside `equity`, inside the
+    # capital the consolidated EBIT is earned on (ic_components_dated: "beside_equity")
+    capital_beside_equity: Optional[float] = None
+    capital_beside_equity_prior: Optional[float] = None
     # E4: cross holdings (long-term / equity-method investments, non-marketable equity,
     # noncurrent securities) at book, divided by total_assets so the number carries no
     # currency; the engine adds share x total_assets to equity (sources/sec_edgar.py rule)

@@ -20,9 +20,9 @@ import config
 from domain.engine.deep_v82 import DeepV82Engine
 from domain.facts import FinancialFacts
 
-GROUPS = {"shares": ("shares_diluted", "shares_current"),
-          "preferred": ("preferred_stock",),
-          "client funds": ("cash", "cash_prior", "ic_components_dated")}
+FIELDS = ("shares_diluted", "shares_current", "preferred_stock", "capital_beside_equity",
+          "capital_beside_equity_prior", "ic_components_dated")
+CASH = ("cash", "cash_prior")               # taken only when client funds came out of it
 KNOWN = {f.name for f in dataclasses.fields(FinancialFacts)}
 
 
@@ -52,8 +52,29 @@ def from_sec(ticker, facts):
               "refresh the store first")
         return {}
     client = any("taken out of cash" in f for f in x["xbrl_flags"])
-    fields = [n for g, names in GROUPS.items() for n in names if g != "client funds" or client]
-    return {n: x[n] for n in fields if x.get(n) is not None}
+    return {n: x[n] for n in FIELDS + (CASH if client else ()) if x.get(n) is not None}
+
+
+def groups(new, stored):
+    """The touched fields cut into the fixes they belong to. The yearly balance sheets carry
+    two of them: customer money out of cash, and the capital beside stockholders' equity."""
+    years, was = new.get("ic_components_dated") or {}, stored.get("ic_components_dated") or {}
+    out = {"shares": {n: new[n] for n in ("shares_diluted", "shares_current") if n in new},
+           "preferred": {n: new[n] for n in ("preferred_stock",) if n in new},
+           "client funds": {n: new[n] for n in CASH if n in new},
+           "capital": {n: new[n] for n in ("capital_beside_equity", "capital_beside_equity_prior") if n in new}}
+    if out["client funds"]:
+        out["client funds"]["ic_components_dated"] = {
+            d: {**c, "cash": years[d]["cash"]} if d in years else c for d, c in was.items()}
+    if out["capital"]:
+        out["capital"]["ic_components_dated"] = {
+            d: {**c, "beside_equity": (years.get(d) or {}).get("beside_equity") or 0} for d, c in was.items()}
+    merged = {k: v for p in out.values() for k, v in p.items() if k != "ic_components_dated"}
+    if out["client funds"] or out["capital"]:
+        cash, beside = (out[g].get("ic_components_dated") or was for g in ("client funds", "capital"))
+        merged["ic_components_dated"] = {
+            d: {**cash[d], "beside_equity": beside[d].get("beside_equity") or 0} for d in was}
+    return {g: p for g, p in out.items() if p}, merged
 
 
 @contextlib.contextmanager
@@ -68,10 +89,9 @@ def moat_cap(wide, narrow):
 
 def rows(store, rf, read, cap=None):
     for t, facts in sorted(store["facts"].items()):
-        new = read(t, facts)
-        parts = {g: {n: new[n] for n in names if n in new} for g, names in GROUPS.items()}
+        parts, new = groups(read(t, facts), facts)
         base = value(facts, rf).anchor_value
-        by_group = {g: value(facts, rf, **p).anchor_value for g, p in parts.items() if p}
+        by_group = {g: value(facts, rf, **p).anchor_value for g, p in parts.items()}
         after = value(facts, rf, **new)
         if cap:
             with moat_cap(*cap):

@@ -122,6 +122,27 @@ def test_a_partial_day_keeps_the_others_last_good_and_retries_them():
     print("partial day keeps last good + retries OK")
 
 
+def test_an_old_price_cache_series_never_beats_a_newer_one_or_passes_as_todays():
+    """Independent check 2026-12-25: with every source down, a price-cache series from
+    October was served over a risk-cache one from the day before yesterday, with no banner,
+    and saved as today's."""
+    closes = {"closes": [100.0 + i % 3 for i in range(70)], "dates": None}
+    for old_days, expect in ((60, "risk"), (2, "price")):
+        day0 = dt.date.fromisoformat(_days_ago(old_days))
+        series = dict(closes, dates=[(day0 - dt.timedelta(days=69 - i)).isoformat() for i in range(70)])
+        cached = {"key": "x", "data": {"AAA": dict(_entry(), as_of=_days_ago(4))}}
+        with tempfile.TemporaryDirectory() as td, _Env(td, None):
+            with open(prices.RISK_CACHE_PATH, "w") as fh:
+                json.dump(cached, fh)
+            prices._fetch_one = lambda t, key, may, days: (series, prices.STALE_TIER, False)
+            d, _calls, meta = prices.fetch_returns(["AAA", "BBB"])
+            want = _days_ago(4 if expect == "risk" else 2)
+            assert d["AAA"]["as_of"] == want, (expect, d["AAA"]["as_of"])
+            assert meta["last_good"] == {"AAA": want, "BBB": _days_ago(old_days)}, meta
+            assert json.load(open(prices.RISK_CACHE_PATH)) == cached, "nothing fresh: the cache stays"
+    print("old price-cache series is a last-good one OK")
+
+
 def test_a_series_past_the_age_limit_is_not_used():
     old = {"key": "x", "data": {"AAA": dict(_entry(), as_of=_days_ago(prices.LAST_GOOD_MAX_DAYS + 1))}}
     with tempfile.TemporaryDirectory() as td, _Env(td, old):

@@ -261,7 +261,7 @@ def add_blocker(v, add_min_mos=ADD_MIN_NET_MOS):
         return (f"MoS หลังหักต้นทุน+ภาษี {m * 100:.1f}% < {add_min_mos * 100:.0f}%"
                 + (f" (net upside {nu:.1f}%)" if nu is not None else ""))
     if v.get("rating") and v["rating"] not in BUY_SIDE:
-        return f"rating {v['rating']}: ราคาถูกพอ แต่ ROIC ไม่ผ่านเกณฑ์ WACC"
+        return f"rating {v['rating']}: ราคาถูกพอ แต่ ROIC ต่ำกว่า WACC หรือวัดไม่ได้"
     return None
 
 

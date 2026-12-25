@@ -51,14 +51,15 @@ log = logging.getLogger("portfolio.scout")
 
 INDUSTRIES = ("Semiconductor", "Healthcare Products", "Software (System & Application)")
 SEC_TTL_DAYS = 7
-PART_VERSION = 3                 # 3 = readers after E77-E81 (share scale, gains, debt, cash); an older part is refetched
+PART_VERSION = 4                 # 4 = preferred stock and the current share count; an older part is refetched
 NEW_FILING_LAG_DAYS = 21         # earliest a quarter's 10-Q is filed after the quarter ends (NVDA ~21-25)
 FY_KEEP = 6
 STALE_BASE_DAYS = 200
 MIN_REVENUE = 200e6
 X_KEYS = ("currency", "accounting_standard", "latest_period_end", "revenue", "operating_income",
           "net_income", "shares_diluted", "total_debt", "operating_leases", "cash",
-          "minority_interest", "equity", "revenue_annuals_dated", "shares_unknown_reason")
+          "minority_interest", "preferred_stock", "shares_current", "equity",
+          "revenue_annuals_dated", "shares_unknown_reason")
 # requests the app's frames reader makes per calendar year (4 revenue concepts, excise,
 # ifrs USD, the other IFRS currencies), the Assets frame per panel year, the ticker map
 FRAMES_PER_YEAR = len(dc.FRAMES_CONCEPTS) + 1 + 1 + len(dc.IFRS_OTHER_CURRENCIES)
@@ -265,7 +266,8 @@ def assemble(meta, sec, price, frames, years, today, wacc=None, g2=None):
     close, day = (price or {}).get("close"), (price or {}).get("day")
     p, why = (None, "no SEC facts") if sec is None else relative.point(
         meta["ticker"], x, close, day, today, check_base=False, need_growth=False, margin_floor=False)
-    shares = x.get("shares_diluted")
+    count = "shares_current" if x.get("shares_current") else "shares_diluted"
+    shares = x.get(count)
     mcap = p["market_cap"] if p else (close * shares if close and shares else None)
     implausible = mcap and relative.implausible_market_cap(mcap, x.get("revenue"), shares)
     if implausible:             # E77: never a silent market cap from a mis-scaled count
@@ -292,7 +294,8 @@ def assemble(meta, sec, price, frames, years, today, wacc=None, g2=None):
                 "net_income": xf("net_income")},
         "balance": {"equity": xf("equity"), "debt": debt, "cash": xf("cash"),
                     "operating_leases": xf("operating_leases", reason="no operating lease filed"),
-                    "minority_interest": xf("minority_interest", reason="none filed")},
+                    "minority_interest": xf("minority_interest", reason="none filed"),
+                    "preferred_stock": xf("preferred_stock", reason="none filed")},
         "fy": {"rows": (sec or {}).get("fy") or [],
                "source": ("sec_edgar.extract revenue/operating_income *_fy_dated; gross profit "
                           f"trend.gross_profit ({(sec or {}).get('gp_basis')}); equity/debt/cash "
@@ -302,11 +305,13 @@ def assemble(meta, sec, price, frames, years, today, wacc=None, g2=None):
         "market": {"price": dict(fld(close, (price or {}).get("src") and f"{price['src']} T-1 close (peers._t1)",
                                      (price or {}).get("reason")), date=day),
                    "shares": dict(fld(None, None, implausible) if implausible else
-                                  xf("shares_diluted", reason=x.get("shares_unknown_reason") or "no diluted share count filed"),
-                                  note="SEC diluted weighted shares, as relative.point uses"),
+                                  xf(count, reason=x.get("shares_unknown_reason") or "no diluted share count filed"),
+                                  note="SEC shares, as relative.point uses: cover page + dilution, else "
+                                       "the diluted average"),
                    "market_cap": fld(mcap, "relative.point: price x SEC diluted shares", mcap_reason),
                    "ev": dict(fld(p["ev"] if p else None,
-                                  "relative.point: mcap + debt + operating leases - cash + minority interest",
+                                  "relative.point: mcap + debt + operating leases - cash + minority interest "
+                                  "+ preferred stock",
                                   why), lower_bound=ev_lower_bound)},
         "checks": {"latest_period_age_days": age, "stale_base": bool(age is not None and age > STALE_BASE_DAYS),
                    "revenue_ge_200m": bool(rev and rev >= MIN_REVENUE) if rev is not None else None,
