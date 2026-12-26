@@ -177,7 +177,9 @@ class FinancialFacts:
     minority_interest: Optional[float] = None   # NCI at book (balance sheet); a claim on the firm ahead of common equity
     # preferred stock, the higher of carrying amount and liquidation preference: ahead of common
     preferred_stock: Optional[float] = None
-    # noncontrolling interest + redeemable preferred at book: outside `equity`, inside the
+    # still owed to the sellers of acquired businesses, at fair value: ahead of common
+    contingent_consideration: Optional[float] = None
+    # noncontrolling interest + redeemable preferred + contingent consideration: outside `equity`, inside the
     # capital the consolidated EBIT is earned on (ic_components_dated: "beside_equity")
     capital_beside_equity: Optional[float] = None
     capital_beside_equity_prior: Optional[float] = None
@@ -449,6 +451,6 @@ def share_count(f):
 
 
 def claims_before_common(f):
-    """Noncontrolling interest at book + preferred stock: what an equity bridge deducts
-    beside debt. Absent is zero."""
-    return (getattr(f, "minority_interest", None) or 0.0) + (getattr(f, "preferred_stock", None) or 0.0)
+    """Noncontrolling interest at book + preferred stock + contingent consideration: what an
+    equity bridge deducts beside debt. Absent is zero."""
+    return sum(getattr(f, n, None) or 0.0 for n in ("minority_interest", "preferred_stock", "contingent_consideration"))

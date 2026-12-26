@@ -20,7 +20,7 @@ import config
 from domain.engine.deep_v82 import DeepV82Engine
 from domain.facts import FinancialFacts
 
-FIELDS = ("shares_diluted", "shares_current", "preferred_stock", "capital_beside_equity",
+FIELDS = ("shares_diluted", "shares_current", "preferred_stock", "contingent_consideration", "capital_beside_equity",
           "capital_beside_equity_prior", "ic_components_dated")
 CASH = ("cash", "cash_prior")               # taken only when client funds came out of it
 KNOWN = {f.name for f in dataclasses.fields(FinancialFacts)}
@@ -62,6 +62,7 @@ def groups(new, stored):
     years, was = new.get("ic_components_dated") or {}, stored.get("ic_components_dated") or {}
     out = {"shares": {n: new[n] for n in ("shares_diluted", "shares_current") if n in new},
            "preferred": {n: new[n] for n in ("preferred_stock",) if n in new},
+           "contingent": {n: new[n] for n in ("contingent_consideration",) if n in new},
            "client funds": {n: new[n] for n in CASH if n in new},
            "capital": {n: new[n] for n in ("capital_beside_equity", "capital_beside_equity_prior") if n in new}}
     if out["client funds"]:

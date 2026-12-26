@@ -2336,6 +2336,11 @@ QUARTER_DAYS = 100
 SHARES_BASIC = "WeightedAverageNumberOfSharesOutstandingBasic"
 SHARES_DILUTED = "WeightedAverageNumberOfDilutedSharesOutstanding"
 SHARES_FROM_PREFERRED = "IncrementalCommonSharesAttributableToConversionOfPreferredStock"
+SHARES_FROM_DEBT = "IncrementalCommonSharesAttributableToConversionOfDebtSecurities"
+# the interest a filer adds back to earnings when its diluted count holds the notes' shares
+CONVERT_INTEREST = ("InterestOnConvertibleDebtNetOfTax", "DilutiveSecuritiesEffectOnBasicEarningsPerShareOther")
+CONVERT_OUT = ("DATA[info] convertible notes are deducted as debt, so their shares are left out of the count: "
+               "dilution %.1f%%, not %.1f%% (%s)")
 COVER_FAR = ("DATA[info] cover-page shares moved %+.1f%% from the middle of the quarter to %s "
              "(%sM): held at %+.0f%% (restricted or contingent shares, a large issue or buyback, or a merger)")
 COVER_ALONE = ("DATA[info] cover-page shares %sM (%s) are %+.0f%% from the average %sM and no earlier cover "
@@ -2415,7 +2420,13 @@ def _basic_and_dilution(x, period, preferred_deducted):
 
     if not period or not period.get("start"):
         return None, 0.0, []
-    basic, diluted, preferred = (by_period(c) for c in (SHARES_BASIC, SHARES_DILUTED, SHARES_FROM_PREFERRED))
+    basic, diluted, preferred, notes = (by_period(c) for c in (SHARES_BASIC, SHARES_DILUTED, SHARES_FROM_PREFERRED,
+                                                               SHARES_FROM_DEBT))
+    interest = {}
+    for tag in CONVERT_INTEREST:
+        for e in x.entries(tag, USD):
+            if e.get("start"):
+                interest.setdefault((e["start"], e["end"]), e["val"])
     own = (period["start"], period["end"])
     age = lambda p: _days(p[1], own[1])                                    # noqa: E731
 
@@ -2426,12 +2437,31 @@ def _basic_and_dilution(x, period, preferred_deducted):
     if not basic.get(own) or own not in diluted:
         return basic.get(own), 0.0, []
     if diluted[own] > basic[own] or not _is_loss(x, own):
-        return basic[own], rate(own), []
+        less, why = _without_notes(own, rate, basic, diluted, notes, interest)
+        return basic[own], less, ([CONVERT_OUT % (less * 100, rate(own) * 100, why)] if why else [])
     before = min((p for p in diluted if basic.get(p) and diluted[p] > basic[p] and 0 < age(p) <= DILUTION_MAX_DAYS),
                  key=lambda p: (_days(*p) > QUARTER_DAYS, age(p), _days(*p)), default=None)
     if not before:
         return basic[own], 0.0, [DILUTION_NONE % own[1]]
     return basic[own], rate(before), [DILUTION_BEFORE % (own[1], rate(before) * 100, before[1])]
+
+
+def _without_notes(own, rate, basic, diluted, notes, interest):
+    """(dilution of `own` without the shares of convertible notes, how it was read or None).
+    The notes are in total debt at their principal, the larger claim while the value per share
+    is under the conversion price; counting their shares too charges them twice (TMDX: 455M of
+    notes and 4.9M shares). Their shares are the filed count, else the rate of the newest
+    quarter within a year whose filed interest add-back is 0: its diluted count left them out."""
+    if notes.get(own):
+        return max(0.0, rate(own) - notes[own] / basic[own]), f"{notes[own]/1e6:,.1f}M shares filed"
+    if not interest.get(own):
+        return rate(own), None
+    before = max((p for p in diluted if basic.get(p) and interest.get(p) == 0 and diluted[p] > basic[p]
+                  and _days(*p) <= QUARTER_DAYS and 0 < _days(p[1], own[1]) <= DILUTION_MAX_DAYS),
+                 key=lambda p: p[1], default=None)
+    if not before or rate(before) >= rate(own):
+        return rate(own), None
+    return rate(before), f"the quarter to {before[1]}, which left them out"
 
 
 def _is_loss(x, period):
@@ -2549,19 +2579,46 @@ def _preferred(x, at):
     return None, ([PREFERRED_UNREAD % (_fmt_m(div[1]), div[0], day)] if div and not redeemed else [])
 
 
+# Contingent consideration: what is still owed to the sellers of businesses already bought, at
+# fair value. ABBV owes Boehringer a share of Skyrizi's sales (25,374M at 2025-12-31); the
+# yearly change is booked below operating income, so no EBIT, and no cash flow built on it,
+# has paid for it. A claim like debt, and part of the price of the capital that earns.
+CONTINGENT_TOTAL = "BusinessCombinationContingentConsiderationLiability"
+CONTINGENT_PARTS = ("BusinessCombinationContingentConsiderationLiabilityCurrent",
+                    "BusinessCombinationContingentConsiderationLiabilityNoncurrent")
+CONTINGENT_NOTE = "DATA[info] contingent consideration %s at %s (owed for past acquisitions) deducted like debt"
+
+
+def _contingent_line(x):
+    """{date: contingent consideration owed}: the filed total, or current + noncurrent."""
+    parts = [x.instants(t) for t in CONTINGENT_PARTS]
+    return {**{d: sum(p.get(d) or 0.0 for p in parts) for d in set().union(*parts)},
+            **x.instants(CONTINGENT_TOTAL)}
+
+
+def _contingent(x, at):
+    """(newest contingent consideration within the balance-sheet window or None, flags)."""
+    line = _contingent_line(x)
+    day = max((d for d in line if _recent(d, at.ref_end)), default=None)
+    if not day or not line[day] > 0:
+        return None, []
+    return line[day], [CONTINGENT_NOTE % (_fmt_m(line[day]), day)]
+
+
 # Capital beside stockholders' equity: a noncontrolling interest and redeemable preferred
 # earn part of the consolidated EBIT, so the capital that EBIT is measured on holds them
 # (Damodaran: invested capital = all equity and debt at book, less cash). Leaving CELH's
 # 1,760M of preferred out read a 32% ROIC on 1.4B where 3.2B earns 14%. Permanent
 # preferred is inside stockholders' equity already.
-def _capital_beside_equity(x, equity_tag, day, bridge_nci=None):
-    """Noncontrolling interest + redeemable preferred at book on `day`, beside the equity
-    read from `equity_tag`. The other equity tags (EQUITY_TAGS) are total equity and hold
+def _capital_beside_equity(x, equity_tag, day, bridge_nci=None, bridge_contingent=None):
+    """Noncontrolling interest + redeemable preferred + contingent consideration at book on
+    `day`, beside the equity read from `equity_tag`. The other equity tags (EQUITY_TAGS) are total equity and hold
     the noncontrolling interest already, and so does a StockholdersEquity equal to the total.
-    `bridge_nci`: today's interest as the equity bridge reads it, which can be the last
-    10-K's; the two must be the same claim (the bank model subtracts one from the other)."""
+    `bridge_nci`, `bridge_contingent`: today's as the equity bridge reads them, which can be
+    the last 10-K's; both must be the same claim (the bank model subtracts one from the other)."""
     mezzanine = {d: v for d, v in x.instants(MEZZANINE_BOOK[0]).items() if _mezzanine_is_preferred(x, d)}
-    beside = _on_or_nearest(mezzanine, day)
+    beside = _on_or_nearest(mezzanine, day) + (
+        _on_or_nearest(_contingent_line(x), day) if bridge_contingent is None else bridge_contingent)
     total = _on(x.instants(TOTAL_EQUITY), day)
     if equity_tag != "StockholdersEquity" or total and total == _on(x.instants(equity_tag), day):
         return beside
@@ -2590,7 +2647,8 @@ def _apply_capital_beside_equity(x, at, out):
             comp["beside_equity"] = v
     tag, now = _fresh_pick(x, EQUITY_TAGS, at)
     out["capital_beside_equity"] = (
-        _capital_beside_equity(x, tag, now["end"], out.get("minority_interest") or 0.0) if now else None)
+        _capital_beside_equity(x, tag, now["end"], out.get("minority_interest") or 0.0,
+                               out.get("contingent_consideration") or 0.0) if now else None)
     prior = _prior_pick(x, EQUITY_TAGS, at)
     out["capital_beside_equity_prior"] = _capital_beside_equity(x, prior[0], prior[1]) if prior else None
 
@@ -2868,8 +2926,9 @@ def _extract(x, splits, cash_excludes_securities, fy_years=TREND_YEARS):
     out["nonop_source"] = at.nonop_source
     out["xbrl_flags"] += _check_share_scale(x, out)
     out["preferred_stock"], pref = _preferred(x, at)
+    out["contingent_consideration"], owed = _contingent(x, at)
     out["shares_current"], flags = _current_shares(x, out, splits)
-    out["xbrl_flags"] += flags + pref
+    out["xbrl_flags"] += flags + pref + owed
     _apply_capital_beside_equity(x, at, out)
     _window_charge_ttm(out)
     return out
@@ -3094,7 +3153,7 @@ POPULATED = (
     "equity_prior", "total_debt_prior", "cash_prior",
     "acquisitions_net", "intangible_amortization", "deferred_revenue", "deferred_revenue_prior",
     "operating_leases", "operating_leases_prior", "minority_interest", "preferred_stock",
-    "capital_beside_equity", "capital_beside_equity_prior",
+    "contingent_consideration", "capital_beside_equity", "capital_beside_equity_prior",
     "shares_current",                # a COUNT, never FX-converted
     "nonop_investments_to_assets",   # a RATIO of two same-currency lines, never FX-converted
     "sbc",

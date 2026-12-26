@@ -156,6 +156,53 @@ def test_an_annual_report_reads_the_last_quarter():
           str(out["shares_current"]))
 
 
+def test_convertible_notes_are_debt_not_shares_too():
+    # TMDX: 455M of notes in total debt, 4.9M shares of them in the diluted count
+    q = QUARTER["start"]
+    now = [(S.SHARES_DILUTED, 117.7e6, q, DAY), (S.SHARES_BASIC, 100e6, q, DAY)]
+    old = ("2025-07-01", "2025-09-30")
+    left_out = [(S.SHARES_DILUTED, 105.3e6, *old), (S.SHARES_BASIC, 100e6, *old)]
+
+    def count(rows, interest=()):
+        cf = _with({COVER: []})
+        for tag in {r[0] for r in rows}:
+            cf["facts"]["us-gaap"][tag] = {"units": {"shares": [_entry(v, end=e, start=s) for t, v, s, e in rows if t == tag]}}
+        cf["facts"]["us-gaap"][S.CONVERT_INTEREST[1]] = {"units": {"USD": [_entry(v, end=e, start=s) for v, s, e in interest]}}
+        return S.extract(cf)
+
+    out = count(now + left_out, [(1.8e6, q, DAY), (0, *old)])
+    check(abs(out["shares_current"] - 105.3e6) < 1, "the rate of the quarter that left them out", str(out["shares_current"]))
+    check(any("convertible notes are deducted as debt" in f for f in out["xbrl_flags"]), "and the card says so")
+    out = count(now + [(S.SHARES_FROM_DEBT, 12e6, q, DAY)])
+    check(abs(out["shares_current"] - 105.7e6) < 1, "the filed count of their shares first", str(out["shares_current"]))
+    for note, rows, interest in (
+            ("no interest added back: no notes in the count", now + left_out, [(0, q, DAY), (0, *old)]),
+            ("no quarter left them out: nothing to go by", now + left_out, [(1.8e6, q, DAY), (1.8e6, *old)])):
+        out = count(rows, interest)
+        check(out["shares_current"] is None and out["shares_diluted"] == 117.7e6, note, str(out["shares_current"]))
+
+
+def test_contingent_consideration_is_owed_ahead_of_common():
+    cur, non = S.CONTINGENT_PARTS
+    k = "2025-12-31"
+    plain = S.extract(copy.deepcopy(CF))
+    check(plain["contingent_consideration"] is None, "none filed")
+    # ABBV: 3,455M + 21,919M, in the 10-K only
+    out = S.extract(_with({cur: [_entry(3455e6, end=k)], non: [_entry(21919e6, end=k)]}))
+    check(out["contingent_consideration"] == 25374e6, "current + noncurrent", str(out["contingent_consideration"]))
+    check(out["capital_beside_equity"] - plain["capital_beside_equity"] == 25374e6, "and part of the capital that earns")
+    check(any("contingent consideration 25,374M at 2025-12-31" in f for f in out["xbrl_flags"]), "and on the card")
+    out = S.extract(_with({S.CONTINGENT_TOTAL: [_entry(1800e6, end=k)], cur: [_entry(95e6, end=k), _entry(73e6)],
+                           non: [_entry(1695e6, end=k), _entry(2308e6)]}))
+    check(out["contingent_consideration"] == 2381e6, "PFE: the newest balance sheet", str(out["contingent_consideration"]))
+    out = S.extract(_with({S.CONTINGENT_TOTAL: [_entry(1800e6, end=k), _entry(0)]}))
+    check(out["contingent_consideration"] is None, "settled since: nothing owed", str(out["contingent_consideration"]))
+    out = S.extract(_with({S.CONTINGENT_TOTAL: [_entry(1800e6, end="2023-12-31")]}))
+    check(out["contingent_consideration"] is None, "last filed over two years ago")
+    f = _facts(minority_interest=1e9, preferred_stock=2e9, contingent_consideration=4e9)
+    check(claims_before_common(f) == 7e9, "deducted beside the other claims")
+
+
 def test_a_split_around_the_filing():
     q, filed = QUARTER["start"], QUARTER["filed"]
     assert DAY < "2026-04-10" < AFTER < "2026-04-26" < filed < "2026-06-01", filed

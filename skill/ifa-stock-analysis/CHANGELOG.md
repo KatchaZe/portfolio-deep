@@ -1,3 +1,8 @@
+# v9.0 build 2026-12-26b (contingent consideration, convertible notes)
+
+- Contingent consideration still owed for past acquisitions is deducted like debt and counted as invested capital (ABBV 25,374M, PFE 2,381M).
+- Convertible notes are deducted as debt, so their shares are left out of the share count when the filing shows them (TMDX).
+
 # v9.0 build 2026-12-26a (moat cap switched on)
 
 - Terminal ROIC is held to the stable WACC + 1.8 points for a wide moat and to the stable WACC for a narrow one: the medians tools/moat_durability.py measured on 5,438 US filers.
