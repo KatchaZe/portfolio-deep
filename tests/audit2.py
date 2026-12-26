@@ -12,6 +12,10 @@ from domain.engine import deep_v82 as E          # noqa: E402
 from domain.engine import young_dcf as Y         # noqa: E402
 from domain.facts import FinancialFacts as FF    # noqa: E402
 from sources import damodaran                    # noqa: E402
+from tests._harness import moat_cap_off                # noqa: E402
+
+moat_cap_off()
+
 
 RF = 0.045
 FOUND = []

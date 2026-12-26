@@ -14,6 +14,10 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import config                                     # noqa: E402
 from domain.engine import deep_v82 as E           # noqa: E402
 from tests._harness import check, cut_network     # noqa: E402
+from tests._harness import moat_cap_off                # noqa: E402
+
+moat_cap_off()
+
 
 cut_network()
 FIELD = "nonop_investments_to_assets"

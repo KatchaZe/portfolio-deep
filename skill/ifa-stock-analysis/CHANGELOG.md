@@ -1,3 +1,7 @@
+# v9.0 build 2026-12-26a (moat cap switched on)
+
+- Terminal ROIC is held to the stable WACC + 1.8 points for a wide moat and to the stable WACC for a narrow one: the medians tools/moat_durability.py measured on 5,438 US filers.
+
 # v9.0 build 2026-12-25o (engine copy rebuilt: first read of live SEC data)
 
 - Invested capital holds noncontrolling interest and redeemable preferred, today and in every year the moat class reads: the claims the bridge deducts are the capital the EBIT was earned on. CELH: ROIC 32% to 14%, moat narrow to none.

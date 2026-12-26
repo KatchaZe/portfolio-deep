@@ -88,7 +88,9 @@ TRADING_COST_BPS = 20        # round-trip trading cost in bps (bid-ask + impact)
 # decimal), by moat class. None = no cap beyond the industry rule. Decision 2026-12-24: the
 # number is the median tools/moat_durability.py measures on every US filer (return on new
 # capital less WACC, years 8-10 after the class was earned, floor 0), never a guess.
-MOAT_EXCESS_CAP = {"wide": None, "narrow": None}
+# Run of 2026-12-26 on 5,438 companies: wide +1.8% (90% -0.3% to +5.2%, 209 companies),
+# narrow -0.1% (-1.1% to +1.1%, 349). One decade; over half the cases have no reading.
+MOAT_EXCESS_CAP = {"wide": 0.018, "narrow": 0.0}
 
 # --- Damodaran S32/33: market-valuation overlay (manual, refresh monthly like ERP)
 # S&P 500 trailing P/E; no free API, update from multpl.com / Damodaran monthly.
@@ -154,7 +156,7 @@ INDUSTRY_MIX = {
 }
 
 # Build stamp — bump together with DASH_BUILD in static/js/app.js (frontend/deploy guard).
-BUILD = "2026-12-25o"
+BUILD = "2026-12-26a"
 
 # --- data sources (2026-11-29) --------------------------------------------------------
 # Consensus import: a Claude scheduled task writes Bigdata.com consensus to

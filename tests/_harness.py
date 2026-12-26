@@ -77,6 +77,13 @@ class NetworkCut(OSError):
     pass
 
 
+def moat_cap_off():
+    """For a suite whose fair values were worked by hand before the moat cap (2026-12-26):
+    it tests its own rule, and tests/test_moat_durability.py tests the cap."""
+    import config
+    config.MOAT_EXCESS_CAP.update(wide=None, narrow=None)
+
+
 def cut_network():
     """Every suite is offline by contract, so results do not depend on Yahoo, SEC or
     Damodaran being up that day. Refuse any non-loopback connection; the app's own

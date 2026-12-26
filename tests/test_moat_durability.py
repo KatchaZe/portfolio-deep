@@ -1,5 +1,5 @@
 """tools/moat_durability.py measures what the locked rule says, on companies whose answer
-is known by hand, and config.MOAT_EXCESS_CAP does nothing until a number is set."""
+is known by hand, and config.MOAT_EXCESS_CAP holds the medians it measured."""
 import contextlib
 import io
 import json
@@ -185,12 +185,16 @@ def test_build_reads_companyfacts_zip():
     check("config.MOAT_EXCESS_CAP =" in text, "ends with the line for config")
 
 
-def test_the_engine_cap_is_off_until_measured():
-    check(config.MOAT_EXCESS_CAP == {"wide": None, "narrow": None}, "no number typed in by hand")
+def test_the_engine_holds_a_moat_to_what_was_measured():
+    check(config.MOAT_EXCESS_CAP == {"wide": .018, "narrow": 0.0}, "the medians of the 2026-12-26 run")
     args = dict(sector_cap=.25, own_median=.40)
+    now = {m: E.terminal_roic(.40, .08, moat=m, **args) for m in ("wide", "narrow", "none")}
+    check(all(abs(now[m] - w) < 1e-12 for m, w in (("wide", .098), ("narrow", .08), ("none", .08))),
+          "8% cost of capital: 9.8% forever for wide, 8% for narrow and none", str(now))
+    saved = dict(config.MOAT_EXCESS_CAP)
+    config.MOAT_EXCESS_CAP.update(wide=None, narrow=None)
     off = {m: E.terminal_roic(.40, .08, moat=m, **args) for m in ("wide", "narrow", "none")}
     check(off == {"wide": .28, "narrow": .25, "none": .08}, "off: the industry rule as before", str(off))
-    saved = dict(config.MOAT_EXCESS_CAP)
     base = E.DeepV82Engine().evaluate(_facts(), rf=.045)
     try:
         config.MOAT_EXCESS_CAP.update(wide=.05, narrow=.02)

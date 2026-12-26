@@ -16,6 +16,10 @@ from domain.engine import deep_v82 as E                   # noqa: E402
 from domain.engine.deep_v82 import DeepV82Engine           # noqa: E402
 from domain.facts import FinancialFacts                    # noqa: E402
 from tests._harness import check, run_suite                # noqa: E402
+from tests._harness import moat_cap_off                # noqa: E402
+
+moat_cap_off()
+
 
 FIX = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "cyclical")
 FIELDS = set(FinancialFacts.__dataclass_fields__)

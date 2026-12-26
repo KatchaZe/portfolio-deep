@@ -432,6 +432,10 @@ def test_ttm_gap_boundary_100_and_101_days():
 from types import SimpleNamespace                       # noqa: E402
 from domain.facts import FinancialFacts                 # noqa: E402
 from domain.engine import deep_v82 as E, fcff_dcf, young_dcf   # noqa: E402
+from tests._harness import moat_cap_off                # noqa: E402
+
+moat_cap_off()
+
 
 _HCA_RF = 0.041
 
