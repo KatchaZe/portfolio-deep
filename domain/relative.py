@@ -101,7 +101,7 @@ def point(sym, x, price, price_date, today, market_cap=None, shares=None, check_
     debt = (x.get("total_debt") or 0) + (x.get("operating_leases") or 0)
     # noncontrolling interest and preferred stock are claims ahead of the common, like debt
     ev = (mcap + debt - (x.get("cash") or 0) + (x.get("minority_interest") or 0)
-          + (x.get("preferred_stock") or 0) + (x.get("contingent_consideration") or 0))
+          + (x.get("preferred_stock") or 0))
     if ev <= 0:
         return None, "enterprise value not positive (cash above market cap + debt)"
     margin = oi / rev

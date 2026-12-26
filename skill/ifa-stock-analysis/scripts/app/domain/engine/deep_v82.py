@@ -1717,8 +1717,8 @@ def _capital(f, rf, notes, ctype=CompanyType.STANDARD):
     beside = getattr(f, "capital_beside_equity", None) or 0
     ic = (debt_eff + (f.equity or 0) + beside - (f.cash or 0) + f.one_time_addback - _nonop(f))
     if beside:
-        notes.append(f"invested capital holds ${beside/1e9:.2f}B of noncontrolling interest and "
-                     f"redeemable preferred (outside stockholders' equity, inside the EBIT)")
+        notes.append(f"invested capital holds ${beside/1e9:.2f}B of noncontrolling interest, redeemable "
+                     f"preferred and contingent consideration (outside stockholders' equity, inside the EBIT)")
     if f.one_time_addback:
         _add_flag(f, f"one-time add-back ${f.one_time_addback/1e9:.2f}B added to invested "
                      f"capital as well as EBIT")

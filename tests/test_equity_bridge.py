@@ -163,8 +163,11 @@ def test_convertible_notes_are_debt_not_shares_too():
     old = ("2025-07-01", "2025-09-30")
     left_out = [(S.SHARES_DILUTED, 105.3e6, *old), (S.SHARES_BASIC, 100e6, *old)]
 
-    def count(rows, interest=()):
+    def count(rows, interest=(), eps=None):
         cf = _with({COVER: []})
+        for e in cf["facts"]["us-gaap"]["EarningsPerShareDiluted"]["units"]["USD/shares"]:
+            if eps is not None and (e.get("start"), e["end"]) == (q, DAY):
+                e["val"] = eps
         for tag in {r[0] for r in rows}:
             cf["facts"]["us-gaap"][tag] = {"units": {"shares": [_entry(v, end=e, start=s) for t, v, s, e in rows if t == tag]}}
         cf["facts"]["us-gaap"][S.CONVERT_INTEREST[1]] = {"units": {"USD": [_entry(v, end=e, start=s) for v, s, e in interest]}}
@@ -175,6 +178,13 @@ def test_convertible_notes_are_debt_not_shares_too():
     check(any("convertible notes are deducted as debt" in f for f in out["xbrl_flags"]), "and the card says so")
     out = count(now + [(S.SHARES_FROM_DEBT, 12e6, q, DAY)])
     check(abs(out["shares_current"] - 105.7e6) < 1, "the filed count of their shares first", str(out["shares_current"]))
+    cf_loss = [(S.SHARES_DILUTED, 100e6, q, DAY), (S.SHARES_BASIC, 100e6, q, DAY)]
+    last = ("2025-10-01", "2025-12-31")
+    held = [(S.SHARES_DILUTED, 117.7e6, *last), (S.SHARES_BASIC, 100e6, *last)]
+    out = count(cf_loss + held + left_out, [(1.8e6, *last), (0, *old)], eps=-1.0)
+    check(abs(out["shares_current"] - 105.3e6) < 1, "a loss looks back to a rate without the notes too", str(out["shares_current"]))
+    out = count(now + [(t, v, "2024-07-01", "2024-09-30") for t, v, *_ in left_out], [(1.8e6, q, DAY), (0, "2024-07-01", "2024-09-30")])
+    check(abs(out["shares_current"] - 105.3e6) < 1, "18 months back still tells", str(out["shares_current"]))
     for note, rows, interest in (
             ("no interest added back: no notes in the count", now + left_out, [(0, q, DAY), (0, *old)]),
             ("no quarter left them out: nothing to go by", now + left_out, [(1.8e6, q, DAY), (1.8e6, *old)])):

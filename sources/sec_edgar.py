@@ -2443,7 +2443,8 @@ def _basic_and_dilution(x, period, preferred_deducted):
                  key=lambda p: (_days(*p) > QUARTER_DAYS, age(p), _days(*p)), default=None)
     if not before:
         return basic[own], 0.0, [DILUTION_NONE % own[1]]
-    return basic[own], rate(before), [DILUTION_BEFORE % (own[1], rate(before) * 100, before[1])]
+    less, _ = _without_notes(before, rate, basic, diluted, notes, interest)
+    return basic[own], less, [DILUTION_BEFORE % (own[1], less * 100, before[1])]
 
 
 def _without_notes(own, rate, basic, diluted, notes, interest):
@@ -2451,13 +2452,13 @@ def _without_notes(own, rate, basic, diluted, notes, interest):
     The notes are in total debt at their principal, the larger claim while the value per share
     is under the conversion price; counting their shares too charges them twice (TMDX: 455M of
     notes and 4.9M shares). Their shares are the filed count, else the rate of the newest
-    quarter within a year whose filed interest add-back is 0: its diluted count left them out."""
+    quarter within two years whose filed interest add-back is 0: its diluted count left them out."""
     if notes.get(own):
         return max(0.0, rate(own) - notes[own] / basic[own]), f"{notes[own]/1e6:,.1f}M shares filed"
     if not interest.get(own):
         return rate(own), None
     before = max((p for p in diluted if basic.get(p) and interest.get(p) == 0 and diluted[p] > basic[p]
-                  and _days(*p) <= QUARTER_DAYS and 0 < _days(p[1], own[1]) <= DILUTION_MAX_DAYS),
+                  and _days(*p) <= QUARTER_DAYS and 0 < _days(p[1], own[1]) <= 2 * DILUTION_MAX_DAYS),
                  key=lambda p: p[1], default=None)
     if not before or rate(before) >= rate(own):
         return rate(own), None
@@ -2582,7 +2583,9 @@ def _preferred(x, at):
 # Contingent consideration: what is still owed to the sellers of businesses already bought, at
 # fair value. ABBV owes Boehringer a share of Skyrizi's sales (25,374M at 2025-12-31); the
 # yearly change is booked below operating income, so no EBIT, and no cash flow built on it,
-# has paid for it. A claim like debt, and part of the price of the capital that earns.
+# has paid for it (PFE's EBIT, derived from pretax income, bears its 0.7B a year: 1% of value).
+# A claim like debt, and part of the price of the capital that earns. ABBV files the balance
+# in the 10-K only; the card names its date.
 CONTINGENT_TOTAL = "BusinessCombinationContingentConsiderationLiability"
 CONTINGENT_PARTS = ("BusinessCombinationContingentConsiderationLiabilityCurrent",
                     "BusinessCombinationContingentConsiderationLiabilityNoncurrent")

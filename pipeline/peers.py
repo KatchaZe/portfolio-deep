@@ -506,7 +506,7 @@ def _target(f, today):
     """(point, net_debt, why) for the target from its CURRENT facts."""
     x = {k: getattr(f, k, None) for k in ("currency", "revenue", "operating_income",
                                           "total_debt", "operating_leases", "cash",
-                                          "minority_interest", "preferred_stock", "contingent_consideration",
+                                          "minority_interest", "preferred_stock",
                                           "revenue_annuals_dated", "shares_diluted")}
     # normalize._resolve_shares already put the count in the price's unit (ADRs), so
     # the target is valued exactly like a peer: price x diluted shares
