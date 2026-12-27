@@ -247,15 +247,23 @@ def use_industries(by_ticker):
     config.INDUSTRY_MIX, config.REVENUE_MIX, config.REVENUE_MIX_MANUAL = {}, {}, {}
 
 
-def value_on(cf, ticker, year, price, splits, rf, roc, country=None):
+def facts_on(cf, ticker, year, splits):
+    """The app's facts of one company from what SEC had on file at 30 June `year`."""
+    from pipeline import normalize
+    from sources.industries import securities_are_operating
+    day = june(year)
+    return normalize.build(ticker, as_of(cf, day), splits=[(d, r) for d, r in splits if d <= day],
+                           cash_excludes_securities=securities_are_operating(ticker))
+
+
+def value_on(cf, ticker, year, price, splits, rf, roc, country=None, ff=None):
     """What the engine says of one company at 30 June `year`, or {"why": ...}."""
     from domain.engine.deep_v82 import DeepV82Engine
     from domain.facts import claims_before_common
-    from pipeline import finish, normalize
-    from sources.industries import is_financial, securities_are_operating
+    from pipeline import finish
+    from sources.industries import is_financial
     day = june(year)
-    ff = normalize.build(ticker, as_of(cf, day), splits=[(d, r) for d, r in splits if d <= day],
-                         cash_excludes_securities=securities_are_operating(ticker))
+    ff = ff or facts_on(cf, ticker, year, splits)
     if ff.currency != "USD" or not ff.revenue or ff.revenue < MIN_REVENUE:
         return {"why": "revenue"}
     if not ff.fiscal_year or _days(ff.fiscal_year, day) > MAX_PERIOD_AGE:
@@ -328,8 +336,8 @@ def _value_one(task):
         return None, f"{c['file']}: {type(e).__name__}: {e}"
 
 
-def value(zip_path, companies, charts, rf, folder):
-    out = os.path.join(folder, "values.jsonl")
+def value(zip_path, companies, charts, rf, folder, one=_value_one, name="values.jsonl"):
+    out = os.path.join(folder, name)
     if not os.path.exists(out):
         from pipeline import finish
         from sources import country_risk, damodaran, damodaran_companies
@@ -343,7 +351,7 @@ def value(zip_path, companies, charts, rf, folder):
         tasks = [(zip_path, c, tickers[c["cik"]], charts[c["cik"]],
                   "US" if (rows.get(tickers[c["cik"]]) or [0, 0, ""])[2] == "United States" else None)
                  for c in companies if charts.get(c["cik"])]
-        _pooled(_value_one, tasks, out, "value", 4, _start,
+        _pooled(one, tasks, out, "value", 4, _start,
                 ({t: r[0] for t, r in rows.items() if r[0]}, rf, finish.fetch_roc_table()))
     return _lines(out)
 
