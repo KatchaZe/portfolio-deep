@@ -195,13 +195,11 @@ def test_ref_rebuild_matches_the_code():
     from docs.ref.model import BASIS
     from domain import tam_check as TC
     from domain.engine import deep_v82 as E
-    from domain.risk import targets as T
     from sources import fundamentals_import as FI
     bare = [e.id for e in entries() if e.kind == "คะแนน" and not e.basis]
     assert not bare, "value-moving Ref entries without a basis tag: %s" % bare
     assert all(b in BASIS for e in entries() for b in e.basis)
-    g = lambda x: f"{x:g}"
-    _has("targets", "%s ต่อ 1 จุด" % g(T.TILT_PER_PP), "%s–%s" % (g(T.TILT_MIN), g(T.TILT_MAX)))
+    _has("targets", "ไม่เปลี่ยน target", "รวม rating SELL")
     _has("data-dates", *("%d วัน" % E.DATA_MAX_AGE[k] for k in ("price", "financials", "consensus", "erp")))
     _has("dcf", "+%d จุด" % round(E.WIDE_TERMINAL_PREMIUM * 100), "เกิน 2%")
     assert FI.DISAGREE_PCT == 2.0
@@ -310,8 +308,7 @@ def test_ref_thresholds_equal_the_code():
     _has("sizing", f"Sector cap {pc(RP.SECTOR_CAP)}% (band {pc(RP.SECTOR_CAP + RP.SECTOR_BAND)}%)",
          f"เกิน {pc(RP.SECTOR_CAP + RP.SECTOR_BAND)}%", f"pricing asset {pc(config.PRICING_ASSET_CAP)}%")
     _has("targets", f"band = min({pc(TG.BAND_TRIGGER_MAX)}%, {pc(TG.BAND_TRIGGER_FRAC)}% ของ target)",
-         f"{pc(TG.BAND_DEST_RATIO)}% ของ band", f"{pc(TG.MIN_TRADE)}% ของพอร์ต", f"{g(TG.TILT_PER_PP)} ต่อ 1 จุด",
-         f"{g(TG.TILT_MIN)}–{g(TG.TILT_MAX)}",
+         f"{pc(TG.BAND_DEST_RATIO)}% ของ band", f"{pc(TG.MIN_TRADE)}% ของพอร์ต",
          *(f"{r} {g(TG.UNCERTAINTY_SCALE[r])}" for r in ("Low", "Medium", "Very High", "Extreme")))
     _has("rebalance", f"min({pc(TG.BAND_TRIGGER_MAX)}%, {pc(TG.BAND_TRIGGER_FRAC)}% ของ target)",
          f"ห่าง {pc(TG.BAND_DEST_RATIO)}% ของ band", f"{pc(TG.MIN_TRADE)}% ของพอร์ต")

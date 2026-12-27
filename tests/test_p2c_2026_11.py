@@ -2,7 +2,7 @@
 P2 portfolio construction, 2026-11 (methodology review against Bridgewater / AQR /
 Vanguard).
 
-P2-6  target weights from a risk budget (equal risk x implied-return tilt x
+P2-6  target weights from a risk budget (equal risk x
       uncertainty), under the hard caps.
 P2-4  the band rebalance around them: trade only past 2pp, back to 1.75pp.
 """
@@ -38,14 +38,12 @@ def test_equal_budget_gives_equal_risk():
 
 
 def test_budget_from_value():
-    assert T.budget({"rating": "SELL / AVOID", "net_mos": 0.3})[0] == 0.0
     assert T.budget({"rating": "BUY"})[0] is None                      # no fair value: keep
-    # D11: the tilt reads MoS minus the MoS its uncertainty asks for (0.02 per pp, 0.5-1.5)
-    assert T.budget({"rating": "BUY", "mos": 0.40, "add_min_mos": 0.05, "uncertainty": "Low"})[0] == 1.5
-    assert T.budget({"rating": "BUY", "mos": -0.30, "add_min_mos": 0.05, "uncertainty": "Low"})[0] == 0.5
-    assert abs(T.budget({"rating": "BUY", "mos": 0.10, "add_min_mos": 0.05, "uncertainty": "Low"})[0] - 1.1) < 1e-9
+    # neither the distance from fair value nor the rating moves the share (2026-12-27)
+    for rating, mos in (("BUY", 0.40), ("HOLD", 0.0), ("SELL / AVOID", -0.60)):
+        assert T.budget({"rating": rating, "mos": mos, "add_min_mos": 0.05, "uncertainty": "Low"})[0] == 1.0, rating
     assert abs(T.budget({"rating": "HOLD", "mos": 0.40, "add_min_mos": 0.40, "uncertainty": "Extreme"})[0] - 0.5) < 1e-12
-    print("P2-6 budget tilt + uncertainty OK")
+    print("P2-6 budget = equal risk x uncertainty OK")
 
 
 def _val(**k):
@@ -88,15 +86,36 @@ def test_unvalued_holdings_keep_their_weight():
     print("P2-6 unvalued holdings keep their weight OK")
 
 
-def test_a_sell_exits_even_inside_the_band():
+def test_a_sell_is_held_not_added_to_and_trimmed_only_for_risk():
     tk = ["A", "B", "R"]
-    cov = _diag([0.2] * 3)
-    w = {"A": 0.49, "B": 0.495, "R": 0.015}                              # R: 1.5% < the 2pp band
-    out = T.targets(tk, cov, w, {"A": _val(), "B": _val(), "R": _val(rating="SELL / AVOID")},
-                    [{"ticker": t, "hard_max_pct": 100.0} for t in tk], total_value=10000)
-    r = {x["ticker"]: x for x in out["rows"]}["R"]
-    assert r["action"] == "SELL" and r["trade_pct"] == -1.5 and r["trade_usd"] == -150, r
-    print("P2-6 SELL exits inside the band OK")
+    val = {"A": _val(), "B": _val(), "R": _val(rating="SELL / AVOID", mos=-0.6)}
+    size = [{"ticker": t, "hard_max_pct": 100.0, "add_blocker": "rating SELL / AVOID" if t == "R" else None} for t in tk]
+    small = T.targets(tk, _diag([0.2] * 3), {"A": 0.49, "B": 0.495, "R": 0.015}, val, size)
+    r = {x["ticker"]: x for x in small["rows"]}["R"]
+    assert r["target_pct"] == 1.5 and r["action"] == "HOLD" and r["trade_pct"] == 0, r
+    big = T.targets(tk, _diag([0.2] * 3), {"A": 0.2, "B": 0.2, "R": 0.6}, val, size)
+    r = {x["ticker"]: x for x in big["rows"]}["R"]
+    assert r["target_pct"] == 33.3 and r["action"] == "SELL" and abs(r["trade_pct"] + 24.92) < 0.01, r
+    print("P2-6 SELL: held, never added to, trimmed only for risk OK")
+
+
+def test_buys_cost_no_more_than_the_funds():
+    tk = ["A", "B", "C", "D", "E"]                                       # targets 20% each
+    size = [{"ticker": t, "hard_max_pct": 100.0} for t in tk]
+    w = {"A": 0.30, "B": 0.18, "C": 0.18, "D": 0.17, "E": 0.17}
+    out = T.targets(tk, _diag([0.2] * 5), w, {t: _val() for t in tk}, size, total_value=10000)
+    by = {r["ticker"]: r["trade_pct"] for r in out["rows"]}
+    assert by["A"] == -8.25 and by["D"] == by["E"] == 1.25, by           # enough: nothing is cut
+    w = {"A": 0.2174, "B": 0.2174, "C": 0.2174, "D": 0.1739, "E": 0.1739}  # nobody sells, two buy
+    out = T.targets(tk, _diag([0.2] * 5), w, {t: _val() for t in tk}, size, total_value=10000)
+    rows = {r["ticker"]: r for r in out["rows"]}
+    assert all(rows[t]["action"] == "HOLD" and rows[t]["trade_pct"] == 0 for t in tk), out["rows"]
+    assert rows["D"]["below_min_trade"] and rows["D"]["trade_usd"] == 0 and out["counts"]["trade"] == 0, rows["D"]
+    w = {"A": 0.222, "B": 0.222, "C": 0.222, "D": 0.167, "E": 0.167}     # three sell 0.45 each
+    out = T.targets(tk, _diag([0.2] * 5), w, {t: _val() for t in tk}, size, total_value=10000)
+    net = sum(r["trade_pct"] for r in out["rows"])
+    assert net <= 1e-9 and any(r["trade_pct"] > 0 for r in out["rows"]), out["rows"]
+    print("P2-6 buys stay within the sales and the cash OK")
 
 
 def test_targets_keep_each_sector_under_the_cap():

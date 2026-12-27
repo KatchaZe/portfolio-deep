@@ -769,7 +769,7 @@ def test_targets_keep_weight_for_not_rated():
                                         "add_blocker": "rating NOT RATED" if t == "N" else None}
                                        for t in tk], total_value=10000)
     n = {r["ticker"]: r for r in out["rows"]}["N"]
-    assert n["target_pct"] == 20.0 and n["action"] == "SELL" and n["exit"] is False, n
+    assert n["target_pct"] == 20.0 and n["action"] == "SELL", n
     assert abs(n["trade_pct"] - (21.75 - 60.0)) < 1e-9, n
     # a sector over its cap trims the NOT RATED name pro rata too
     sec = [{"ticker": t, "hard_max_pct": 100.0, "sector": "Tech"} for t in tk]
@@ -787,17 +787,16 @@ def test_targets_keep_weight_for_not_rated():
     print("NOT RATED: no valuation trade, still bounded by the caps OK")
 
 
-def test_existing_sell_still_exits():
+def test_a_sell_rating_does_not_sell():
     from domain.risk import targets as T
-    assert T.budget({"rating": "SELL / AVOID", "net_mos": 0.3})[0] == 0.0
     tk = ["A", "B", "S"]
     cov = [[0.04, 0.01, 0.01], [0.01, 0.04, 0.01], [0.01, 0.01, 0.04]]
     out = T.targets(tk, cov, {"A": 0.4, "B": 0.4, "S": 0.2},
                     {"A": _tg_val(), "B": _tg_val(), "S": _tg_val("SELL / AVOID")},
                     [{"ticker": t, "hard_max_pct": 100.0} for t in tk], total_value=10000)
     s = {r["ticker"]: r for r in out["rows"]}["S"]
-    assert s["action"] == "SELL" and s["target_pct"] == 0.0 and s["trade_pct"] == -20.0, s
-    print("SELL / AVOID still exits whole OK")
+    assert s["action"] != "SELL" and s["target_pct"] > 0, s
+    print("SELL / AVOID is not sold for its rating OK")
 
 
 def test_trades_from_targets_shape_and_costs():
@@ -806,8 +805,8 @@ def test_trades_from_targets_shape_and_costs():
              "trade_pct": -18.25, "trade_usd": -1825},
             {"ticker": "B", "current_pct": 10.0, "target_pct": 30.0, "action": "BUY",
              "trade_pct": 18.25, "trade_usd": 1825},
-            {"ticker": "C", "current_pct": 30.0, "target_pct": 0.0, "action": "SELL", "exit": True,
-             "trade_pct": -29.99, "trade_usd": -2999},
+            {"ticker": "C", "current_pct": 30.0, "target_pct": 0.0, "action": "SELL",
+             "trade_pct": -30.0, "trade_usd": -3000},
             {"ticker": "D", "current_pct": 10.0, "target_pct": 11.0, "action": "HOLD",
              "trade_pct": 0.0, "trade_usd": 0}]
     w = {"A": 0.40, "B": 0.10, "C": 0.30, "D": 0.10}           # 10% cash
@@ -820,7 +819,7 @@ def test_trades_from_targets_shape_and_costs():
     assert set(tr) == {"A", "B", "C"}, tr                       # D inside the band
     assert tr["A"]["action"] == "TRIM" and tr["A"]["from_pct"] == 40.0 and tr["A"]["to_pct"] == 21.8
     assert tr["A"]["priority"].startswith("Must"), tr["A"]      # over its hard cap
-    assert tr["C"]["action"] == "TRIM" and tr["C"]["to_pct"] == 0.0 and "SELL" in tr["C"]["priority"]
+    assert tr["C"]["action"] == "TRIM" and tr["C"]["to_pct"] == 0.0 and tr["C"]["priority"].startswith("Should")
     assert tr["B"]["action"] == "ADD" and tr["B"]["to_pct"] == 28.2, tr["B"]
     for t in tr.values():
         for k in ("amount_usd", "realized_gain_usd", "tax_usd", "cost_usd", "priority"):
@@ -834,10 +833,10 @@ def test_trades_from_targets_shape_and_costs():
     assert reb["cash_pct_after"] == 40.0 and reb["to_cash_pct"] == 30.0, reb
     assert reb["no_trade"] is False and "Targets" in reb["rule"], reb
     assert RP.trades_from_targets([], w, sizing, 10000, 20)["no_trade"] is True
-    # a target that rounds to 0 (a sector cap squeezing a BUY-rated name) is NOT an exit:
+    # a target that rounds to 0 (a sector cap squeezing a name) still trades to its band:
     # Targets keeps 1.75pp, so must the Rebalance table
     z = RP.trades_from_targets([{"ticker": "A", "current_pct": 30.0, "target_pct": 0.0,
-                                 "action": "SELL", "exit": False, "trade_pct": -28.25,
+                                 "action": "SELL", "trade_pct": -28.25,
                                  "trade_usd": -2825}], {"A": 0.30}, sizing, 10000, 20)
     za = z["trades"][0]
     assert za["to_pct"] == 1.8 and abs(z["proposed_weights"]["A"] - 0.0175) < 1e-9, za
@@ -876,11 +875,12 @@ def test_rebalance_matches_targets():
         assert abs(t["amount_usd"] - abs(r["trade_usd"])) <= 1.0, (r, t)
     assert moved and len(trades) == moved, (tg["rows"], trades)
     nr = {r["ticker"]: r for r in tg["rows"]}["NR"]
-    assert nr["exit"] is False and nr["target_pct"] <= 20.0, nr          # cap, not valuation
+    assert nr["target_pct"] <= 20.0, nr          # cap, not valuation
     assert trades["NR"]["action"] == "TRIM" and trades["NR"]["to_pct"] > 20.0, trades["NR"]
     assert trades["NR"]["priority"].startswith("Must (เกิน hard cap)"), trades["NR"]
-    assert "CC" in trades and trades["CC"]["to_pct"] == 0.0, trades.get("CC")
-    assert trades["CC"]["priority"].startswith("Must") and reb["proposed_weights"]["CC"] == 0
+    cc = {r["ticker"]: r for r in tg["rows"]}["CC"]                       # rated SELL: held, not added to
+    assert cc["action"] != "BUY" and cc["target_pct"] <= cc["current_pct"] and reb["proposed_weights"]["CC"] > 0, cc
+    assert reb["cash_pct_after"] >= 0, reb
     # the sizing table agrees with the plan: NR is over its 20% cap -> TRIM
     nr_size = {r["ticker"]: r for r in p["position_sizing"]}["NR"]
     assert nr_size["action"] == "TRIM", nr_size

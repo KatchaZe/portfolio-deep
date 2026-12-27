@@ -2,14 +2,15 @@
 Target weights from a risk budget, and the band rebalance around them.
 
 1. Budget. Every holding starts with an equal share of the book's risk (equal risk
-   contribution, the risk-parity starting point). The share is tilted by the rating's
-   own signal: how far the margin of safety sits above or below the MoS its uncertainty
-   asks for to BUY (D11, audit 2026-12-12; was the implied return over Ke, a second value
-   signal beside the rating's), and scaled down by the value's uncertainty (P1-3). A SELL gets no budget; a holding with no fair value
-   (a bond or gold fund, a name not yet valued) keeps its current weight, since the
-   valuation has no opinion on it. A NOT RATED holding keeps its current weight too
-   (no valuation-driven BUY or SELL, B1); like an ADD-blocked name its target is
-   min(cap, current weight), so the hard single-name and sector caps still trim it.
+   contribution, the risk-parity starting point), scaled down by its value's uncertainty
+   (P1-3). How far price is from fair value does not move the share, and a SELL is not
+   sold out: over 2013-2025 the engine's FV / price did not rank later returns, and names
+   it rated SELL did not lag (backtest and user decision 2026-12-27; it was a 0.5-1.5 tilt
+   on the margin of safety, and an exit). The valuation is a gate instead: a name it does
+   not support may be held but not added to (`add_blocker`, portfolio.py), and like any
+   other it is trimmed when it takes more than its share of the risk. A holding with no
+   fair value (a bond or gold fund, a name not yet valued) or NOT RATED (B1) keeps its
+   current weight, but the hard single-name and sector caps still trim it.
 2. Weights. The weights whose risk contributions match the budget (risk budgeting,
    solved by the standard multiplicative iteration on the covariance), on the
    invested share of the book.
@@ -27,8 +28,9 @@ Target weights from a risk budget, and the band rebalance around them.
    MIN_TRADE of the portfolio, the holding is traded back to its target instead (review
    C4: otherwise the minimum trade widened every band, a 4% target traded only past
    5.375%); only when even the trade to the target is under MIN_TRADE does it hold, and
-   that row still counts as out of its band (`below_min_trade`). A SELL-rated exit is
-   exempt from both: it sells the whole name.
+   that row still counts as out of its band (`below_min_trade`).
+5. Funds. The buys together cost no more than the sales bring in plus the cash held; past
+   that each is cut by the same share, and one cut below MIN_TRADE waits.
 
 Every input past the covariance is [JUDG]. These rows are the Risk Desk's one
 recommendation set: the Rebalance table is these rows in dollars and shares
@@ -51,11 +53,9 @@ def band(target):
     return trigger, trigger * BAND_DEST_RATIO
 
 
-# [JUDG] +-25pp of MoS gap spans the whole 0.5-1.5 tilt
-TILT_PER_PP, TILT_MIN, TILT_MAX = 0.02, 0.5, 1.5
+# [JUDG]
 UNCERTAINTY_SCALE = {"Low": 1.0, "Medium": 0.9, "High": 0.75, "Very High": 0.6,
                      "Extreme": 0.5, "Unrated": 0.75, None: 0.75}
-_NO_BUDGET = ("SELL",)
 NOT_RATED = "NOT RATED"
 
 
@@ -63,19 +63,12 @@ def budget(v):
     """(risk budget before normalising, why) for one holding's value dict; budget
     None = no valuation opinion, the holding keeps its current weight."""
     v = v or {}
-    if v.get("rating") == NOT_RATED:                # whole-word, before the SELL check
+    if v.get("rating") == NOT_RATED:
         return None, "ไม่จัดอันดับ → คงน้ำหนักเดิม"
-    if any(k in str(v.get("rating") or "").upper() for k in _NO_BUDGET):
-        return 0.0, f"rating {v.get('rating')} → ไม่มี budget"
     if v.get("mos") is None:
         return None, "ไม่มี fair value → คงน้ำหนักเดิม"
-    req = v.get("add_min_mos")
-    gap = None if req is None else (v["mos"] - req) * 100
-    tilt = 1.0 if gap is None else max(TILT_MIN, min(TILT_MAX, 1 + TILT_PER_PP * gap))
     unc = UNCERTAINTY_SCALE.get(v.get("uncertainty"), UNCERTAINTY_SCALE[None])
-    why = (f"MoS {v['mos']*100:+.0f}% vs ที่ต้องการ {req*100:.0f}% ({gap:+.0f} จุด) → ×{tilt:.2f}"
-           if gap is not None else "ไม่ทราบ MoS ที่ต้องการ → ×1.00")
-    return tilt * unc, why + f" · uncertainty {v.get('uncertainty') or 'Unrated'} ×{unc:.2f}"
+    return unc, f"ความเสี่ยงเท่ากัน · uncertainty {v.get('uncertainty') or 'Unrated'} ×{unc:.2f}"
 
 
 def risk_budget_weights(cov, budgets, iters=500, tol=1e-10):
@@ -122,11 +115,31 @@ def _sector_room(t, tgt, sec_of, sector_cap):
     return max(0.0, sector_cap - sum(w for x, w in tgt.items() if sec_of.get(x) == sec))
 
 
+def _within_funds(rows, cash_frac, total_value):
+    """Cut the buys to what the sales and the cash held can pay for."""
+    buys = [r for r in rows if r["trade_pct"] > 0]
+    need = sum(r["trade_pct"] for r in buys)
+    funds = cash_frac * 100 - sum(r["trade_pct"] for r in rows if r["trade_pct"] < 0)
+    if need <= funds + 1e-9:
+        return
+    for r in buys:
+        # rounded down: the cut buys must not add up to more than the funds
+        cut = math.floor(r["trade_pct"] * funds / need * 100) / 100
+        if cut < MIN_TRADE * 100:
+            r.update(trade_pct=0.0, action="HOLD", below_min_trade=True)
+            r["basis"] += f" · เงินไม่พอซื้อถึงขั้นต่ำ {MIN_TRADE * 100:g}% ของพอร์ต"
+        else:
+            r.update(trade_pct=cut)
+            r["basis"] += " · ซื้อเท่าที่มีเงิน"
+        r["trade_usd"] = round(r["trade_pct"] / 100 * total_value, 0) if total_value else None
+
+
 def targets(tickers, cov, weights, value, sizing_rows, cash_frac=0.0, total_value=None,
             sector_cap=None):
     """Per holding: target, current, drift and the band trade; plus the cash the caps
     leave. Weights in and out are of the whole portfolio (cash included)."""
-    caps = {r["ticker"]: (r.get("hard_max_pct") or 100.0) / 100 for r in sizing_rows}
+    caps = {r["ticker"]: (100.0 if r.get("hard_max_pct") is None else r["hard_max_pct"]) / 100
+            for r in sizing_rows}
     blocked = {r["ticker"]: r.get("add_blocker") for r in sizing_rows}
     sec_of = {r["ticker"]: r.get("sector") for r in sizing_rows}
     invest = 1.0 - (cash_frac or 0.0)
@@ -169,10 +182,7 @@ def targets(tickers, cov, weights, value, sizing_rows, cash_frac=0.0, total_valu
         drift = cur[t] - tgt[t]
         trigger, dest = band(tgt[t])
         below_min = False
-        exit_ = tgt[t] == 0 and cur[t] > 0 and bud[tickers.index(t)] == 0.0
-        if exit_:
-            new, act = 0.0, "SELL"                # a SELL exits whole, band or not
-        elif abs(drift) > trigger:
+        if abs(drift) > trigger:
             act = "SELL" if drift > 0 else "BUY"
             new = tgt[t] + math.copysign(dest, drift)
             if abs(new - cur[t]) < MIN_TRADE <= abs(drift):
@@ -190,10 +200,11 @@ def targets(tickers, cov, weights, value, sizing_rows, cash_frac=0.0, total_valu
         rows.append({"ticker": t, "target_pct": round(tgt[t] * 100, 1),
                      "current_pct": round(cur[t] * 100, 1), "drift_pp": round(drift * 100, 1),
                      "band_pp": [round(trigger * 100, 2), round(dest * 100, 2)],
-                     "action": act, "below_min_trade": below_min, "exit": exit_,
+                     "action": act, "below_min_trade": below_min,
                      "trade_pct": round(trade * 100, 2),
                      "trade_usd": round(trade * total_value, 0) if total_value else None,
                      "basis": notes[t]})
+    _within_funds(rows, cash_frac or 0.0, total_value)
     rows.sort(key=lambda r: -abs(r["drift_pp"]))
     n_trade = sum(1 for r in rows if r["action"] != "HOLD")
     n_below = sum(1 for r in rows if r["below_min_trade"])
@@ -203,6 +214,6 @@ def targets(tickers, cov, weights, value, sizing_rows, cash_frac=0.0, total_valu
             "min_trade_pct": round(MIN_TRADE * 100, 2),
             "target_cash_pct": round((1 - sum(tgt.values())) * 100, 1),
             "band_label": BAND_LABEL,
-            "tag": "[JUDG] risk budget = equal risk × tilt(MoS − MoS ที่ต้องการ) × uncertainty; "
+            "tag": "[JUDG] risk budget = equal risk × uncertainty (FV ใช้ห้ามซื้อเพิ่มเท่านั้น); "
                    + BAND_LABEL}
 

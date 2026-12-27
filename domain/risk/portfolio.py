@@ -355,11 +355,11 @@ def trades_from_targets(target_rows, weights, sizing_rows, total_value, cost_bps
     """The Risk Desk's Rebalance table: the Targets rows (domain/risk/targets.py) in
     dollars, realized gain, tax and trading cost, in the dict shape the post-trade
     check and the UI read. Targets is the one recommendation set (B6): a row inside
-    its band is not traded, a BUY is an ADD, a SELL a TRIM (to 0 when the row says
-    `exit`, a SELL-rated name; a target that merely rounds to 0 is not an exit). `weights` are the current weights of the WHOLE portfolio (cash = 1 - sum);
+    its band is not traded, a BUY is an ADD, a SELL a TRIM. `weights` are the current weights of the WHOLE portfolio (cash = 1 - sum);
     names without a target row keep theirs. `value` carries price, average cost and
     tax rate for the tax on a sale."""
-    hard = {s["ticker"]: (s.get("hard_max_pct") or 100.0) / 100.0 for s in sizing_rows or []}
+    hard = {s["ticker"]: (100.0 if s.get("hard_max_pct") is None else s["hard_max_pct"]) / 100.0
+            for s in sizing_rows or []}
     proposed = dict(weights)
     trades = []
     for r in target_rows or []:
@@ -367,13 +367,9 @@ def trades_from_targets(target_rows, weights, sizing_rows, total_value, cost_bps
         if act not in ("BUY", "SELL") or not r.get("trade_pct"):
             continue
         w = weights.get(t, (r.get("current_pct") or 0) / 100.0)
-        exit_ = act == "SELL" and r.get("exit") is True
-        # an exit sells the whole position: trade_pct is rounded, the weight is not
-        new = 0.0 if exit_ else max(0.0, w + r["trade_pct"] / 100.0)
+        new = max(0.0, w + r["trade_pct"] / 100.0)
         proposed[t] = new
-        if exit_:
-            why = "Must (rating SELL → ออกทั้งตัว)"
-        elif act == "SELL" and w > hard.get(t, 1.0) + 1e-6:
+        if act == "SELL" and w > hard.get(t, 1.0) + 1e-6:
             why = "Must (เกิน hard cap)"
         else:
             why = "Should (หลุด band)"
@@ -402,7 +398,7 @@ def trades_from_targets(target_rows, weights, sizing_rows, total_value, cost_bps
                   "total_usd": round(tax + cost, 2),
                   "turnover_pct": round(sum(t["amount_pct"] for t in trades) / 2, 1)},
         "rule": ("จาก Targets (risk budget): เทรดเฉพาะตัวที่หลุด band กลับเข้า band · "
-                 "SELL rating ออกทั้งตัว · ไม่จัดอันดับ / ไม่มี fair value = ไม่ซื้อขายตามมูลค่า "
+                 "rating SELL = ถือได้แต่ไม่ซื้อเพิ่ม · ไม่จัดอันดับ / ไม่มี fair value = คงน้ำหนักเดิม "
                  "(cap ยังตัดได้)"),
     }
 

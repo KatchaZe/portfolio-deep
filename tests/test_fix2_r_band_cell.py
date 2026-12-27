@@ -3,7 +3,7 @@
 U3: the cell reads as a distance with a % sign, one decimal, through the shared formatter
 ("±1.0% → ±0.9%"), not "±1 → 0.88", which read like a target weight. U7: what the column
 means is on screen (caption and header), not only in a hover title. U11: the band rule is
-written once in the Targets panel. U12: a SELL-rated exit has no band ("—", not "±0 → 0")."""
+written once in the Targets panel. U12: a zero target has no band ("—", not "±0 → 0")."""
 import json
 import os
 import shutil
@@ -17,7 +17,7 @@ from domain.risk import targets as T
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TK = ("X", "A", "B", "S")
-SIZING = [{"ticker": t, "hard_max_pct": 100.0} for t in TK]
+SIZING = [{"ticker": t, "hard_max_pct": 0.0 if t == "S" else 100.0} for t in TK]
 VALUE = {"A": {"rating": "BUY", "mos": 0.05, "add_min_mos": 0.05, "uncertainty": "Low"},
          "B": {"rating": "BUY", "mos": 0.05, "add_min_mos": 0.05, "uncertainty": "Low"},
          "S": {"rating": "SELL", "mos": -0.3, "add_min_mos": 0.05, "uncertainty": "Low"}}
@@ -74,11 +74,11 @@ def test_band_rule_is_written_once():
     assert T.BAND_LABEL not in summary, summary
 
 
-def test_an_exit_shows_no_band():
+def test_a_zero_target_shows_no_band():
     html, by = _html()
     if html is None:
         return
-    assert by["S"]["exit"] is True, by["S"]
+    assert by["S"]["target_pct"] == 0.0, by["S"]
     row = _row(html, "S")
     assert "±0" not in row and "<td class=\"n\">—</td>" in row, row
 

@@ -396,9 +396,9 @@ function targetsCountText(tg){
   if(c.below_min)bits.push(belowMinText(tg));
   return bits.length?bits.join(' · '):'ทุกตัวอยู่ใน band';
 }
-// a distance from the target, never a weight: "±1.0% → ±0.9%" (U3); an exit has no band (U12)
+// a distance from the target, never a weight: "±1.0% → ±0.9%" (U3); no band around a zero target
 function bandCell(r){
-  if(!r.band_pp||r.exit||!r.target_pct)return '—';
+  if(!r.band_pp||!r.target_pct)return '—';
   return `±${pctFixed(r.band_pp[0])} → ±${pctFixed(r.band_pp[1])}`;
 }
 // the targets the Rebalance table above is built from (B6): risk budget, band per holding (B9)

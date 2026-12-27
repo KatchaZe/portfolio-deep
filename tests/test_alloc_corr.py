@@ -452,7 +452,7 @@ def test_rebalance_adds_only_where_the_value_is_and_parks_the_rest_in_cash():
     reb = R.trades_from_targets(tg["rows"], w, sizing, 10000, 20, value=value)
     tr = {t["ticker"]: t for t in reb["trades"]}
     assert {t for t, x in tr.items() if x["action"] == "ADD"} <= {"B"}, tr
-    assert tr["C"]["to_pct"] == 0.0 and tr["C"]["priority"].startswith("Must"), tr["C"]
+    assert "C" not in tr, tr                                   # a SELL rating sells nothing by itself
     assert tr["A"]["action"] == "TRIM" and tr["A"]["realized_gain_usd"] > 0
     assert abs(tr["A"]["tax_usd"] - tr["A"]["realized_gain_usd"] * 0.15) <= 0.01, tr["A"]
     assert abs(sum(reb["proposed_weights"].values()) + reb["cash_pct_after"] / 100 - 1) < 1e-3, reb
