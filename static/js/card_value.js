@@ -30,7 +30,7 @@ function consensusBadge(x){
   return ` ${chip('EPS×'+n,tok,esc(tip))}`;
 }
 // where the consensus came from, field by field (FMP primary, import file fallback /
-// cross-check), plus a warning chip when FMP and the import file are >5% apart
+// cross-check; the other way round when FMP answers in a non-USD currency), plus a warning chip when FMP and the import file are >5% apart
 function srcName(p){
   const s=String(p||'');
   if(!s)return '–';
@@ -53,7 +53,7 @@ function consensusSourceChip(x){
   const tok=/^import:/.test(String(f.revenue||''))?'--warn':'--muted';
   let out=` ${chip(`consensus: ${esc(main)}`,tok,esc(lines.join(' · ')))}`;
   const d=c.disagreements||[];
-  if(d.length)out+=` ${chip(`FMP ≠ ไฟล์นำเข้า ${d.length} จุด (>5%)`,'--bear',esc('ใช้ค่า FMP ไม่ได้แทนที่ · '+d.map(z=>z.text).join(' · ')))}`;
+  if(d.length)out+=` ${chip(`FMP ≠ ไฟล์นำเข้า ${d.length} จุด (>5%)`,'--bear',esc(`ใช้ค่า ${srcName(c.chosen)} ไม่ได้แทนที่ · `+d.map(z=>z.text).join(' · ')))}`;
   return out;
 }
 // the fair value's growth comes from history, not from an analyst path (Yahoo / FMP missing)

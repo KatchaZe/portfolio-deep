@@ -106,6 +106,51 @@ def test_fmp_record_carries_twd_and_is_converted_for_per_share():
     assert abs(usd.years[1].eps.mean - 220.0 * RATE) < 1e-6
 
 
+# ---- 2026-12-28: FMP restated its TWD forecasts at a new rate, FY2025 left as it was -------
+def _with_fmp(scale, today=TODAY):
+    """A refresh where FMP answers in TWD, its forecasts multiplied by `scale`."""
+    from types import SimpleNamespace
+    from pipeline import fmp_cache
+    ff, _ = _refresh()
+    ff.rev_growth_path, ff.flags = [], []
+    ff.provenance.pop("rev_growth_path", None)
+    rows = [dict(r, revenueAvg=r["revenueAvg"] * (scale if r["date"] > "2025-12-31" else 1))
+            for r in FMP_ROWS]
+    src = ci.FileImportSource(None, today, loader=lambda: DOC)
+    keep = fu._import_source, fmp_cache.CACHE
+    fu._import_source = lambda: src
+    fmp_cache.CACHE = SimpleNamespace(
+        get=lambda *a, **k: SimpleNamespace(data=rows, hit=True, source="test"))
+    try:
+        fu._estimate_path(ff, "TSM", "key")
+    finally:
+        fu._import_source, fmp_cache.CACHE = keep
+    return ff
+
+
+def test_a_restated_fmp_forecast_does_not_move_the_path():
+    a, b = _with_fmp(1.0), _with_fmp(1.0377)
+    assert a.rev_growth_path == b.rev_growth_path, (a.rev_growth_path, b.rev_growth_path)
+    assert abs(a.rev_growth_path[0][0] - (5605.885 / 3809.05 - 1)) < 1e-3
+    assert a.provenance["rev_growth_path"].startswith("import:")
+    assert a.consensus_sources["cross_check"].startswith("fmp")
+    assert not [f for f in a.flags if "ใช้ไฟล์ Bigdata.com ไม่ได้" in f]
+
+
+def test_a_stale_file_leaves_fmp_and_says_so():
+    ff = _with_fmp(1.0377, today=TODAY + _dt.timedelta(days=30))
+    assert ff.provenance["rev_growth_path"] == "fmp/estimates"
+    hit = [f for f in ff.flags if "ใช้ไฟล์ Bigdata.com ไม่ได้" in f]
+    assert len(hit) == 1 and "stale" in hit[0], ff.flags
+
+
+def test_the_stored_rate_does_not_round_the_anchor():
+    """0.030319 kept as 0.0303 moved year 1 by up to 0.24 points between refreshes."""
+    ff = _sec_ff()
+    dataquality.apply_stale_fallback(ff, _fmp_alt(), "USD", None, lambda c: 0.030346)
+    assert abs(fu.revenue_in(ff, "TWD") / 3809.05e9 - 1) < 1e-4
+
+
 if __name__ == "__main__":
     from tests._harness import run_suite
     run_suite(globals(), "ALL test_tsm_twd_consensus PASSED")

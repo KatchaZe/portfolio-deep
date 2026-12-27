@@ -403,7 +403,7 @@ def apply_stale_fallback(ff, alt, sec_currency, sec_fx, fetch_rate, keep_series=
     if fx_rate != 1.0:
         # the rate this source's currency was converted at: a consensus record in that
         # currency (FMP, the Bigdata import: TSM in TWD) is checked and anchored at it
-        ff.provenance["fx_fallback"] = f"{ccy}->USD {round(fx_rate, 4)}"
+        ff.provenance["fx_fallback"] = f"{ccy}->USD {round(fx_rate, 6)}"
         notes.append(f"converted {ccy}->USD @ {round(fx_rate, 4)} "
                      "(แหล่งสำรอง — คนละสกุลกับที่ SEC รายงาน)")
     return True, notes

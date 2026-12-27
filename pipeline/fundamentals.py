@@ -320,8 +320,8 @@ def _earnings_surprises(ff, t, fmp_key):
 def _estimate_path(ff, t, fmp_key, prev=None, filed=None):
     """Consensus revenue path. The resolver asks FMP analyst-estimates, then the
     consensus import file (Bigdata.com via a Claude task); the file fills the path only
-    when FMP has none, and is otherwise the cross-check whose >5% differences are
-    flagged. Then Yahoo's revenue estimates, Alpha Vantage EARNINGS_ESTIMATES, and the
+    when FMP has none or answers in a non-USD currency (_resolve_consensus), and is
+    otherwise the cross-check whose >5% differences are flagged. Then Yahoo's revenue estimates, Alpha Vantage EARNINGS_ESTIMATES, and the
     last live path no older than 30 days (flagged). Returns (raw FMP estimates, FMP
     calls); the raw FMP response is reused as a forward-EPS candidate."""
     estimates, calls = None, 0
@@ -343,8 +343,8 @@ def _estimate_path(ff, t, fmp_key, prev=None, filed=None):
         except Exception as e:
             log.warning("%s FMP estimates failed: %s", t, e)
     res = _resolve_consensus(ff, t, fmp_key, estimates)
-    if ff.provenance.get("rev_growth_path") != "fmp/estimates" and res.record \
-            and res.record.source.startswith("import:"):
+    if res.record and res.record.source.startswith("import:") and (
+            ff.provenance.get("rev_growth_path") != "fmp/estimates" or fmp_currency(ff) != "USD"):
         _import_path(ff, res.record)
     _yahoo_growth_fallback(ff)
     if not ff.rev_growth_path:
@@ -466,12 +466,18 @@ def reporting_revenue(ff):
 
 def _resolve_consensus(ff, t, fmp_key, estimates):
     """resolve([FMP, import file]) for `t`, recorded in ff.consensus_sources. FMP is
-    never checked against the filer here (its path code is unchanged); the file is."""
+    never checked against the filer here (its path code is unchanged); the file is.
+    When FMP answers in a non-USD currency the file goes first: FMP restates its forecasts
+    at a new exchange rate but not the reported year they grow from (TSM 2026-12-27: every
+    forecast x1.0377 overnight, FY2025 unchanged, year 1 +43.6% -> +49.1%)."""
     from sources import consensus_import as ci
     from sources.consensus_source import DISAGREE_PCT, Fixed, resolve, tag
     from sources.consensus_source import to_price_currency
     imp = _import_source()
     srcs = [Fixed("fmp", _fmp_consensus(ff, t, fmp_key, estimates))] + ([imp] if imp else [])
+    fmp_local = fmp_currency(ff) != "USD"
+    if fmp_local:
+        srcs.reverse()
     ccy, fx, _ = reporting_fx(ff)
     # E158: the record must be in the filer's REPORTING currency, and is checked in it:
     # the filed revenue and the price put back on that currency at the facts' own rate
@@ -500,6 +506,10 @@ def _resolve_consensus(ff, t, fmp_key, estimates):
             ff.flags.append(f"consensus {rec.source} ({rec.currency}): EPS and price target not used "
                             f"(no {rec.currency}->USD rate); revenue path only")
     fmp_path = ff.provenance.get("rev_growth_path") == "fmp/estimates"
+    if fmp_local and res.record and res.record.source == "fmp":
+        why = next((r.reason for r in res.refusals if r.source.startswith("import")), "ไม่มีไฟล์")
+        ff.flags.append(f"ประมาณการรายได้จาก FMP แปลงเป็น {res.record.currency} ด้วยอัตราที่เปลี่ยนได้ "
+                        f"การเติบโตปีแรกจึงอาจคลาดเคลื่อน — ใช้ไฟล์ Bigdata.com ไม่ได้: {why}")
     for r in res.refusals:
         if not r.source.startswith("import") or r.reason == "not in the import file" or fmp_path:
             continue
@@ -513,7 +523,8 @@ def _resolve_consensus(ff, t, fmp_key, estimates):
         d = res.disagreements
         more = f" และอีก {len(d) - 2} จุด" if len(d) > 2 else ""
         ff.flags.append(f"consensus ต่างกันเกิน {DISAGREE_PCT:.0%} ใน {len(d)} จุด: "
-                        f"{'; '.join(x['text'] for x in d[:2])}{more} — ใช้ค่า FMP ตามเดิม ไม่ได้แทนที่")
+                        f"{'; '.join(x['text'] for x in d[:2])}{more} — ใช้ค่า {'FMP ตามเดิม' if res.record.source == 'fmp' else 'Bigdata.com'} "
+                        f"ไม่ได้แทนที่")
     rec = res.record
     ff.consensus_sources = {
         "chosen": rec.source if rec else None,

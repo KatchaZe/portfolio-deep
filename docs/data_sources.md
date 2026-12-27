@@ -4,7 +4,7 @@ Set these on Render under the service's Environment tab, then redeploy.
 
 | Variable | Default | What it does |
 |---|---|---|
-| `FMP_API_KEY` | none | FMP key. FMP is the primary consensus source. |
+| `FMP_API_KEY` | none | FMP key. FMP is the primary consensus source for companies it reports in USD; for the others the Bigdata.com import file comes first. |
 | `FMP_PLAN` | empty | Any label for your plan, such as `starter`. Change it after an upgrade on the same key, and the 402 refusal cache starts clean. A new key does the same. |
 | `FMP_REFUSAL_CACHE` | on | `0` turns off the 7-day memory of FMP 402 refusals. |
 | `CONSENSUS_IMPORT` | on | `0` turns off the consensus import file (docs/consensus_import_schema.md). |

@@ -38,6 +38,10 @@ A record that breaks a rule is refused for that ticker, and the flag gives the r
 
 - FMP answered: the file is a cross-check. A fiscal year whose revenue, EBIT or EPS
   differs from FMP by more than 5% is flagged ("consensus ต่างกันเกิน 5%"). FMP's numbers stay.
+- FMP answered in a currency other than USD (TSM, in TWD), and the record passes the rules:
+  the file gives the revenue path and FMP is the cross-check. FMP restates its forecasts at a
+  new exchange rate but not the reported year they grow from, so year 1 moved 5.5 points
+  overnight on 2026-12-27. Without a usable file the FMP path stays, with a flag.
 - FMP refused or empty, and the record passes the rules: the file gives the revenue path
   and the forward-EPS candidate, flagged "consensus จาก Bigdata (นำเข้า YYYY-MM-DD)".
 
