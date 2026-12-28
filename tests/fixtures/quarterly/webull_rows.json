@@ -1,0 +1,684 @@
+{
+"TSM": {
+"income": [
+{
+"end_date": "2026-09-30",
+"currency": "TWD",
+"total_revenue": "1494243284000",
+"op_income": "876431811000",
+"ebt": "911038770000",
+"income_tax": "147697943000",
+"net_income": "763064422000",
+"rnd_exp": "88979578000"
+},
+{
+"end_date": "2026-06-30",
+"currency": "TWD",
+"total_revenue": "1270380250000",
+"op_income": "766568191000",
+"ebt": "862430086000",
+"income_tax": "155649163000",
+"net_income": "706561938000",
+"rnd_exp": "73146138000"
+},
+{
+"end_date": "2026-03-31",
+"currency": "TWD",
+"total_revenue": "1134103440000",
+"op_income": "658948859000",
+"ebt": "687799687000",
+"income_tax": "114998383000",
+"net_income": "572479752000",
+"rnd_exp": "67756685000"
+},
+{
+"end_date": "2025-12-31",
+"currency": "TWD",
+"total_revenue": "1046090421000",
+"op_income": "564880877000",
+"ebt": "592363201000",
+"income_tax": "86947868000",
+"net_income": "505743990000",
+"rnd_exp": "64857807000"
+},
+{
+"end_date": "2025-09-30",
+"currency": "TWD",
+"total_revenue": "989918318000",
+"op_income": "500685080000",
+"ebt": "525369023000",
+"income_tax": "73613661000",
+"net_income": "452301407000",
+"rnd_exp": "63742245000"
+},
+{
+"end_date": "2025-06-30",
+"currency": "TWD",
+"total_revenue": "933791869000",
+"op_income": "463440498000",
+"ebt": "493035204000",
+"income_tax": "95541780000",
+"net_income": "398273102000",
+"rnd_exp": "61279719000"
+},
+{
+"end_date": "2025-03-31",
+"currency": "TWD",
+"total_revenue": "839253664000",
+"op_income": "406921182000",
+"ebt": "430895412000",
+"income_tax": "70162751000",
+"net_income": "361564128000",
+"rnd_exp": "56547493000"
+},
+{
+"end_date": "2024-12-31",
+"currency": "TWD",
+"total_revenue": "868461178000",
+"op_income": "425698274000",
+"ebt": "448798004000",
+"income_tax": "74329116000",
+"net_income": "374679727000",
+"rnd_exp": "57231357000"
+}
+],
+"balance": [
+{
+"end_date": "2026-09-30",
+"currency": "TWD",
+"cash": "3606085472000",
+"cash_equiv": "15808519000",
+"st_invest": "473151267000",
+"total_debt": "1069741817000",
+"cur_lt_debt_lease": "216951866000",
+"total_sh_equity": "6997901424000",
+"total_assets": "10052887514000"
+},
+{
+"end_date": "2026-06-30",
+"currency": "TWD",
+"cash": "3119195029000",
+"cash_equiv": "15023184000",
+"st_invest": "463827449000",
+"total_debt": "1068555940000",
+"cur_lt_debt_lease": "171016210000",
+"total_sh_equity": "6432518334000",
+"total_assets": "9375654727000"
+},
+{
+"end_date": "2026-03-31",
+"currency": "TWD",
+"cash": "3030871905000",
+"cash_equiv": "4765323000",
+"st_invest": "417346769000",
+"total_debt": "1094369788000",
+"cur_lt_debt_lease": "159842811000",
+"total_sh_equity": "5890960252000",
+"total_assets": "8660949685000"
+},
+{
+"end_date": "2025-12-31",
+"currency": "TWD",
+"cash": "2761829868000",
+"cash_equiv": "6026534000",
+"st_invest": "360441331000",
+"total_debt": "1068415716000",
+"cur_lt_debt_lease": "140758725000",
+"total_sh_equity": "5419595994000",
+"total_assets": "7933023878000"
+},
+{
+"end_date": "2025-09-30",
+"currency": "TWD",
+"cash": "2465848661000",
+"cash_equiv": "4910723000",
+"st_invest": "334315675000",
+"total_debt": "1029084159000",
+"cur_lt_debt_lease": "79876907000",
+"total_sh_equity": "4998306972000",
+"total_assets": "7354107076000"
+},
+{
+"end_date": "2025-06-30",
+"currency": "TWD",
+"cash": "2333623182000",
+"cash_equiv": "30901158000",
+"st_invest": "319107864000",
+"total_debt": "1012972541000",
+"cur_lt_debt_lease": "97937442000",
+"total_sh_equity": "4581073975000",
+"total_assets": "7006349549000"
+},
+{
+"end_date": "2025-03-31",
+"currency": "TWD",
+"cash": "2373616720000",
+"cash_equiv": "21187530000",
+"st_invest": "367818671000",
+"total_debt": "1081024893000",
+"cur_lt_debt_lease": "64919173000",
+"total_sh_equity": "4564162580000",
+"total_assets": "7133287420000"
+},
+{
+"end_date": "2024-12-31",
+"currency": "TWD",
+"cash": "2120674818000",
+"cash_equiv": "6952225000",
+"st_invest": "357519995000",
+"total_debt": "1050091145000",
+"cur_lt_debt_lease": "62906911000",
+"total_sh_equity": "4288545167000",
+"total_assets": "6691938000000"
+}
+],
+"cashflow": [
+{
+"end_date": "2026-09-30",
+"currency": "TWD",
+"cfo": "919775483000",
+"capex": "-448463425000",
+"dna": "220203575000"
+},
+{
+"end_date": "2026-06-30",
+"currency": "TWD",
+"cfo": "783364977000",
+"capex": "-508386306000",
+"dna": "198538168000"
+},
+{
+"end_date": "2026-03-31",
+"currency": "TWD",
+"cfo": "698976265000",
+"capex": "-351695826000",
+"dna": "165450437000"
+},
+{
+"end_date": "2025-12-31",
+"currency": "TWD",
+"cfo": "725508787000",
+"capex": "-361458029000",
+"dna": "162112108000"
+},
+{
+"end_date": "2025-09-30",
+"currency": "TWD",
+"cfo": "426829081000",
+"capex": "-288430453000",
+"dna": "162787271000"
+},
+{
+"end_date": "2025-06-30",
+"currency": "TWD",
+"cfo": "497064085000",
+"capex": "-299556644000",
+"dna": "188057912000"
+},
+{
+"end_date": "2025-03-31",
+"currency": "TWD",
+"cfo": "625573672000",
+"capex": "-333112345000",
+"dna": "175139079000"
+},
+{
+"end_date": "2024-12-31",
+"currency": "TWD",
+"cfo": "620205283000",
+"capex": "-364996346000",
+"dna": "170378322000"
+}
+]
+},
+"ASML": {
+"income": [
+{
+"end_date": "2026-09-27",
+"currency": "EUR",
+"total_revenue": "11662000000",
+"op_income": "5172800000",
+"ebt": "5750700000",
+"affiliates_equity": "134700000",
+"income_tax": "925000000",
+"net_income": "4960400000",
+"rnd_exp": "1174400000"
+},
+{
+"end_date": "2026-06-28",
+"currency": "EUR",
+"total_revenue": "9326500000",
+"op_income": "3456100000",
+"ebt": "3486100000",
+"affiliates_equity": "41100000",
+"income_tax": "609600000",
+"net_income": "2917600000",
+"rnd_exp": "1276600000"
+},
+{
+"end_date": "2026-03-29",
+"currency": "USD",
+"total_revenue": "8766900000",
+"op_income": "3157800000",
+"ebt": "3198700000",
+"affiliates_equity": "104600000",
+"income_tax": "546600000",
+"net_income": "2756700000",
+"rnd_exp": "1184900000"
+},
+{
+"end_date": "2026-03-29",
+"currency": "EUR",
+"total_revenue": "8766900000",
+"op_income": "3157800000",
+"ebt": "3198700000",
+"affiliates_equity": "104600000",
+"income_tax": "546600000",
+"net_income": "2756700000",
+"rnd_exp": "1184900000"
+},
+{
+"end_date": "2025-12-31",
+"currency": "USD",
+"total_revenue": "11380840848",
+"op_income": "4017917789",
+"ebt": "4031268298",
+"affiliates_equity": "18737557",
+"income_tax": "724557911",
+"net_income": "3325447945",
+"rnd_exp": "1478276145"
+},
+{
+"end_date": "2025-12-31",
+"currency": "EUR",
+"total_revenue": "9718100000",
+"op_income": "3430900000",
+"ebt": "3442300000",
+"affiliates_equity": "16000000",
+"income_tax": "618700000",
+"net_income": "2839600000",
+"rnd_exp": "1262300000"
+},
+{
+"end_date": "2025-09-28",
+"currency": "EUR",
+"total_revenue": "7516000000",
+"op_income": "2468400000",
+"ebt": "2487800000",
+"affiliates_equity": "78900000",
+"income_tax": "442200000",
+"net_income": "2124500000",
+"rnd_exp": "1108700000"
+},
+{
+"end_date": "2025-09-28",
+"currency": "USD",
+"total_revenue": "8801967443",
+"op_income": "2890736620",
+"ebt": "2913455908",
+"affiliates_equity": "92399578",
+"income_tax": "517859234",
+"net_income": "2487996252",
+"rnd_exp": "1298395597"
+}
+],
+"balance": [
+{
+"end_date": "2026-09-27",
+"currency": "EUR",
+"cash_equiv": "8030900000",
+"st_invest": "4704200000",
+"total_debt": "1963000000",
+"total_sh_equity": "22063900000",
+"total_assets": "58981200000"
+},
+{
+"end_date": "2026-06-28",
+"currency": "EUR",
+"cash_equiv": "6671900000",
+"st_invest": "909600000",
+"total_debt": "1984400000",
+"total_sh_equity": "21825400000",
+"total_assets": "50214800000"
+},
+{
+"end_date": "2026-03-29",
+"currency": "EUR",
+"cash_equiv": "7970400000",
+"st_invest": "405900000",
+"total_debt": "2705600000",
+"total_sh_equity": "20829500000",
+"total_assets": "48060500000"
+},
+{
+"end_date": "2026-03-29",
+"currency": "USD",
+"cash_equiv": "7970400000",
+"st_invest": "405900000",
+"total_debt": "2705600000",
+"total_sh_equity": "20829500000",
+"total_assets": "48060500000"
+},
+{
+"end_date": "2025-12-31",
+"currency": "EUR",
+"cash_equiv": "12916000000",
+"st_invest": "405900000",
+"total_debt": "4390900000",
+"cur_lt_debt_lease": "1681900000",
+"total_sh_equity": "19612200000",
+"total_assets": "50566600000"
+},
+{
+"end_date": "2025-12-31",
+"currency": "USD",
+"cash_equiv": "15125892962",
+"st_invest": "475348401",
+"total_debt": "5142171214",
+"cur_lt_debt_lease": "1969668579",
+"total_sh_equity": "22967794824",
+"total_assets": "59218409650"
+},
+{
+"end_date": "2025-09-28",
+"currency": "EUR",
+"cash_equiv": "5126500000",
+"st_invest": "1700000",
+"total_debt": "2704700000",
+"total_sh_equity": "18993500000",
+"total_assets": "45097100000"
+},
+{
+"end_date": "2025-09-28",
+"currency": "USD",
+"cash_equiv": "6003630402",
+"st_invest": "1990865",
+"total_debt": "3167466917",
+"total_sh_equity": "22243236913",
+"total_assets": "52813092868"
+}
+],
+"cashflow": [
+{
+"end_date": "2026-09-27",
+"currency": "EUR",
+"cfo": "11797500000",
+"capex": "-447100000",
+"dna": "262800000"
+},
+{
+"end_date": "2026-06-28",
+"currency": "EUR",
+"cfo": "1703100000",
+"capex": "-386100000",
+"dna": "246900000"
+},
+{
+"end_date": "2026-03-29",
+"currency": "USD",
+"cfo": "-2185600000",
+"capex": "-422300000",
+"dna": "259400000"
+},
+{
+"end_date": "2026-03-29",
+"currency": "EUR",
+"cfo": "-2185600000",
+"capex": "-422300000",
+"dna": "259400000"
+},
+{
+"end_date": "2025-12-31",
+"currency": "USD",
+"cfo": "13362571729",
+"capex": "-550884178",
+"dna": "298746926"
+},
+{
+"end_date": "2025-12-31",
+"currency": "EUR",
+"cfo": "11410300000",
+"capex": "-470400000",
+"dna": "255100000"
+},
+{
+"end_date": "2025-09-28",
+"currency": "USD",
+"cfo": "654760511",
+"capex": "-369364094",
+"dna": "321583324"
+},
+{
+"end_date": "2025-09-28",
+"currency": "EUR",
+"cfo": "559100000",
+"capex": "-315400000",
+"dna": "274600000"
+}
+]
+},
+"NVO": {
+"income": [
+{
+"end_date": "2026-09-30",
+"currency": "DKK",
+"total_revenue": "79195000000",
+"op_income": "23011000000",
+"ebt": "21434000000",
+"income_tax": "4694000000",
+"net_income": "16740000000",
+"rnd_exp": "19903000000"
+},
+{
+"end_date": "2026-06-30",
+"currency": "DKK",
+"total_revenue": "78488000000",
+"op_income": "27061000000",
+"ebt": "26875000000",
+"income_tax": "5886000000",
+"net_income": "20989000000",
+"rnd_exp": "17787000000"
+},
+{
+"end_date": "2026-03-31",
+"currency": "DKK",
+"total_revenue": "96823000000",
+"op_income": "59618000000",
+"ebt": "62172000000",
+"income_tax": "13615000000",
+"net_income": "48557000000",
+"rnd_exp": "10284000000"
+},
+{
+"end_date": "2025-12-31",
+"currency": "DKK",
+"total_revenue": "79144000000",
+"op_income": "31736000000",
+"ebt": "34185000000",
+"income_tax": "7294000000",
+"net_income": "26891000000",
+"rnd_exp": "14648000000"
+},
+{
+"end_date": "2025-09-30",
+"currency": "DKK",
+"total_revenue": "74976000000",
+"op_income": "23682000000",
+"ebt": "25517000000",
+"income_tax": "5511000000",
+"net_income": "20006000000",
+"rnd_exp": "15393000000"
+},
+{
+"end_date": "2025-06-30",
+"currency": "DKK",
+"total_revenue": "76857000000",
+"op_income": "33449000000",
+"ebt": "33805000000",
+"income_tax": "7302000000",
+"net_income": "26503000000",
+"rnd_exp": "11690000000"
+},
+{
+"end_date": "2025-03-31",
+"currency": "DKK",
+"total_revenue": "78087000000",
+"op_income": "38791000000",
+"ebt": "37033000000",
+"income_tax": "7999000000",
+"net_income": "29034000000",
+"rnd_exp": "10308000000"
+},
+{
+"end_date": "2024-12-31",
+"currency": "DKK",
+"total_revenue": "85683000000",
+"op_income": "36737000000",
+"ebt": "35557000000",
+"income_tax": "7327000000",
+"net_income": "28230000000",
+"rnd_exp": "13802000000"
+}
+],
+"balance": [
+{
+"end_date": "2026-09-30",
+"currency": "DKK",
+"cash": "44151000000",
+"st_invest": "2201000000",
+"total_debt": "134480000000",
+"cur_lt_debt_lease": "16738000000",
+"total_sh_equity": "217802000000",
+"total_assets": "599160000000"
+},
+{
+"end_date": "2026-06-30",
+"currency": "DKK",
+"cash": "44482000000",
+"st_invest": "500000000",
+"total_debt": "140127000000",
+"cur_lt_debt_lease": "18333000000",
+"total_sh_equity": "221277000000",
+"total_assets": "594941000000"
+},
+{
+"end_date": "2026-03-31",
+"currency": "DKK",
+"cash": "21127000000",
+"st_invest": "499000000",
+"total_debt": "146382000000",
+"cur_lt_debt_lease": "27210000000",
+"total_sh_equity": "203065000000",
+"total_assets": "559221000000"
+},
+{
+"end_date": "2025-12-31",
+"currency": "DKK",
+"cash": "26464000000",
+"st_invest": "498000000",
+"total_debt": "130958000000",
+"cur_lt_debt_lease": "12017000000",
+"total_sh_equity": "194047000000",
+"total_assets": "542902000000"
+},
+{
+"end_date": "2025-09-30",
+"currency": "DKK",
+"cash": "32084000000",
+"st_invest": "499000000",
+"total_debt": "101214000000",
+"cur_lt_debt_lease": "12034000000",
+"total_sh_equity": "169896000000",
+"total_assets": "512288000000"
+},
+{
+"end_date": "2025-06-30",
+"currency": "DKK",
+"cash": "18435000000",
+"st_invest": "499000000",
+"total_debt": "99268000000",
+"cur_lt_debt_lease": "11963000000",
+"total_sh_equity": "168066000000",
+"total_assets": "482153000000"
+},
+{
+"end_date": "2025-03-31",
+"currency": "DKK",
+"cash": "38938000000",
+"st_invest": "2612000000",
+"total_debt": "118723000000",
+"cur_lt_debt_lease": "22413000000",
+"total_sh_equity": "138540000000",
+"total_assets": "489162000000"
+},
+{
+"end_date": "2024-12-31",
+"currency": "DKK",
+"cash": "15655000000",
+"st_invest": "10653000000",
+"total_debt": "102787000000",
+"cur_lt_debt_lease": "13113000000",
+"total_sh_equity": "143486000000",
+"total_assets": "465795000000"
+}
+],
+"cashflow": [
+{
+"end_date": "2026-09-30",
+"currency": "DKK",
+"cfo": "41710000000",
+"capex": "-13679000000",
+"dna": "14372000000"
+},
+{
+"end_date": "2026-06-30",
+"currency": "DKK",
+"cfo": "55199000000",
+"capex": "-12801000000",
+"dna": "10304000000"
+},
+{
+"end_date": "2026-03-31",
+"currency": "DKK",
+"cfo": "24084000000",
+"capex": "-12039000000",
+"dna": "3536000000"
+},
+{
+"end_date": "2025-12-31",
+"currency": "DKK",
+"cfo": "6332000000",
+"capex": "-43837000000",
+"dna": "5562000000"
+},
+{
+"end_date": "2025-09-30",
+"currency": "DKK",
+"cfo": "44979000000",
+"capex": "-15415000000",
+"dna": "7757000000"
+},
+{
+"end_date": "2025-06-30",
+"currency": "DKK",
+"cfo": "40785000000",
+"capex": "-16275000000",
+"dna": "4833000000"
+},
+{
+"end_date": "2025-03-31",
+"currency": "DKK",
+"cfo": "24591000000",
+"capex": "-14586000000",
+"dna": "3830000000"
+},
+{
+"end_date": "2024-12-31",
+"currency": "DKK",
+"cfo": "12301000000",
+"capex": "-16558000000",
+"dna": "5198000000"
+}
+]
+}
+}

@@ -67,7 +67,7 @@ class Pipeline(unittest.TestCase):
         self.ff, *_ = load("ASML")
 
     def _run(self, recs, key="k", fetch=None):
-        with mock.patch.object(quarterly, "_import_record", lambda t: recs.get(t)), \
+        with mock.patch.object(quarterly, "_import_records", lambda t: [recs[t]] if t in recs else []), \
              mock.patch("sources.yahoo.fetch_quarterly_timeseries", lambda t: {}), \
              mock.patch.object(av, "fetch_statement", fetch or (lambda fn, s, k: {})), \
              mock.patch("sources.gdrive_store.drive_pull_json", lambda n: None), \

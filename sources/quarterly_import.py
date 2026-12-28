@@ -17,6 +17,9 @@ Schema `quarterly-import/1`:
 
 `to_av_shape` turns a record into the three dicts alphavantage.parse_quarters returns, so
 pipeline.quarterly.build calibrates and applies it exactly as it does Alpha Vantage's.
+
+Since 2026-12-28 tools/webull_sync.py writes the same schema from Webull (webull_quarterly.json)
+twice a week. Per ticker the file with the newer quarter is used, Webull's on a tie.
 """
 import datetime as dt
 import json
@@ -111,33 +114,63 @@ def ttm(record, field):
     return None if len(vals) < 4 or any(v is None for v in vals) else sum(vals)
 
 
+def newest(*sources):
+    """{ticker: record} over several {ticker: record}: the record with the latest quarter,
+    the earlier argument on a tie."""
+    out = {}
+    for recs in sources:
+        for t, r in recs.items():
+            if t not in out or max(r["quarters"]) > max(out[t]["quarters"]):
+                out[t] = r
+    return out
+
+
 PULL_MIN_SECS = 600
 _lock = threading.Lock()
-_state = {"at": None, "key": None, "parsed": ({}, {})}
+_state = {}                    # file name -> {"at", "key", "parsed"}
 
 
-def load(path, name, today, clock=time.time):
+def _read_store_folder(name):
+    from sources import gdrive_store
+    return gdrive_store.read_store_folder_json(name)[0]
+
+
+def _read_own(name):
+    from sources import gdrive_store
+    return gdrive_store.read_own_json(name)
+
+
+def load(path, name, today, clock=time.time, read=_read_store_folder):
     """{ticker: record} from the Drive file (cached at `path`); {} when there is none.
     Same pattern as fundamentals_import.load."""
-    from sources import gdrive_store
     with _lock:
-        if _state["at"] is None or clock() - _state["at"] >= PULL_MIN_SECS:
+        st = _state.setdefault(name, {"at": None, "key": None, "parsed": ({}, {})})
+        if st["at"] is None or clock() - st["at"] >= PULL_MIN_SECS:
             try:
-                doc, _status, _ = gdrive_store.read_store_folder_json(name)
+                doc = read(name)
             except Exception:
                 doc = None
             if doc is not None:
                 os.makedirs(os.path.dirname(path), exist_ok=True)
                 with open(path, "w", encoding="utf-8") as fh:
                     json.dump(doc, fh)
-            _state["at"] = clock()
+            st["at"] = clock()
         try:
             mtime = os.path.getmtime(path)
         except OSError:
             return {}
         key = (mtime, today)
-        if _state["key"] != key:
+        if st["key"] != key:
             with open(path, encoding="utf-8") as fh:
-                _state["parsed"] = parse(json.load(fh), today)
-            _state["key"] = key
-        return _state["parsed"][0]
+                st["parsed"] = parse(json.load(fh), today)
+            st["key"] = key
+        return st["parsed"][0]
+
+
+def load_webull(path, name, today):
+    """The same records from tools/webull_sync.py's file."""
+    return load(path, name, today, read=_read_own)
+
+
+def label(record):
+    return "Webull" if record["source"] == "webull" else "Bigdata.com"

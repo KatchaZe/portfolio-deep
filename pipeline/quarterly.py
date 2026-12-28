@@ -247,6 +247,10 @@ def build(ff, inc, bs, cf, yq, ccy, fx_rate, label="Alpha Vantage", src_id="alph
 
     for name, key in INCOME.items():
         filed, mine = local(getattr(ff, name, None)), _sum(inc, w_fy, key)
+        if name == "interest_expense" and filed is not None and not any(q.get(key) for q in inc.values()):
+            # the source has no such line (Webull): the filed year stands in, as for an odd quarter
+            alt.set(name, abs(filed), f"filed {fy} ({label} has no interest line)")
+            continue
         tol = REVENUE_TOL if name == "revenue" else FIELD_TOL
         if _odd(inc, w_now, name, key, filed):
             continue
@@ -315,17 +319,24 @@ def apply(ff, alt, notes, sec_currency, sec_fx, fetch_rate):
 XCHECK_PCT = 2.0          # E: Bigdata vs Alpha Vantage TTM, same quarter end
 
 
-def _import_record(t):
+def _import_records(t):
+    """The imported records for `t`, in the order to try: the one with the newest quarter
+    (Webull's on a tie), then Bigdata.com's in case the first does not reproduce the filing."""
     import config
     from sources import quarterly_import as qi
     if not config.QUARTERLY_IMPORT_ENABLED:
-        return None
+        return []
     try:
-        return qi.load(config.QUARTERLY_IMPORT_PATH, config.QUARTERLY_IMPORT_NAME,
-                       _today()).get(t)
+        bigdata = qi.load(config.QUARTERLY_IMPORT_PATH, config.QUARTERLY_IMPORT_NAME, _today())
     except Exception as e:
         log.info("%s quarterly import unreadable: %s", t, e)
-        return None
+        bigdata = {}
+    try:
+        webull = qi.load_webull(config.WEBULL_QUARTERLY_PATH, config.WEBULL_QUARTERLY_NAME, _today())
+    except Exception as e:
+        log.info("%s Webull quarters unreadable: %s", t, e)
+        webull = {}
+    return [r[t] for r in (qi.newest(webull, bigdata), bigdata) if t in r]
 
 
 def _today():
@@ -335,18 +346,18 @@ def _today():
 
 
 def _from_import(ff, rec, yq, sec_currency, sec_fx, fetch_rate):
-    """A: build and apply Bigdata's quarters. True when applied."""
+    """A: build and apply an imported record's quarters. True when applied."""
     from sources import quarterly_import as qi
     inc, bs, cf = qi.to_av_shape(rec)
     ccy = rec["currency"]
     fx_rate = dataquality.fallback_rate(ccy, sec_currency, sec_fx, fetch_rate)
-    alt, notes = build(ff, inc, bs, cf, yq, ccy, fx_rate, label="Bigdata.com",
-                       src_id="bigdata")
+    alt, notes = build(ff, inc, bs, cf, yq, ccy, fx_rate, label=qi.label(rec),
+                       src_id="webull" if rec["source"] == "webull" else "bigdata")
     if alt is None:
-        ff.flags.append(f"QUARTERLY (Bigdata.com) not used: {notes}")
+        ff.flags.append(f"QUARTERLY ({qi.label(rec)}) not used: {notes}")
         return False
     if rec["age_days"] > qi.FRESH_DAYS:
-        notes = list(notes) + [f"ไฟล์งบรายไตรมาสจาก Bigdata.com อายุ {rec['age_days']} วัน "
+        notes = list(notes) + [f"ไฟล์งบรายไตรมาสจาก {qi.label(rec)} อายุ {rec['age_days']} วัน "
                                f"(นำเข้า {rec['as_of']}; ใช้ได้ไม่เกิน {qi.STALE_MAX_DAYS} วัน)"]
     return apply(ff, alt, notes, sec_currency, sec_fx, fetch_rate)
 
@@ -370,9 +381,9 @@ def _crosscheck(ff, t, rec, key, cache_dir):
     for field, key_av in (("revenue", "totalRevenue"), ("operating_income", "operatingIncome")):
         a, b = qi.ttm(rec, field), _sum(inc, w, key_av)
         if a and b and abs(a / b - 1) * 100 > XCHECK_PCT:
-            ff.flags.append(f"DATA[warn] งบรายไตรมาส {field} 4 ไตรมาสถึง {mine[-1]}: Bigdata.com "
+            ff.flags.append(f"DATA[warn] งบรายไตรมาส {field} 4 ไตรมาสถึง {mine[-1]}: {qi.label(rec)} "
                             f"{a:,.0f} vs Alpha Vantage {b:,.0f} {rec['currency']} "
-                            f"(ต่าง {abs(a / b - 1):.1%}) — ใช้ของ Bigdata.com")
+                            f"(ต่าง {abs(a / b - 1):.1%}) — ใช้ของ {qi.label(rec)}")
     return calls
 
 
@@ -392,9 +403,13 @@ def run(ff, t, sec_currency, sec_fx, key, cache_dir, fetch_rate):
         except Exception as e:
             log.info("%s Yahoo quarterly failed: %s", t, e)
             yq = {}
-        rec = _import_record(t)
-        if rec and _from_import(ff, rec, yq, sec_currency, sec_fx, fetch_rate):
-            return _crosscheck(ff, t, rec, key, cache_dir)
+        tried = []
+        for rec in _import_records(t):
+            if rec in tried:
+                continue
+            tried.append(rec)
+            if _from_import(ff, rec, yq, sec_currency, sec_fx, fetch_rate):
+                return _crosscheck(ff, t, rec, key, cache_dir)
         # no key is not a reason to stay silent (live 2026-10-25); a cached answer still
         # serves, and `cached` names the missing key otherwise
         for fn in alphavantage.STATEMENTS:

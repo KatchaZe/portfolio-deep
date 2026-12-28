@@ -486,6 +486,24 @@ def drive_push_json(name, local_path):
     return True
 
 
+def read_own_json(name):
+    """The newest file called `name` that this OAuth client made, in any folder, or None.
+    tools/webull_sync.py uploads with the app's client from the user's PC, so drive.file
+    (which shows a client its own files only) is enough. Never raises."""
+    if not enabled():
+        return None
+    try:
+        svc = _client()
+        res = svc.files().list(q=f"name = '{name}' and trashed = false", spaces="drive",
+                               fields="files(id)", orderBy="modifiedTime desc",
+                               pageSize=1).execute()
+        files = (res or {}).get("files") or []
+        return json.loads(_download(svc, files[0]["id"]).decode("utf-8")) if files else None
+    except Exception as e:
+        log.warning("Drive read of '%s' failed (ignored): %s", name, e)
+        return None
+
+
 # --- a file someone else wrote into the store's folder (read scope) ---------- #
 READ_OFF, READ_OK, READ_ABSENT = "off", "ok", "absent"
 READ_NO_FOLDER, READ_NO_SCOPE, READ_ERROR, READ_PARSE = "no_folder", "no_scope", "error", "parse"
