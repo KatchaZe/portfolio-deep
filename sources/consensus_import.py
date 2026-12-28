@@ -39,7 +39,11 @@ from sources.consensus_source import (ConsensusRecord, ConsensusYear, Estimate, 
 
 SCHEMA = "consensus-import/1"
 UNIT_SCALE = {"units": 1.0, "thousands": 1e3, "millions": 1e6, "billions": 1e9}
-MAX_AGE_DAYS = 9                     # weekly task (Saturday) + one late or failed run (E150)
+FRESH_DAYS = 9                       # weekly task (Saturday) + one late or failed run (E150)
+# An older file still serves, flagged, as long as any last live consensus (lastgood, user
+# decision 2026-10-21). Refusing it left Yahoo's two years: ASML's fair value would have
+# gone $850 -> $1,523 on 2026-12-29 only because Bigdata.com's credits ran out.
+MAX_AGE_DAYS = 30
 YEAR_GAP_DAYS = (350, 380)           # 52/53-week filers (MU, AAPL) drift a few days
 REV_YOY_BAND = (-0.8, 3.0)           # consensus year to year, outside = provider artefact
 REV_SCALE_BAND = (0.2, 5.0)          # next-year consensus / last filed revenue

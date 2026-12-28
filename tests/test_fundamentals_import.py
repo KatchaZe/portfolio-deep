@@ -82,8 +82,8 @@ def test_a_year_it_adds_keeps_the_last_filed_capital_beside_equity():
 
 
 def test_stale_or_malformed_records_are_refused():
-    recs, why = fi.parse(_doc([{"fy_end": "2025-12-31", "revenue": 1}], as_of="2026-11-01"), TODAY)
-    check(not recs and "XYZ" in why, "a record 42 days old is refused with the reason", str(why))
+    recs, why = fi.parse(_doc([{"fy_end": "2025-12-31", "revenue": 1}], as_of="2026-09-01"), TODAY)
+    check(not recs and "XYZ" in why, "a record over 100 days old is refused with the reason", str(why))
     recs, why = fi.parse({"schema": "other"}, TODAY)
     check(not recs and "*" in why, "a file in another schema is refused", str(why))
 

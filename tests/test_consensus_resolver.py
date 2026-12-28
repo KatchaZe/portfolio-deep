@@ -149,16 +149,19 @@ class Resolver(unittest.TestCase):
         self.assertEqual(ff.consensus_sources["chosen"], "import:bigdata.com(fmp)")
 
     def test_a_stale_import_is_not_used_and_the_flag_says_stale(self):
-        self.write(mu(as_of="2026-11-19"))                              # 10 days old
+        self.write(mu(as_of="2026-10-29"))                              # 31 days old
         ff = self.run_mu(None)
         self.assertFalse(ff.rev_growth_path)
         self.assertTrue(any("consensus import not used: rejected: stale" in f for f in ff.flags))
-        self.write(mu(as_of="2026-11-20"))                              # 9 days: still fresh (E150)
-        ci._state.update(key=None)
-        self.assertEqual(self.run_mu(None).consensus_sources["chosen"], "import:bigdata.com(fmp)")
+        for as_of, aged in (("2026-11-20", False), ("2026-11-19", True), ("2026-10-30", True)):   # 9, 10, 30 days
+            self.write(mu(as_of=as_of))
+            ci._state.update(key=None)
+            ff = self.run_mu(None)
+            self.assertEqual(ff.consensus_sources["chosen"], "import:bigdata.com(fmp)")
+            self.assertEqual(any("ไฟล์ไม่ได้อัปเดตตามรอบสัปดาห์" in f for f in ff.flags), aged, as_of)
 
     def test_a_stale_import_beside_fmp_raises_no_noise(self):
-        self.write(mu(as_of="2026-11-10"))
+        self.write(mu(as_of="2026-10-20"))
         ff = self.run_mu(fmp_rows())
         self.assertFalse([f for f in ff.flags if "import" in f], ff.flags)
         self.assertIsNone(ff.consensus_sources["cross_check"])

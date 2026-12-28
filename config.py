@@ -156,7 +156,7 @@ INDUSTRY_MIX = {
 }
 
 # Build stamp — bump together with DASH_BUILD in static/js/app.js (frontend/deploy guard).
-BUILD = "2026-12-28a"
+BUILD = "2026-12-28b"
 
 # --- data sources (2026-11-29) --------------------------------------------------------
 # Consensus import: a Claude scheduled task writes Bigdata.com consensus to
@@ -166,7 +166,7 @@ BUILD = "2026-12-28a"
 CONSENSUS_IMPORT_ENABLED = os.environ.get("CONSENSUS_IMPORT", "1") != "0"
 CONSENSUS_IMPORT_NAME = "consensus_import.json"
 CONSENSUS_IMPORT_PATH = os.path.join(CACHE_DIR, CONSENSUS_IMPORT_NAME)
-CONSENSUS_IMPORT_MAX_AGE_DAYS = 9    # weekly task + one late run (E150)
+CONSENSUS_IMPORT_MAX_AGE_DAYS = 30   # as lastgood; the card says so past 9 days (consensus_import.FRESH_DAYS)
 # D36: Bigdata.com filed-statement history, written by the same weekly task; a cross-check
 # on SEC and a filler for what SEC lacks (sources/fundamentals_import.py)
 FUNDAMENTALS_IMPORT_ENABLED = os.environ.get("FUNDAMENTALS_IMPORT", "1") != "0"

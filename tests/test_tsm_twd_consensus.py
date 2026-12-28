@@ -138,7 +138,7 @@ def test_a_restated_fmp_forecast_does_not_move_the_path():
 
 
 def test_a_stale_file_leaves_fmp_and_says_so():
-    ff = _with_fmp(1.0377, today=TODAY + _dt.timedelta(days=30))
+    ff = _with_fmp(1.0377, today=TODAY + _dt.timedelta(days=40))
     assert ff.provenance["rev_growth_path"] == "fmp/estimates"
     hit = [f for f in ff.flags if "ใช้ไฟล์ Bigdata.com ไม่ได้" in f]
     assert len(hit) == 1 and "stale" in hit[0], ff.flags

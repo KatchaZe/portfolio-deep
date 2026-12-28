@@ -37,7 +37,7 @@
    - การ์ดหุ้นที่ FMP ไม่ครอบคลุม (AXON CELH ELV HCA LLY MELI NFLX ORCL REGN TMDX UNH): flag
      `consensus จาก Bigdata (นำเข้า 2026-12-xx)` และป้าย consensus สีส้ม ไม่มี flag `ไม่ได้ใช้ consensus import: ...`
      และไม่มี `consensus import not used: ...`
-   - ถ้ายังเห็น `consensus import not used: rejected: stale` = ไฟล์เก่าเกิน 9 วัน ให้ดูว่า scheduled task รอบล่าสุดรันสำเร็จ
+   - ถ้ายังเห็น `consensus import not used: rejected: stale` = ไฟล์เก่าเกิน 30 วัน ให้ดูว่า scheduled task รอบล่าสุดรันสำเร็จ
    - ถ้าเห็น `consensus import not used: ... fiscal years do not line up` = ปีงบในไฟล์ไม่ตรงกับ 10-K ล่าสุด (ก่อน K7b ทุกหุ้นขึ้นแบบนี้
      เพราะโค้ดเทียบกับไตรมาสล่าสุดแทน 10-K, E148)
    - ผลที่คาดไว้จากการ replay บน store K6 (2026-12-08): LLY fair value ~1063 → ~843 และ rating HOLD / Accumulate → HOLD,

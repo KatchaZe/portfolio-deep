@@ -27,7 +27,7 @@ import time
 
 SCHEMA = "fundamentals-import/1"
 UNIT_SCALE = {"units": 1.0, "thousands": 1e3, "millions": 1e6, "billions": 1e9}
-MAX_AGE_DAYS = 9
+MAX_AGE_DAYS = 100            # filed figures do not age: the quarterly file's limit
 DISAGREE_PCT = 2.0            # filed numbers: two sources of the same filing should agree
 MATCH_DAYS = 6                # a fiscal-year end matches within a week (52/53-week filers)
 FIELDS = ("revenue", "operating_income", "interest_expense", "total_debt", "cash", "equity")

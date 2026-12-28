@@ -517,6 +517,11 @@ def _resolve_consensus(ff, t, fmp_key, estimates):
             ff.flags.append(f"ไม่ได้ใช้ consensus import: {r.reason}")
         else:
             ff.flags.append(f"consensus import not used: {r.reason}")
+    if res.record and res.record.source.startswith("import:"):
+        age = lastgood.age_days(res.record.as_of, _app_today())
+        if age is not None and age > ci.FRESH_DAYS:
+            ff.flags.append(f"consensus จาก Bigdata.com อายุ {age} วัน (อ่าน {res.record.as_of}) "
+                            f"ใช้ได้ไม่เกิน {ci.MAX_AGE_DAYS} วัน — ไฟล์ไม่ได้อัปเดตตามรอบสัปดาห์")
     if res.record and res.record.source.startswith("import:") and getattr(imp, "local_note", None):
         ff.flags.append(imp.local_note)          # filled from an older local copy (E153)
     if res.disagreements:

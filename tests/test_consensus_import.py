@@ -64,9 +64,9 @@ class ParseFile(unittest.TestCase):
     def test_unit_is_required(self):
         self.assertIn("unit must be one of", reason(mu(unit=None)))
 
-    def test_staleness_limit_is_inclusive_at_nine_days(self):      # E150: weekly task + slack
-        self.assertIsNone(reason(mu(as_of="2026-11-20")))
-        self.assertIn("stale", reason(mu(as_of="2026-11-19")))
+    def test_staleness_limit_is_inclusive_at_thirty_days(self):    # the lastgood rule
+        self.assertIsNone(reason(mu(as_of="2026-10-30")))
+        self.assertIn("stale", reason(mu(as_of="2026-10-29")))
 
     def test_future_as_of_is_refused(self):
         self.assertIn("in the future", reason(mu(as_of="2026-11-30")))
@@ -233,7 +233,7 @@ class RefreshHook(unittest.TestCase):
     def test_a_rejected_import_is_flagged_with_its_reason(self):
         config.CONSENSUS_IMPORT_ENABLED = True
         with open(config.CONSENSUS_IMPORT_PATH, "w") as fh:
-            json.dump(doc(mu(as_of="2026-11-10")), fh)
+            json.dump(doc(mu(as_of="2026-10-10")), fh)
         ff = self.facts()
         fu._estimate_path(ff, "MU", "")
         self.assertFalse(ff.rev_growth_path)

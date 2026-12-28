@@ -17,7 +17,7 @@ TASKS = (
     ("Refresh โดน Yahoo 429 แต่การ์ดยังมีราคา: flag บอกว่าใช้ราคาปิดวันไหนจากแหล่งไหน (ไม่เกิน 4 วันทำการ) ไม่ต้องกดซ้ำ ถ้าขึ้น missing price แปลว่าไม่มีราคา หรือราคาที่เก็บไว้เก่ากว่า 4 วันทำการ (การ์ดอาจยังแสดงราคานั้น) ให้กด Run Daily", ["flags", "src-yahoo", "run-daily"]),
   )),
   ("consensus", "consensus นำเข้า (Bigdata ผ่าน Drive)", "สำหรับหุ้นที่ FMP ไม่ให้ consensus เช่น AXON", (
-    ("Claude scheduled task เขียน consensus_import.json ลงโฟลเดอร์ Drive เดียวกับ portfolio.json แอปอ่านไฟล์นั้นไฟล์เดียวทุกครั้งที่ Refresh (อายุไม่เกิน 9 วัน)", ["consensus-source", "drive"]),
+    ("Claude scheduled task เขียน consensus_import.json ลงโฟลเดอร์ Drive เดียวกับ portfolio.json แอปอ่านไฟล์นั้นไฟล์เดียวทุกครั้งที่ Refresh (อายุไม่เกิน 30 วัน)", ["consensus-source", "drive"]),
     ("ป้าย Drive ต่อท้าย · consensus ✗ หรือการ์ดมี flag ไม่ได้ใช้ consensus import: … ให้อ่านเหตุผล: สิทธิ์ไม่พอ = ขอ refresh token ใหม่ตาม docs/drive_reauth.md แล้ววางใน Render ไม่พบไฟล์ = ตรวจว่า scheduled task เขียนไฟล์ลงโฟลเดอร์ที่ถูก · flag ภาษาอังกฤษ consensus import not used: … = ไฟล์อ่านได้แต่หุ้นนั้นไม่ผ่านการตรวจ (เช่น rejected: stale = รอ task รอบหน้า)", ["drive", "flags"]),
     ("เมื่อใช้ได้ การ์ดขึ้นป้ายสีส้มและ flag consensus จาก Bigdata (นำเข้า YYYY-MM-DD) ชี้ที่ป้าย consensus เพื่อดูแหล่งของรายได้ EPS และ EBIT", ["consensus-source"]),
     ("FMP กับไฟล์ต่างกันเกิน 5% แอปใช้ FMP เสมอและติด flag ให้เห็น", ["consensus-disagree"]),

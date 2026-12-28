@@ -296,16 +296,16 @@ def test_fb_eps_rev_mgn_pair():
 #  F-C age limit                                                              #
 # --------------------------------------------------------------------------- #
 def test_fc_age_limit_has_slack():
-    print("F-C the import may be 9 days old: one late weekly run still leaves a day")
-    check(config.CONSENSUS_IMPORT_MAX_AGE_DAYS == 9 == ci.MAX_AGE_DAYS, "config and module both 9",
+    print("F-C the import serves for 30 days, as any last live consensus")
+    check(config.CONSENSUS_IMPORT_MAX_AGE_DAYS == 30 == ci.MAX_AGE_DAYS and ci.FRESH_DAYS == 9, "config and module both 30",
           f"{config.CONSENSUS_IMPORT_MAX_AGE_DAYS} {ci.MAX_AGE_DAYS}")
     doc = json.load(open(REAL, encoding="utf-8"))
-    good, bad = ci.parse_file(doc, dt.date(2026, 12, 14))            # 9 days after 12-05
-    check(len(good) == 34 and not bad, "as_of 2026-12-05 read on 2026-12-14 (Sunday after a missed Saturday): fresh")
-    good, bad = ci.parse_file(doc, dt.date(2026, 12, 15))
-    check(not good and len(bad) == 34 and all("stale" in v for v in bad.values()), "10 days: stale")
+    good, bad = ci.parse_file(doc, dt.date(2027, 1, 4))             # 30 days after 12-05
+    check(len(good) == 34 and not bad, "as_of 2026-12-05 read on 2027-01-04: used")
+    good, bad = ci.parse_file(doc, dt.date(2027, 1, 5))
+    check(not good and len(bad) == 34 and all("stale" in v for v in bad.values()), "31 days: stale")
     schema = open(os.path.join(ROOT, "docs", "consensus_import_schema.md"), encoding="utf-8").read()
-    check("no more than 9 days old" in schema, "schema doc says 9 days")
+    check("no more than 30 days old" in schema, "schema doc says 30 days")
 
 
 # --------------------------------------------------------------------------- #
