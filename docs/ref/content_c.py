@@ -234,7 +234,7 @@ SOURCES = S("sources", "แหล่งข้อมูลและเวลา�
     covers=("re:^FMP ≠ ไฟล์นำเข้า",)),
   E("src-yahoo", "Yahoo / Stooq", "แสดงผล", "ราคา, momentum, SPY P/E, split",
     "ราคาปิด T-1 ประวัติราคา 2 ปี SPY trailing P/E วันที่และอัตรา split",
-    rule="ราคาชุดยาว cache 18 ชั่วโมง · Yahoo crumb ต้องเป็น token สั้น (ไม่รับหน้า HTML) ลองใหม่ 1 ครั้งด้วย session ใหม่ · Yahoo ตอบ 429 = รอ Retry-After (ไม่เกิน 30 วินาที) แล้วหยุดเรียก quoteSummary 60 วินาที · Stooq ต้องใช้ API key ตั้งแต่ มี.ค. 2026 (STOOQ_API_KEY) ไม่มี key = ข้าม Stooq",
+    rule="ราคาชุดยาว cache 18 ชั่วโมง · Yahoo crumb ต้องเป็น token สั้น (ไม่รับหน้า HTML) ลองใหม่ 1 ครั้งด้วย session ใหม่ · Yahoo ตอบ 429 = รอ Retry-After (ไม่เกิน 30 วินาที) แล้วหยุดเรียก quoteSummary 60 วินาที และใช้คาดการณ์จาก yahoo_consensus.json ที่คอมของผู้ใช้อ่านไว้ (ทุกพุธและเสาร์ ไม่เกิน 30 วัน มี flag บอกวันที่) แทน · Stooq ต้องใช้ API key ตั้งแต่ มี.ค. 2026 (STOOQ_API_KEY) ไม่มี key = ข้าม Stooq",
     read="อัปเดตตอน Run Daily · flag 'yahoo unavailable (Yahoo 429 Too Many Requests)' บอกสถานะจริงที่ Yahoo ตอบ · ราคาของการ์ด: ราคาปิดจาก Run Daily ก่อน แล้วราคาปิด T-1 ของ Refresh แล้ว FMP quote · Refresh โดน 429 แต่ราคาปิดที่เก็บไว้ไม่เกิน 4 วันทำการ = ใช้ราคานั้นและ flag บอกแหล่งกับวันที่ ไม่ขึ้น missing price"),
   E("src-damodaran", "Damodaran (NYU Stern)", "แสดงผล", "ERP, beta อุตสาหกรรม, CRP, SIC, synthetic rating",
     "หน้าแรก (implied ERP) · ตาราง beta และ margin รายอุตสาหกรรม · CRP 178 ประเทศ (ม.ค. 2026) · indname.xls (สมาชิกอุตสาหกรรมและ SIC, รายชื่อสหรัฐและทั่วโลก) · ERP ย้อนหลัง 1961–2025",

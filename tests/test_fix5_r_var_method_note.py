@@ -17,7 +17,7 @@ import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from tests._harness import check
+from tests._harness import check, need_node
 from tests.test_fix2_r_var_headline import _rets
 from tests.test_fix3_r_var_horizon import _desk, _node, _text
 
@@ -60,6 +60,7 @@ def test_clearing_the_constant_drops_the_note():
     js = ("global.document={getElementById:()=>null,querySelectorAll:()=>[]};global.window={};"
           "global.localStorage={getItem:()=>null,setItem:()=>{}};" + src +
           ";console.log(JSON.stringify([varMethodNoteHTML(false),varMethodNoteHTML(true)]));")
+    need_node()
     res = subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=60)
     check(res.returncode == 0 and json.loads(res.stdout.strip().splitlines()[-1]) == ["", ""],
           "no note once the release is over", res.stderr[-300:])
@@ -77,6 +78,7 @@ def test_the_note_drops_itself_after_its_last_day():
           "global.localStorage={getItem:()=>null,setItem:()=>{}};" + src +
           ";console.log(JSON.stringify([varMethodNoteHTML(true,new Date('%sT12:00:00+07:00')).length>0,"
           "varMethodNoteHTML(true,new Date('%sT00:30:00+07:00'))]));" % (day, "2099-01-01"))
+    need_node()
     res = subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=60)
     check(res.returncode == 0 and json.loads(res.stdout.strip().splitlines()[-1]) == [True, ""],
           "shown on its last day, gone after", res.stderr[-300:] or res.stdout[-300:])

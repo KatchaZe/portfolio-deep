@@ -38,13 +38,15 @@ def _has_main_block(path):
 def main():
     from tests._harness import REAL_STORE, store_sha
     store_before = store_sha()
+    # Windows reads and prints in cp1252, which has no Thai
+    env = dict(os.environ, PYTHONUTF8="1")
     failed = ["tests.%s (no __main__ block, so it runs nothing)" % p.stem
               for p in SUITE_FILES if not _has_main_block(p)]
     for t in TESTS:
         print("=" * 60)
         print("RUN", t)
         print("=" * 60)
-        r = subprocess.run([sys.executable, "-c", OFFLINE_LAUNCH, t], cwd=HERE)
+        r = subprocess.run([sys.executable, "-c", OFFLINE_LAUNCH, t], cwd=HERE, env=env)
         if r.returncode != 0:
             failed.append(t)
     store_after = store_sha()

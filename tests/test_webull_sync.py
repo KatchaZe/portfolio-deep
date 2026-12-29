@@ -96,7 +96,7 @@ class Run(unittest.TestCase):
         with mock.patch.object(ws, "webull_client", lambda: None), mock.patch.object(ws, "fetch", fetch), \
              mock.patch.object(ws, "drive_service", lambda: None), \
              mock.patch.object(ws, "upload", lambda svc, data: sent.append(json.loads(data)) or "ok"):
-            return ws.run(), sent
+            return ws.run_webull(), sent
 
     def test_all_three_go_up(self):
         code, sent = self._run(lambda c, t: asml_rows() if t == "ASML" else rows(t))

@@ -1,12 +1,16 @@
 """
-tools/webull_sync.py — reported quarters of TSM, ASML and NVO from Webull to Google Drive.
+tools/webull_sync.py — reported quarters of TSM, ASML and NVO from Webull, and analysts'
+estimates of every holding and watchlist name from Yahoo, to Google Drive.
 
 Runs on the user's Windows PC, never on Render: a Webull key can also trade, so it stays in
 Windows Credential Manager. The app only sees webull_quarterly.json, which this script writes
 to Drive with the app's own OAuth client (scope drive.file: only files that client made).
 
     python webull_sync.py setup     keys + Google consent + first run + Windows schedule
-    python webull_sync.py           one run (what the schedule calls)
+    python webull_sync.py           one run of both (what the schedule calls)
+    python webull_sync.py yahoo     the Yahoo part alone
+
+Yahoo refuses Render (429) on most refreshes. The app reads yahoo_consensus.json only then.
 
 No order endpoint is imported or called.
 """
@@ -30,6 +34,12 @@ TICKERS = {"TSM": "TWD", "ASML": "EUR", "NVO": "DKK"}
 ROWS = 20                    # Webull's maximum; ASML's come in pairs, one per currency
 MIN_QUARTERS = 7             # the TTM and the filed fiscal year it is checked against
 GAP_DAYS = (80, 100)
+YAHOO_FILE = "yahoo_consensus.json"
+YAHOO_MODULES = "defaultKeyStatistics,financialData,earningsTrend,earningsHistory,price"
+YAHOO_GAP_S = 2.0            # one name every two seconds, no retry
+# what is kept (sources/yahoo_import.KEEP): no price, market cap, beta or share count
+YAHOO_KEEP = {"earningsTrend": None, "earningsHistory": None, "defaultKeyStatistics": ("forwardEps",),
+              "financialData": ("financialCurrency",), "price": ("currency",)}
 SCOPES = ["https://www.googleapis.com/auth/drive.file"]
 
 
@@ -154,8 +164,8 @@ def drive_service():
     return build("drive", "v3", credentials=creds, cache_discovery=False)
 
 
-def upload(svc, data):
-    """Update webull_quarterly.json, or create it beside portfolio.json (in My Drive when
+def upload(svc, data, file_name=FILE_NAME):
+    """Update the file, or create it beside portfolio.json (in My Drive when
     that folder refuses). Returns what was done."""
     import io
     from googleapiclient.http import MediaIoBaseUpload
@@ -166,7 +176,7 @@ def upload(svc, data):
                                orderBy="modifiedTime desc", pageSize=1,
                                fields="files(id, parents)").execute()
         return (res.get("files") or [None])[0]
-    mine = find(FILE_NAME)
+    mine = find(file_name)
     if mine:
         svc.files().update(fileId=mine["id"], media_body=body()).execute()
         return "อัปเดตไฟล์เดิม"
@@ -174,16 +184,120 @@ def upload(svc, data):
     if not store:
         raise RuntimeError("มองไม่เห็น portfolio.json — ต้องใช้ OAuth client ตัวเดียวกับแอปบน Render")
     try:
-        svc.files().create(body={"name": FILE_NAME, "parents": store.get("parents") or []},
+        svc.files().create(body={"name": file_name, "parents": store.get("parents") or []},
                            media_body=body()).execute()
         return "สร้างไฟล์ใหม่ข้าง portfolio.json"
     except Exception:
-        svc.files().create(body={"name": FILE_NAME}, media_body=body()).execute()
+        svc.files().create(body={"name": file_name}, media_body=body()).execute()
         return "สร้างไฟล์ใหม่ใน My Drive"
 
 
+# --- Yahoo --------------------------------------------------------------------------------
+class YahooRefused(RuntimeError):
+    """429: stop asking, whatever is left."""
+
+
+def store_tickers(svc):
+    """Holdings and watchlist of the app's own portfolio.json on Drive."""
+    files = svc.files().list(q="name = 'portfolio.json' and trashed = false", spaces="drive",
+                             orderBy="modifiedTime desc", pageSize=1, fields="files(id)").execute().get("files")
+    if not files:
+        raise RuntimeError("มองไม่เห็น portfolio.json บน Drive")
+    s = json.loads(svc.files().get_media(fileId=files[0]["id"]).execute())
+    return list(dict.fromkeys([*(s.get("holdings") or {}), *(s.get("watchlist") or [])]))
+
+
+def yahoo_session():
+    """(session, crumb): the cookie and token Yahoo's estimates endpoint asks for."""
+    import requests
+    s = requests.Session()
+    s.headers["User-Agent"] = "Mozilla/5.0"
+    for url in ("https://fc.yahoo.com", "https://finance.yahoo.com"):
+        try:
+            s.get(url, timeout=10)
+        except requests.RequestException:
+            pass                      # the cookie may come from either
+    r = s.get("https://query2.finance.yahoo.com/v1/test/getcrumb", timeout=10)
+    crumb = r.text.strip()
+    if r.status_code == 429:
+        raise YahooRefused("Yahoo ตอบ 429 ตั้งแต่ขอ token")
+    if r.status_code != 200 or not crumb or len(crumb) > 64 or "<" in crumb or " " in crumb:
+        raise RuntimeError(f"ขอ token จาก Yahoo ไม่ได้ (HTTP {r.status_code})")
+    return s, crumb
+
+
+def yahoo_one(session, crumb, ticker):
+    """The kept modules of one name. Raises when Yahoo has no revenue estimate for it."""
+    r = session.get(f"https://query2.finance.yahoo.com/v10/finance/quoteSummary/{ticker}",
+                    params={"modules": YAHOO_MODULES, "crumb": crumb}, timeout=20)
+    if r.status_code == 429:
+        raise YahooRefused("Yahoo ตอบ 429")
+    r.raise_for_status()
+    res = ((r.json().get("quoteSummary") or {}).get("result") or [{}])[0]
+    kept = {m: (res[m] if keys is None else {k: res[m][k] for k in keys if k in res[m]})
+            for m, keys in YAHOO_KEEP.items() if isinstance(res.get(m), dict)}
+    if not any((tr.get("revenueEstimate") or {}).get("growth") for tr in
+               (kept.get("earningsTrend") or {}).get("trend") or [] if tr.get("period") in ("0y", "+1y")):
+        raise ValueError("ไม่มีคาดการณ์รายได้")
+    return kept
+
+
+def merge_yahoo(new, old_doc, tickers, as_of):
+    """A name not read this time keeps its previous record and date; one no longer in the
+    portfolio or watchlist goes."""
+    old = (old_doc or {}).get("records") or {}
+    recs = {t: {"as_of": as_of, "result": new[t]} if t in new else old[t]
+            for t in tickers if t in new or t in old}
+    return {"schema": "yahoo-consensus/1", "records": recs, "generated_at":
+            dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+
+
+def run_yahoo():
+    """0 when something new was uploaded and Yahoo did not refuse, 1 otherwise."""
+    local = HERE / YAHOO_FILE
+    old = json.loads(local.read_text(encoding="utf-8")) if local.exists() else None
+    svc = drive_service()
+    tickers, new, missed, refused = store_tickers(svc), {}, [], None
+    try:
+        session, crumb = yahoo_session()
+        for t in tickers:
+            time.sleep(YAHOO_GAP_S)
+            try:
+                new[t] = yahoo_one(session, crumb, t)
+            except YahooRefused:
+                raise
+            except Exception as e:
+                missed.append(f"{t} ({str(e)[:60]})")
+    except YahooRefused as e:
+        refused = str(e)
+        log(f"Yahoo: {refused} หยุดที่ {len(new)}/{len(tickers)} ตัว")
+    if missed:
+        log("Yahoo: ไม่ได้ " + ", ".join(missed))
+    if not new:
+        log("Yahoo: ไม่ได้ข้อมูลใหม่ ไม่อัปโหลด")
+        return 1
+    data = json.dumps(merge_yahoo(new, old, tickers, dt.date.today().isoformat()),
+                      ensure_ascii=False).encode("utf-8")
+    log(f"Yahoo: ได้ {len(new)}/{len(tickers)} ตัว · Drive: " + upload(svc, data, YAHOO_FILE))
+    local.write_bytes(data)
+    return 1 if refused else 0
+
+
 # --- commands -----------------------------------------------------------------------------
+def _guarded(part, name):
+    try:
+        return part()
+    except Exception as e:
+        log(f"{name}ไม่สำเร็จ: {type(e).__name__}: {str(getattr(e, 'error_msg', None) or e)[:300]}")
+        return 1
+
+
 def run():
+    """Both parts; a failure in one never stops the other."""
+    return max(_guarded(run_webull, "Webull "), _guarded(run_yahoo, "Yahoo "))
+
+
+def run_webull():
     """0 when every ticker was read and uploaded, 1 otherwise."""
     local = HERE / FILE_NAME
     old = json.loads(local.read_text(encoding="utf-8")) if local.exists() else None
@@ -254,7 +368,7 @@ def setup():
     env = _ask_webull_keys()
     _ask_google()
     print("\nกำลังดึงงบและอัปโหลดรอบแรก (ถ้ามีข้อความในแอป Webull ให้กด Authorize)")
-    if run() != 0:
+    if run_webull() != 0:
         print("\nรอบแรกยังไม่สำเร็จ จึงยังไม่ตั้งเวลา ส่งข้อความด้านบนให้ Claude ดูได้")
         return 1
     pythonw = Path(sys.executable).with_name("pythonw.exe")
@@ -268,11 +382,7 @@ def setup():
 
 
 def main():
-    try:
-        return setup() if sys.argv[1:] == ["setup"] else run()
-    except Exception as e:
-        log(f"ไม่สำเร็จ: {type(e).__name__}: {str(getattr(e, 'error_msg', None) or e)[:300]}")
-        return 1
+    return _guarded({("setup",): setup, ("yahoo",): run_yahoo}.get(tuple(sys.argv[1:]), run), "")
 
 
 if __name__ == "__main__":

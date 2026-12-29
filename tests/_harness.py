@@ -90,6 +90,9 @@ def cut_network():
     fallbacks (bundled snapshots, cached files) then run, the same on every machine.
     Blocked hosts are listed at exit so a suite that leans on a fetch is visible."""
     import socket
+    # The user's PC holds the real Drive credentials; no suite may see them.
+    for var in [v for v in os.environ if v.startswith("GDRIVE_")]:
+        del os.environ[var]
 
     def _host(addr):
         return addr[0] if isinstance(addr, tuple) else addr
@@ -146,7 +149,23 @@ class MonkeyPatch:
             setattr(target, name, value)
 
 
+def need_node():
+    """Skip the running test when Node.js is missing (the user's PC). CI pins Node."""
+    import shutil
+    import unittest
+    if not shutil.which("node"):
+        raise unittest.SkipTest("node not available")
+
+
 def _call(fn):
+    import unittest
+    try:
+        return _call_now(fn)
+    except unittest.SkipTest as e:
+        print("SKIP %s: %s" % (fn.__name__, e))
+
+
+def _call_now(fn):
     import inspect
     params = inspect.signature(fn).parameters
     if "monkeypatch" not in params:

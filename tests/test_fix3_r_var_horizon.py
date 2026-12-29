@@ -27,11 +27,13 @@ from tests.test_alloc_corr import _dates, _provider as alloc_provider, _store as
 from tests.test_fix2_r_horizon_label import render_stress
 from tests.test_fix2_r_var_headline import _provider, _rets
 from tests.test_risk_report import _store
+from tests._harness import need_node
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def _node(fn, arg, files=("format.js", "charts.js", "risk.js", "allocation.js")):
+    need_node()
     src = "\n".join(open(os.path.join(ROOT, "static", "js", f), encoding="utf-8").read()
                     for f in files)
     with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as fh:

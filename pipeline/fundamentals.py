@@ -69,7 +69,7 @@ def analyze(ticker, rf, fmp_key="", rf_live=True, roc_table=None, quota_left=Non
     from sources.industries import securities_are_operating
     operating_sec = securities_are_operating(t, fmp.parse_profile(profile).get("industry"))
 
-    ff = normalize.build(t, sec_cf, profile, yahoo.fetch_consensus(t), fx_rate=fx, company=name,
+    ff = normalize.build(t, sec_cf, profile, _yahoo_answer(t), fx_rate=fx, company=name,
                          splits=splits, cash_excludes_securities=operating_sec)
     if profile_src:
         ff.provenance["fmp_cache.profile"] = profile_src
@@ -104,6 +104,18 @@ def analyze(ticker, rf, fmp_key="", rf_live=True, roc_table=None, quota_left=Non
     apply_overrides(ff, overrides)
     val = get_engine().evaluate(ff, rf=rf)
     return ff, val, fmp_calls
+
+
+def _yahoo_answer(t):
+    """Yahoo's live quoteSummary, or what the user's PC last read when Yahoo refuses."""
+    from sources import yahoo_import as yi
+    return yi.stand_in(yahoo.fetch_consensus(t), t, _app_today(),
+                       lambda: yi.load(config.YAHOO_IMPORT_PATH, config.YAHOO_IMPORT_NAME))
+
+
+def _read_on(ff, uses_yahoo):
+    """The day a consensus figure was read: today, or the PC's day when it is Yahoo's from there."""
+    return (ff.provenance.get("yahoo_read_on") if uses_yahoo else None) or store_mod.today()
 
 
 def _t1_price(ff, t):
@@ -354,7 +366,7 @@ def _estimate_path(ff, t, fmp_key, prev=None, filed=None):
         near = near or (ff.rev_growth_path if ff.rev_growth_path else None)
     _combine_years(ff, t, near, fmp_years, res)
     if ff.rev_growth_path:
-        ff.consensus_as_of = store_mod.today()
+        ff.consensus_as_of = _read_on(ff, (ff.provenance.get("rev_growth_path") or "").startswith("yahoo"))
     else:
         _last_good_path(ff, prev)
     return estimates, calls
@@ -827,7 +839,7 @@ def _blend_forward_eps(ff, t, fmp_estimates, prev=None):
     if "alphavantage" in blend["sources"]:
         ff.flags.append(f"forward EPS from Alpha Vantage only — {AV_SAME_FEED}")
     ff.set("forward_eps", blend["value"], "consensus-blend(" + "+".join(blend["sources"]) + ")")
-    ff.forward_eps_as_of = store_mod.today()
+    ff.forward_eps_as_of = _read_on(ff, set(blend["sources"]) == {"yahoo"})
     ff.forward_eps_sources = blend["sources"]
     ff.forward_eps_low = blend["low"]
     ff.forward_eps_high = blend["high"]

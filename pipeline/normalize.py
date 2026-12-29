@@ -129,6 +129,10 @@ def _apply_yahoo(ff, yahoo_qs):
         why = f" ({yahoo_qs['_error']})" if yahoo_qs.get("_error") else ""
         ff.flags.append(f"yahoo unavailable{why} — consensus (fwd EPS) / momentum may be degraded")
         ff.provenance["yahoo"] = yahoo_qs.get("_error") or "empty quoteSummary result"
+    elif yahoo_qs.get("_read_on"):
+        ff.provenance["yahoo_read_on"] = yahoo_qs["_read_on"]
+        ff.flags.append(f"Yahoo ไม่ตอบ server ({yahoo_qs['_why']}) — ใช้คาดการณ์จาก Yahoo ที่คอมของคุณอ่านเมื่อ "
+                        f"{yahoo_qs['_read_on']} (ใช้ได้ไม่เกิน 30 วัน)")
     y = yahoo.parse_consensus(yahoo_qs)
     es = yahoo.parse_earnings_history(yahoo_qs)
     if es:
