@@ -325,6 +325,7 @@ def _estimate_path(ff, t, fmp_key, prev=None, filed=None):
     last live path no older than 30 days (flagged). Returns (raw FMP estimates, FMP
     calls); the raw FMP response is reused as a forward-EPS candidate."""
     estimates, calls = None, 0
+    near = _yahoo_years(ff)
     if fmp_key:
         try:
             use = fmp_cache.CACHE.get("estimates", t, lambda: fmp.fetch_estimates(t, fmp_key),
@@ -342,6 +343,7 @@ def _estimate_path(ff, t, fmp_key, prev=None, filed=None):
                     ff.set(k, path[k], "fmp/estimates")
         except Exception as e:
             log.warning("%s FMP estimates failed: %s", t, e)
+    fmp_years = ff.rev_growth_path if ff.provenance.get("rev_growth_path") == "fmp/estimates" else None
     res = _resolve_consensus(ff, t, fmp_key, estimates)
     if res.record and res.record.source.startswith("import:") and (
             ff.provenance.get("rev_growth_path") != "fmp/estimates" or fmp_currency(ff) != "USD"):
@@ -349,11 +351,78 @@ def _estimate_path(ff, t, fmp_key, prev=None, filed=None):
     _yahoo_growth_fallback(ff)
     if not ff.rev_growth_path:
         _alphavantage_path(ff, t)
+        near = near or (ff.rev_growth_path if ff.rev_growth_path else None)
+    _combine_years(ff, t, near, fmp_years, res)
     if ff.rev_growth_path:
         ff.consensus_as_of = store_mod.today()
     else:
         _last_good_path(ff, prev)
     return estimates, calls
+
+
+def _yahoo_years(ff):
+    """Yahoo's one or two fiscal years as normalize left them, before FMP or the file
+    replaces them; None without them."""
+    return ff.rev_growth_path if ff.provenance.get("rev_growth_path") == "yahoo" else None
+
+
+# row flags that describe the path _combine_years has just replaced
+_REPLACED_NOTES = ("consensus จาก Bigdata", "consensus import replaced", "ประมาณการรายได้จาก FMP แปลงเป็น",
+                   "consensus import not used: rejected: stale")
+
+
+def _combine_years(ff, t, near, fmp_years, res):
+    """Fresh near years joined to the longest later years at hand (user decision 2026-12-29,
+    Bigdata.com's credits ended). Growth rates only, so no currency is mixed:
+      - a file read within FRESH_DAYS, or FMP answering in USD: nothing to do;
+      - FMP answering in another currency (TSM): Yahoo's year 1, then FMP's own growth. Its
+        exchange-rate restatements move year 1 only, never the growth between forecasts;
+      - otherwise Yahoo's years 1-2, then the file's growth for years 3+ up to
+        OUTYEAR_MAX_AGE_DAYS old. Past that the two years stand alone and the engine fades."""
+    from sources import consensus_import as ci
+    local = fmp_currency(ff) != "USD"
+    if not near or (fmp_years and not local):
+        return
+    if res.record and res.record.source.startswith("import:"):
+        age = lastgood.age_days(res.record.as_of, _app_today())
+        if age is not None and age <= ci.FRESH_DAYS:
+            return
+    who = "alphavantage" if ff.provenance.get("rev_growth_path") == "alphavantage/estimates" else "yahoo"
+    if fmp_years and len(fmp_years) > 1:
+        path, tg = list(near[:1]) + list(fmp_years[1:]), f"{who}+fmp/estimates"
+        note = f"การเติบโตปี 1 จาก {who} ปี 2-{len(path)} จาก FMP"
+    else:
+        rec, later = _file_growth(ff, t, ci.OUTYEAR_MAX_AGE_DAYS)
+        if len(later) <= len(near):
+            if (ff.provenance.get("rev_growth_path") or "").startswith("import:"):
+                ff.set("rev_growth_path", list(near), who)
+            return
+        k = len(near)
+        path, tg = list(near) + later[k:], f"{who}+{rec.source} ({rec.as_of})"
+        note = (f"การเติบโตปี 1-{k} จาก {who} ปี {k + 1}-{len(path)} จากไฟล์ Bigdata.com ที่อ่าน {rec.as_of} "
+                f"(อายุ {lastgood.age_days(rec.as_of, _app_today())} วัน ใช้ได้ไม่เกิน {ci.OUTYEAR_MAX_AGE_DAYS} วัน)")
+    ff.set("rev_growth_path", path, tg)
+    ff.set("fwd_growth_y1", path[0][0], tg)
+    ff.set("n_analysts", path[0][1], tg)
+    if len(path) > 1:
+        ff.set("fwd_growth_near", path[1][0], tg)
+        ff.set("n_analysts_y2", path[1][1], tg)
+    ff.flags = [x for x in ff.flags if not str(x).startswith(_REPLACED_NOTES)] + [note]
+
+
+def _file_growth(ff, t, max_age):
+    """(record, [[growth, analysts], ...]) of the import file's unreported years, or
+    (None, []) when it has none that fits the filer."""
+    from sources import consensus_import as ci
+    from sources.consensus_source import Refusal, revenue_path
+    src = _import_source(max_age)
+    rec = src.get(t) if src else None
+    if rec is None or isinstance(rec, Refusal):
+        return None, []
+    anchor = revenue_in(ff, rec.currency)
+    if ci.check_against_filings(rec, ff.last_annual_end, anchor, None, rec.currency):
+        return None, []
+    return rec, revenue_path(rec, ff.last_annual_end, anchor)
 
 
 def fmp_currency(ff):
@@ -406,13 +475,13 @@ def _fundamentals_crosscheck(ff, t):
         log.warning("%s fundamentals import check failed: %s", t, e)
 
 
-def _import_source():
+def _import_source(max_age=None):
     from sources import consensus_import as ci
     if not config.CONSENSUS_IMPORT_ENABLED:
         return None
     try:
         return ci.source(config.CONSENSUS_IMPORT_PATH, config.CONSENSUS_IMPORT_NAME,
-                         _app_today(), config.CONSENSUS_IMPORT_MAX_AGE_DAYS)
+                         _app_today(), max_age or config.CONSENSUS_IMPORT_MAX_AGE_DAYS)
     except Exception as e:                   # a Drive or disk problem is not a refresh failure
         log.warning("consensus import unavailable: %s", e)
         return None

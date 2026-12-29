@@ -2482,12 +2482,34 @@ def _faded_path(path, g_stable, total_years, fade_start_cap, years=fcff_dcf.HIGH
                          for t in range(k + 1, years + 1)]
 
 
-def consensus_fade(f, path, g_stable, total_years):
+# After the consensus years, with no analysts' years 3-5 to cap the fade: growth closes 40%
+# of its distance to 5% a year, then to g_stable. The rule and both numbers come from the
+# locked test of 2026-12-27 (8,528 company-years; revenue error -22% against the linear fade).
+TESTED_FADE_KEEP, TESTED_FADE_TOWARD, TESTED_FADE_YEARS = 0.6, 0.05, 5
+
+
+def _tested_fade(path, g_stable, total_years):
+    k, start = len(path), min(path[-1], GROWTH_CAP)
+    out = list(path)
+    for t in range(k + 1, total_years):
+        toward = TESTED_FADE_TOWARD
+        if t > TESTED_FADE_YEARS:
+            toward += (g_stable - toward) * (t - TESTED_FADE_YEARS) / (total_years - TESTED_FADE_YEARS)
+        out.append(toward + (start - toward) * TESTED_FADE_KEEP ** (t - k))
+    return out
+
+
+def consensus_fade(f, path, g_stable, total_years, cyclical=True):
     """D4: the analysts' years 1-2 as reported, then a fade to g_stable; the analysts'
     own years 3-5 (OUTYEAR_CEILING_YEARS) cap the fade where they are lower, and the
-    fade restarts from where the capped path ended. (path, note)."""
+    fade restarts from where the capped path ended. A firm that is not cyclical and has no
+    analysts' year beyond `path` takes _tested_fade instead (user decision 2026-12-29:
+    ASML on Yahoo's two years alone was $1,523 against $850 with five). (path, note)."""
     full = _faded_path(path, g_stable, total_years, GROWTH_CAP, years=total_years - 1)
     ceil = consensus_growth_path(f, max_years=OUTYEAR_CEILING_YEARS)
+    if not cyclical and len(ceil) <= len(path) and total_years > TESTED_FADE_YEARS:
+        return (_tested_fade(path, g_stable, total_years),
+                "; no analysts' years 3-5, so growth closes 40% of the way to 5% each year")
     capped = list(path)
     for i in range(len(path), len(ceil)):
         capped.append(min(full[i], ceil[i]))
@@ -2536,7 +2558,7 @@ def _dcf_revenue_growth(f, gr, cyc=None, weight=0.0, total_years=fcff_dcf.TOTAL_
                 + (f" (peak weight {weight:.2f})" if weight < 1 else ""), "consensus")
     if path:
         src = f.provenance.get("rev_growth_path") or "consensus"
-        capped, note = consensus_fade(f, path, gr.g_stable, total_years)
+        capped, note = consensus_fade(f, path, gr.g_stable, total_years, cyclical=False)
         return capped, (f"consensus revenue growth ({src}, {len(path)}y), then a fade to "
                         f"{gr.g_stable*100:.1f}%{note}"), "consensus"
     path, src = _historical_growth(f, gr)

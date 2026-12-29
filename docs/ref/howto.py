@@ -20,6 +20,7 @@ TASKS = (
     ("Claude scheduled task เขียน consensus_import.json ลงโฟลเดอร์ Drive เดียวกับ portfolio.json แอปอ่านไฟล์นั้นไฟล์เดียวทุกครั้งที่ Refresh (อายุไม่เกิน 30 วัน)", ["consensus-source", "drive"]),
     ("ป้าย Drive ต่อท้าย · consensus ✗ หรือการ์ดมี flag ไม่ได้ใช้ consensus import: … ให้อ่านเหตุผล: สิทธิ์ไม่พอ = ขอ refresh token ใหม่ตาม docs/drive_reauth.md แล้ววางใน Render ไม่พบไฟล์ = ตรวจว่า scheduled task เขียนไฟล์ลงโฟลเดอร์ที่ถูก · flag ภาษาอังกฤษ consensus import not used: … = ไฟล์อ่านได้แต่หุ้นนั้นไม่ผ่านการตรวจ (เช่น rejected: stale = รอ task รอบหน้า)", ["drive", "flags"]),
     ("เมื่อใช้ได้ การ์ดขึ้นป้ายสีส้มและ flag consensus จาก Bigdata (นำเข้า YYYY-MM-DD) ชี้ที่ป้าย consensus เพื่อดูแหล่งของรายได้ EPS และ EBIT", ["consensus-source"]),
+    ("ถ้าไฟล์ไม่ได้อัปเดตเกิน 9 วัน การ์ดขึ้น flag การเติบโตปี 1-2 จาก yahoo ปี 3-5 จากไฟล์ พร้อมอายุไฟล์ ครบ 90 วันจะเลิกใช้ไฟล์นั้น", ["consensus-source"]),
     ("FMP กับไฟล์ต่างกันเกิน 5% แอปใช้ FMP เสมอและติด flag ให้เห็น", ["consensus-disagree"]),
   )),
   ("card", "อ่านการ์ดและลำดับการตัดสินใจ", "มูลค่าก่อนเสมอ แล้วคุณภาพ แล้วจังหวะ", (

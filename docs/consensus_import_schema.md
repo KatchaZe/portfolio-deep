@@ -45,6 +45,15 @@ A record that breaks a rule is refused for that ticker, and the flag gives the r
 - FMP refused or empty, and the record passes the rules: the file gives the revenue path
   and the forward-EPS candidate, flagged "consensus จาก Bigdata (นำเข้า YYYY-MM-DD)".
 
+## Age (2026-12-29)
+
+- Up to 9 days: the whole file is used.
+- 10 to 90 days: Yahoo's (else Alpha Vantage's) growth for years 1-2, the file's growth for
+  years 3 on. The card says which years come from the file and how old it is.
+- Without either feed the whole file serves up to 30 days.
+- Past 90 days: years 1-2 alone, then the engine's tested fade.
+- A company FMP reports in a non-USD currency (TSM): Yahoo's year 1, then FMP's own growth.
+
 ## Example
 
 ```json

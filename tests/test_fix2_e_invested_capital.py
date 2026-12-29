@@ -58,7 +58,9 @@ def test_msft_sales_to_capital_excludes_cross_holdings():
     check(s2c > 0.72, "MSFT s2c rises from 0.690 (cross holdings no longer in IC)", str(s2c))
     # 490.33 on the nine-month average count (7,457M); 490.96 on today's 7,447.4M (cover
     # 7,428.4M on 2026-04-23 + 19M of dilution): 490.33 x 7,457 / 7,447.4
-    check(abs(v.fv_dcf - 490.96) < 0.05, "MSFT DCF value 483.64 -> 490.96", str(v.fv_dcf))
+    # The fixture holds Yahoo's two years only, so since 2026-12-29 the tested fade follows
+    # them: 392.37 (490.96 on the linear fade). Live, FMP gives MSFT five years.
+    check(abs(v.fv_dcf - 392.37) < 0.05, "MSFT DCF value on two analyst years 392.37", str(v.fv_dcf))
 
 
 def test_no_holdings_no_change():

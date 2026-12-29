@@ -37,6 +37,7 @@ function srcName(p){
   const m=s.match(/^consensus-blend\((.*)\)$/);
   if(m)return m[1].split('+').map(srcName).join('+');
   if(s==='import')return 'Bigdata (นำเข้า)';
+  if(/^(yahoo|alphavantage)\+/.test(s)){const i=s.indexOf('+');return srcName(s.slice(0,i))+' + '+srcName(s.slice(i+1));}
   if(/^import:/.test(s))return /bigdata/i.test(s)?'Bigdata (นำเข้า)':s.replace(/^import:/,'')+' (นำเข้า)';
   if(/fmp/.test(s))return 'FMP';
   if(/yahoo/.test(s))return 'Yahoo';
