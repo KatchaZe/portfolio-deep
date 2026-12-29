@@ -1,3 +1,7 @@
+# v9.0 build 2026-12-29a (growth when analysts' years 3-5 are missing)
+
+- A non-cyclical company whose consensus stops at one or two years closes 40% of the gap to 5% growth each year, then fades to the stable rate (locked test of 2026-12-27). Companies with a third analyst year are valued as before.
+
 # v9.0 build 2026-12-26b (contingent consideration, convertible notes)
 
 - Contingent consideration still owed for past acquisitions is deducted like debt and counted as invested capital (ABBV 25,374M, PFE 2,381M).

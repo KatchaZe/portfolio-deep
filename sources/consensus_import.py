@@ -44,6 +44,10 @@ FRESH_DAYS = 9                       # weekly task (Saturday) + one late or fail
 # decision 2026-10-21). Refusing it left Yahoo's two years: ASML's fair value would have
 # gone $850 -> $1,523 on 2026-12-29 only because Bigdata.com's credits ran out.
 MAX_AGE_DAYS = 30
+# Years 3+ alone serve longer, behind Yahoo's fresh years 1-2 (user decision 2026-12-29: no
+# free source has them). Not longer than a quarter: the growth analysts gave ASML for 2028
+# went 11% (Jan 2026) -> 19% (Jul) -> 24.5% (Dec).
+OUTYEAR_MAX_AGE_DAYS = 90
 YEAR_GAP_DAYS = (350, 380)           # 52/53-week filers (MU, AAPL) drift a few days
 REV_YOY_BAND = (-0.8, 3.0)           # consensus year to year, outside = provider artefact
 REV_SCALE_BAND = (0.2, 5.0)          # next-year consensus / last filed revenue
