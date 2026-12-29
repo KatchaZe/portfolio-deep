@@ -662,9 +662,12 @@ def api_daily():
     daily = daily_mod.fetch_daily(_holding_tickers(), config.FMP_API_KEY,
                                   prev_market=st.load().get("market"))
     with st.transaction() as s:
-        daily_mod.commit_daily(s, daily)
+        before = daily_mod.close_dates(s)
+        updated = daily_mod.commit_daily(s, daily)
         st.sync_fmp_usage(s)
-    return JSONResponse(_view(s))
+    view = _view(s)
+    view["daily"] = daily_mod.run_summary(before, s, updated)
+    return JSONResponse(view)
 
 
 # --------------------------------------------------------------------------- #

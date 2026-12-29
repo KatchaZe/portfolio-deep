@@ -348,13 +348,13 @@ def test_k7_3_analyze_drops_a_resolved_flag():
     from sources import yahoo
     ff = FinancialFacts("X")
     ff.flags = ["missing price"]
-    orig, today = yahoo.fetch_chart, pricing.ny_today
+    orig, today = yahoo.fetch_chart, pricing.session_cut
     yahoo.fetch_chart = lambda *a, **k: {"closes": [100.0, 101.0], "dates": ["2026-12-03", "2026-12-04"]}
-    pricing.ny_today = lambda now=None: "2026-12-07"
+    pricing.session_cut = lambda now=None: "2026-12-07"
     try:
         fu._t1_price(ff, "X")
     finally:
-        yahoo.fetch_chart, pricing.ny_today = orig, today
+        yahoo.fetch_chart, pricing.session_cut = orig, today
     check(ff.price == 101.0 and "missing price" not in ff.flags, "T-1 close found: flag removed", str(ff.flags))
 
 

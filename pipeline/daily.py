@@ -49,7 +49,7 @@ def short_indicators(t):
     """RSI/MACD/DBBMV over the short series; {} when the indicators refuse it.
     Raises when no price source answers."""
     c = prices.fetch_daily_series(t)
-    closes, dates, vols = pricing.completed_bars(c["closes"], c["dates"], None, c["volumes"])
+    closes, dates, vols = pricing.completed_bars(c["closes"], c["dates"], pricing.cut_for(t), c["volumes"])
     m = indicators.compute(t, closes, vols, dates)
     return {} if "error" in m else m
 
@@ -60,8 +60,9 @@ def composite_momentum(t, fmp_key, market=None):
     share this one window: the S9 reversal needs 756 bars, so 5y / 780 is demanded.
     Raises when no price source answers."""
     lc = prices.fetch_daily_adjusted(t, fmp_key, rng="5y", full_bars=780)
-    # the T-1 rule: today's partial bar is a live quote, not a close
-    closes, dates, vols = pricing.completed_bars(lc["closes"], lc["dates"], None, lc.get("volumes"))
+    # the T-1 rule: an open session's bar is a live quote, not a close
+    closes, dates, vols = pricing.completed_bars(lc["closes"], lc["dates"], pricing.cut_for(t),
+                                                 lc.get("volumes"))
     mv = momentum.compute(t, closes, dates, lc["dividend_adjusted"], market=market)
     if "error" in mv:
         return None, lc
@@ -99,7 +100,8 @@ def market_stages(sp):
                 mk = None
             else:
                 lc = prices.fetch_daily_adjusted(sym, "", rng="5y", full_bars=780)
-                c, d, v = pricing.completed_bars(lc["closes"], lc["dates"], None, lc.get("volumes"))
+                c, d, v = pricing.completed_bars(lc["closes"], lc["dates"], pricing.cut_for(sym),
+                                                 lc.get("volumes"))
                 mk = sp
             out[sym] = dict(_stage(c, d, v, mk, sym), label=label)
         except Exception as e:
@@ -234,3 +236,21 @@ def commit_daily(s, fetched):
     except Exception as e:
         log.warning("performance snapshot failed: %s", e)
     return [t for t in fetched if t != MARKET_KEY]
+
+
+def close_dates(s):
+    """{holding: date of the close on file, or None}."""
+    mom = s.get("momentum") or {}
+    return {t: ((mom.get(t) or {}).get("v2") or {}).get("price_date") for t in s.get("holdings") or {}}
+
+
+def run_summary(before, s, updated):
+    """What the button says it did: the newest close now on file, whether it is newer than
+    the one before the run, and which holdings are not on it. `before` = close_dates taken
+    before the commit, `updated` = commit_daily's return."""
+    now = close_dates(s)
+    newest = max((d for d in now.values() if d), default=None)
+    was = max((d for d in before.values() if d), default=None)
+    behind = sorted(t for t, d in now.items() if d != newest or t not in updated)
+    return {"close_date": newest, "new_close": bool(newest and (was is None or newest > was)),
+            "total": len(now), "on_close": len(now) - len(behind), "behind": behind}

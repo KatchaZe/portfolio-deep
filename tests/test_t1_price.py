@@ -41,13 +41,13 @@ def test_fundamentals_use_t1():
     ff = FinancialFacts("X")
     ff.set("price", 110.0, "fmp")
     ff.market_cap = 110e9
-    orig, today = yahoo.fetch_chart, pricing.ny_today
+    orig, today = yahoo.fetch_chart, pricing.session_cut
     yahoo.fetch_chart = lambda *a, **k: {"closes": CLOSES, "dates": DATES}
-    pricing.ny_today = lambda now=None: "2026-10-19"
+    pricing.session_cut = lambda now=None: "2026-10-19"
     try:
         fundamentals._t1_price(ff, "X")
     finally:
-        yahoo.fetch_chart, pricing.ny_today = orig, today
+        yahoo.fetch_chart, pricing.session_cut = orig, today
     check(ff.price == 102.0 and "2026-10-16" in ff.provenance["price"], "price = Friday's close",
           f"{ff.price} {ff.provenance.get('price')}")
     check(abs(ff.market_cap - 102e9) < 1, "market cap scaled with it", str(ff.market_cap))

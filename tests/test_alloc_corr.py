@@ -122,7 +122,7 @@ def test_rolling_gap_is_none_not_zero():
 
 # --------------------------------------------------------------------------- A12
 def test_risk_returns_drop_todays_partial_bar():
-    today = pricing.ny_today()
+    today = pricing.session_cut()
     ds = _dates(70, end=(dt.date.fromisoformat(today) - dt.timedelta(days=1)).isoformat())
     ds = [d for d in ds if d < today] + [today]
     closes = [100.0 + i for i in range(len(ds))]

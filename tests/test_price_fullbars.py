@@ -70,7 +70,11 @@ class _Patch:
 
 
 def test_full_cache_short_circuits():
-    with _Patch(fresh=_series(300), yahoo_bars=1000) as p:
+    import datetime as dt
+    from domain import pricing
+    # a same-day cache holds the last close; one that lags is covered in test_run_daily_close
+    start = dt.date.fromisoformat(pricing.session_cut()) - dt.timedelta(days=300)
+    with _Patch(fresh=_series(300, start.isoformat()), yahoo_bars=1000) as p:
         out = prices.fetch_daily_adjusted("XX", "key", full_bars=250)
         assert out.get("from_cache") is True and len(out["closes"]) == 300
         assert p.fmp_called is False
