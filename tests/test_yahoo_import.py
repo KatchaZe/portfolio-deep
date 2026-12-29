@@ -96,6 +96,53 @@ class App(unittest.TestCase):
         self.assertIsNotNone(yi.record(out, "XYZ", TODAY))
 
 
+def rows(end0, end1, ago, g0=.6814, g1=.5648, ccy="USD"):
+    row = lambda p, e, g, a, eps: {"period": p, "endDate": e, "earningsEstimate": {"avg": RAW(eps)},   # noqa: E731
+                                   "revenueEstimate": {"growth": RAW(g), "yearAgoRevenue": RAW(a), "numberOfAnalysts": RAW(38),
+                                                       "revenueCurrency": ccy}}
+    return {"quoteSummary": {"result": [{"earningsTrend": {"trend": [
+        row("0y", end0, g0, ago, 20.0), row("+1y", end1, g1, ago * (1 + g0), 31.0)]}}]}}
+
+
+class YearLabels(unittest.TestCase):
+    """AVGO, 2026-12-30: FY2026 (to 2026-11-01) reported, Yahoo's figures moved on, its dates not."""
+    FILED = [106.531e9, 63.887e9]
+
+    def path(self, qs, last="2026-11-01", filed=FILED):
+        out = yahoo.align_years(qs, last, lambda ccy: filed if ccy == "USD" else [])
+        return yahoo.parse_revenue_path(out, last), out
+
+    def test_figures_a_year_ahead_of_their_dates(self):
+        got, out = self.path(rows("2026-10-31", "2027-10-31", 106.531e9))
+        self.assertEqual(got, [[.6814, 38], [.5648, 38]])
+        self.assertEqual([t["endDate"] for t in out["quoteSummary"]["result"][0]["earningsTrend"]["trend"]],
+                         ["2027-10-31", "2028-10-30"])
+
+    def test_a_reported_year_that_yahoo_has_not_moved_is_dropped(self):
+        self.assertEqual(self.path(rows("2026-10-31", "2027-10-31", 63.887e9, g0=.667))[0], [[.5648, 38]])
+
+    def test_a_slow_grower_is_told_apart_by_the_nearer_year(self):
+        filed = [101e9, 100e9]
+        self.assertEqual(len(self.path(rows("2026-10-31", "2027-10-31", 101e9), filed=filed)[0]), 2)
+        self.assertEqual(len(self.path(rows("2026-10-31", "2027-10-31", 100e9), filed=filed)[0]), 1)
+
+    def test_dates_already_moved_are_left_alone(self):
+        qs = rows("2027-10-31", "2028-10-31", 106.531e9)
+        self.assertIs(self.path(qs)[1], qs)
+
+    def test_what_cannot_be_checked_is_left_out_not_guessed(self):
+        for qs, filed in ((rows("2026-10-31", "2027-10-31", 106.531e9, ccy="TWD"), self.FILED),
+                          (rows("2026-10-31", "2027-10-31", 200e9), self.FILED)):
+            self.assertEqual(self.path(qs, filed=filed)[0], [])
+
+    def test_a_filer_in_another_currency_is_compared_in_its_own(self):
+        ff = years.facts()
+        ff.currency, ff.revenue_annuals = "EUR", [110e9, 99e9]          # USD, at 1.1
+        ff.revenue_annuals_dated = [["2026-11-01", 110e9], ["2025-11-02", 99e9]]
+        normalize._apply_yahoo(ff, rows("2026-10-31", "2027-10-31", 100e9, ccy="EUR"), fx_rate=1.1)
+        self.assertEqual(ff.rev_growth_path, [[.6814, 38], [.5648, 38]])
+
+
 def answer(code=200, result=None, text="tok"):
     def raise_for_status():
         if code >= 400:
