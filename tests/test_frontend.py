@@ -73,7 +73,7 @@ def _newest_behaviour_change():
         out = subprocess.run(
             ["git", "log", "--no-merges", "--format=%cs %s", "-E",
              "--grep=^(fix|feat|perf)[(:!]", "--", "domain", "pipeline", "sources"],
-            cwd=ROOT, capture_output=True, text=True, timeout=20)
+            cwd=ROOT, capture_output=True, text=True, encoding="utf-8", timeout=20)
     except (OSError, subprocess.SubprocessError):
         return None
     line = out.stdout.splitlines()[0] if out.returncode == 0 and out.stdout else ""

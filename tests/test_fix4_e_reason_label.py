@@ -12,7 +12,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from tests._harness import check   # noqa: E402
+from tests._harness import check, need_node   # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ROW = {"ticker": "YOUNGCO", "overrides": {"young_margin_year": {
@@ -22,6 +22,7 @@ ROW = {"ticker": "YOUNGCO", "overrides": {"young_margin_year": {
 
 
 def _render(row):
+    need_node()
     js = ""
     for f in ("format.js", "card_value.js"):
         with open(os.path.join(ROOT, "static", "js", f), encoding="utf-8") as fh:

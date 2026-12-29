@@ -38,8 +38,8 @@ def _canon(obj):
 
 def _skill_run(example):
     path = os.path.join(SKILL, "examples", example + ".json")
-    out = subprocess.run([sys.executable, "-I", "-c", LAUNCH, VALUE_PY, path],
-                         capture_output=True, text=True, timeout=300)
+    out = subprocess.run([sys.executable, "-I", "-X", "utf8", "-c", LAUNCH, VALUE_PY, path],
+                         capture_output=True, text=True, encoding="utf-8", timeout=300)
     assert out.returncode == 0, out.stderr[-3000:]
     return json.loads(out.stdout)
 

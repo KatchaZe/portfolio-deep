@@ -351,11 +351,19 @@ def _built(pp=_PP, mt=_MT):
     return out
 
 
+def _offline_caches():
+    """The files tools/panel_probe._offline_universe opens unconditionally are all here."""
+    import config as _cfg
+    return all(os.path.exists(os.path.join(_cfg.CACHE_DIR, f))
+               for f in ("damodaran_indname.json", "damodaran_global_sic.json"))
+
+
 def _live():
     """The same built offline for the store's holdings when the store and caches exist."""
     import config as _cfg
     store = os.path.join(_cfg.DATA_DIR, "portfolio.json")
-    if not (os.path.exists(store) and os.path.exists(os.path.join(_cfg.CACHE_DIR, "damodaran_indname.json"))):
+    if not (os.path.exists(store) and _offline_caches()):
+        print("  SKIP live holdings: no store or no Damodaran cache on this machine")
         return {}
     import datetime as _dt
     from types import SimpleNamespace as _NS
@@ -498,8 +506,7 @@ def _a13_resolution(mc=_MC):
     """[(ticker, cik, reason)] for every Damodaran US member of every industry in the offline
     caches, resolved as Universe.members_of does (exact ticker first), with module `mc`."""
     import config as _cfg
-    path = os.path.join(_cfg.CACHE_DIR, "damodaran_indname.json")
-    if not os.path.exists(path):
+    if not _offline_caches():
         return None
     from pipeline.cik import resolve_cik as _rc
     from tools import panel_probe as _probe

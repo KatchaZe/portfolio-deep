@@ -20,7 +20,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from tests._harness import check, cut_network, isolate_store   # noqa: E402
+from tests._harness import check, cut_network, isolate_store, need_node   # noqa: E402
 
 cut_network()
 STORE_PATH = isolate_store()
@@ -191,6 +191,7 @@ def test_analyze_applies_overrides_offline():
 
 
 def _render(row):
+    need_node()
     js = ""
     for f in ("format.js", "card_value.js"):
         with open(os.path.join(ROOT, "static", "js", f), encoding="utf-8") as fh:

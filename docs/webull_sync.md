@@ -1,8 +1,13 @@
-# งบรายไตรมาสจาก Webull (TSM, ASML, NVO)
+# งบรายไตรมาสจาก Webull (TSM, ASML, NVO) และคาดการณ์จาก Yahoo
 
 `tools/webull_sync.py` รันบน Windows ของผู้ใช้ทุกวันพุธและเสาร์ 20:00 ดึงงบ 3 ตัวจาก Webull แล้วอัปโหลด
 `webull_quarterly.json` ขึ้น Drive แอปอ่านไฟล์นี้ตอน Refresh (`sources/quarterly_import.py`)
 
+รอบเดียวกันอ่านคาดการณ์นักวิเคราะห์จาก Yahoo ของหุ้นทุกตัวในพอร์ตและ watchlist (รายชื่อจาก portfolio.json บน Drive)
+แล้วอัปโหลด `yahoo_consensus.json` แอปใช้เฉพาะเมื่อ Yahoo ไม่ตอบ Render (`sources/yahoo_import.py`) สองส่วนแยกกัน:
+ส่วนหนึ่งพลาดไม่ทำให้อีกส่วนหยุด และเมื่อ Yahoo ตอบ 429 สคริปต์หยุดถามทันที ไม่ลองซ้ำ
+
+- **ทดสอบเฉพาะ Yahoo:** `python webull_sync.py yahoo`
 - **ติดตั้ง (คำสั่งเดียว ให้ pip เลือก protobuf ที่ SDK ของ Webull ใช้ได้):** `pip install webull-openapi-python-sdk keyring google-api-python-client google-auth-oauthlib`
 - **ตั้งค่า:** `python webull_sync.py setup` ในโฟลเดอร์ที่มี venv ของ Webull
 - **ดูผล:** `webull_sync.log` ในโฟลเดอร์เดียวกัน
