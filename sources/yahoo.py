@@ -3,6 +3,7 @@ Yahoo source adapter — forward EPS (adjusted consensus), beta, price, shares,
 growth, FX rates, and (later) daily momentum. Parse is separated from fetch so
 it is unit-testable against saved quoteSummary fixtures.
 """
+import datetime as _dt
 import time
 import threading
 
@@ -59,6 +60,44 @@ def parse_consensus(qs_json):
         from pipeline.consensus import ntm_eps
         out["forward_eps"] = ntm_eps(annual) or out["forward_eps"]
     return out
+
+
+def align_years(qs_json, latest_fy, reported):
+    """The answer with its two fiscal-year rows on the years their figures are for.
+
+    After a fiscal year is reported Yahoo moves the figures of "0y" and "+1y" one year on
+    and the dates later: AVGO on 2026-12-30 dated FY2027's $179.1B 2026-10-31, the year it
+    had just reported. Read by date, "0y" was dropped as reported and "+1y" (56.5%, FY2028)
+    became year 1 in place of 68.1%, and the forward EPS was a year ahead ($30.8, not $21.6).
+    `yearAgoRevenue` settles it: next to the last reported year's revenue the row is the
+    year after it, next to the one before it is the reported year itself.
+
+    `reported(currency)` -> the filed annual revenues in that currency, newest first, or
+    [] when they are not known in it; then the two rows are left out, not guessed."""
+    try:
+        res = qs_json["quoteSummary"]["result"][0]
+        trend = res["earningsTrend"]["trend"]
+    except (KeyError, IndexError, TypeError):
+        return qs_json
+    from sources.consensus_source import reported_cutoff
+    row = next((t for t in trend if t.get("period") == "0y"), None) or {}
+    rev = row.get("revenueEstimate") or {}
+    ago = _raw(rev.get("yearAgoRevenue"))
+    if not latest_fy or not row.get("endDate") or not ago or row["endDate"] > reported_cutoff(latest_fy):
+        return qs_json
+    filed = [v for v in reported(rev.get("revenueCurrency"))[:2] if v]
+    if filed and min(filed, key=lambda v: abs(ago - v)) != filed[0]:
+        return qs_json                                   # dates and figures agree
+    known = bool(filed) and abs(ago / filed[0] - 1) <= 0.05
+    out = []
+    for t in trend:
+        if t.get("period") in ("0y", "+1y"):
+            if not known or not t.get("endDate"):
+                continue
+            t = dict(t, endDate=(_dt.date.fromisoformat(t["endDate"]) + _dt.timedelta(days=365)).isoformat())
+        out.append(t)
+    res = dict(res, earningsTrend=dict(res["earningsTrend"], trend=out))
+    return dict(qs_json, quoteSummary={"result": [res]})
 
 
 def parse_revenue_path(qs_json, latest_fy=None):

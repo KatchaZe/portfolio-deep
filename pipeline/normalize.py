@@ -101,7 +101,7 @@ def build(ticker, sec_companyfacts=None, fmp_profile=None, yahoo_qs=None, fx_rat
 
     # 4) Yahoo consensus + fallbacks
     if yahoo_qs:
-        _apply_yahoo(ff, yahoo_qs)
+        _apply_yahoo(ff, yahoo_qs, fx_rate)
     if ff.growth_lt is None:
         ff.set("growth_lt", _annual_cagr(ff.revenue_annuals), "sec-cagr(min 3y/5y)")
 
@@ -121,7 +121,7 @@ def _apply_fmp_profile(ff, fmp_profile):
         ff.set("company", p.get("company"), "fmp")
 
 
-def _apply_yahoo(ff, yahoo_qs):
+def _apply_yahoo(ff, yahoo_qs, fx_rate=None):
     """Consensus forward EPS, surprises, and beta/price/market-cap/growth fallbacks."""
     # surface a degraded Yahoo response (datacenter IPs are often blocked)
     res = (yahoo_qs.get("quoteSummary") or {}).get("result")
@@ -133,6 +133,12 @@ def _apply_yahoo(ff, yahoo_qs):
         ff.provenance["yahoo_read_on"] = yahoo_qs["_read_on"]
         ff.flags.append(f"Yahoo ไม่ตอบ server ({yahoo_qs['_why']}) — ใช้คาดการณ์จาก Yahoo ที่คอมของคุณอ่านเมื่อ "
                         f"{yahoo_qs['_read_on']} (ใช้ได้ไม่เกิน 30 วัน)")
+    def reported(ccy):
+        """Filed annual revenues in `ccy`: ff's are in USD, converted at fx_rate for a
+        filer in another currency."""
+        rate = 1.0 if ccy == "USD" else fx_rate if ccy and ccy == ff.currency else None
+        return [v / rate for v in ff.revenue_annuals or [] if v] if rate else []
+    yahoo_qs = yahoo.align_years(yahoo_qs, ff.last_annual_end, reported)
     y = yahoo.parse_consensus(yahoo_qs)
     es = yahoo.parse_earnings_history(yahoo_qs)
     if es:
