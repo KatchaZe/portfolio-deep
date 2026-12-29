@@ -163,7 +163,8 @@ def fetch_daily_adjusted(ticker, fmp_key="", rng="2y", full_bars=250, min_bars=6
     reaches min_bars."""
     fresh = pricecache.read_fresh(ticker)
     n_fresh = _bars(fresh)
-    if fresh and n_fresh >= full_bars:
+    # a copy without the last close is asked for again: the source may have it by now
+    if fresh and n_fresh >= full_bars and not pricing.lags(fresh.get("dates")):
         return _served_from_cache(fresh)
     # A same-day PARTIAL cache must not block a longer fetch, but FMP quota is not
     # re-spent to improve a partial already paid for today: only free tiers retry.

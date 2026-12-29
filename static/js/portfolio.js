@@ -103,9 +103,21 @@ function refresh(){
     return text;
   });
 }
+// the line after Run Daily: which close is on file and whether it is a new one
+function dailyText(r){
+  if(!r||!r.total)return 'Run Daily เสร็จ · ยังไม่มีหุ้นในพอร์ต';
+  if(!r.close_date)return '⚠ Run Daily ดึงราคาไม่ได้เลย — ลองใหม่อีกครั้ง';
+  const day=r.close_date.slice(8,10)+'/'+r.close_date.slice(5,7);
+  const miss=r.behind.length?` · ⚠ ยังไม่ได้ราคาวันนั้น: ${r.behind.join(', ')}`:'';
+  return r.new_close?`✓ ราคาปิดล่าสุด ${day} · อัปเดต ${r.on_close}/${r.total} ตัว${miss}`
+    :`ยังไม่มีราคาปิดใหม่ · ล่าสุด ${day} (ตลาดยังไม่ปิด วันหยุด หรือแหล่งราคายังไม่ส่ง)${miss}`;
+}
 function daily(){
   return runFromHeader('btnDaily','spD','Updating price + momentum (Yahoo)…',async()=>{
-    renderPortfolio(await (await fetch('/api/daily',{method:'POST'})).json());__riskCache=null;
-    return 'Daily updated.';
+    const resp=await fetch('/api/daily',{method:'POST'});
+    if(!resp.ok)throw new Error('HTTP '+resp.status);
+    const d=await resp.json();
+    renderPortfolio(d);__riskCache=null;
+    return dailyText(d.daily);
   });
 }

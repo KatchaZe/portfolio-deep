@@ -345,6 +345,27 @@ def _chart_result(ticker, params, requests_mod=None, timeout=20, retries=3, back
     raise last_err or RuntimeError(f"chart unavailable for {ticker}")
 
 
+LATE_TRADE_S = 15 * 60      # the last trade may come this long before the close, no longer
+
+
+def _finished_close(res, now=None):
+    """The official close of the newest daily bar when Yahoo left it empty, else None.
+    For hours after the close the bar has its volume and a null close, while the meta
+    block already has the closing price (SPY 2026-12-28: null, regularMarketPrice 738.58).
+    Used only for a session that is over, and only when the quote is of its last minutes."""
+    meta, ts = res.get("meta") or {}, res.get("timestamp") or []
+    price, traded = meta.get("regularMarketPrice"), meta.get("regularMarketTime")
+    end = ((meta.get("currentTradingPeriod") or {}).get("regular") or {}).get("end")
+    if not ts or not price or not traded or not end:
+        return None
+    if end - ts[-1] > 86400:            # the period rolled on to the next session
+        end = ts[-1] + 23400            # 6h30 after this bar's open
+    now = _clock() if now is None else now
+    if now < end or not (end - LATE_TRADE_S <= traded <= end + LATE_TRADE_S):
+        return None
+    return float(price)
+
+
 def fetch_chart(ticker, requests_mod=None, rng="3mo", interval="1d", timeout=20,
                 retries=3, backoff=1.5):
     """Daily closes + volumes + dates for momentum. Retries + host rotation so a
@@ -359,9 +380,12 @@ def fetch_chart(ticker, requests_mod=None, rng="3mo", interval="1d", timeout=20,
     if adj_node and isinstance(adj_node, list) and adj_node:
         adj = adj_node[0].get("adjclose")
     ts = res["timestamp"]
+    late = _finished_close(res) if interval == "1d" else None
     closes, adj_closes, vols, dates = [], [], [], []
     for i in range(len(ts)):
         c, v = q["close"][i], q["volume"][i]
+        if c is None and i == len(ts) - 1:
+            c = late
         if c is not None and v is not None:
             closes.append(float(c)); vols.append(float(v))
             a = adj[i] if (adj and i < len(adj) and adj[i] is not None) else c

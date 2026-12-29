@@ -98,11 +98,13 @@ def peer_list(t, fmp_key, today, budget=None, cache_dir=None, fetch=None):
 
 
 def _t1(sym, today_iso):
+    # on the day itself the finished session counts, as it does for the target's price
+    cut = None if today_iso == pricing.ny_today() else today_iso
     for src, f in (("yahoo", lambda: yahoo.fetch_chart(sym, rng="5d", interval="1d")),
                    ("stooq", lambda: stooq.fetch_chart(sym))):
         try:
             ch = f()
-            close, day = pricing.t1_close(ch.get("closes"), ch.get("dates"), today_iso)
+            close, day = pricing.t1_close(ch.get("closes"), ch.get("dates"), cut)
         except Exception as e:
             log.info("%s %s close failed: %s", sym, src, e)
             continue
