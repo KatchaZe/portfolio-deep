@@ -2,6 +2,8 @@
 DEEP Framework v8.2 engine — implements the DeepEngine contract.
 Free-data limits handled per skill invariant 17 (skip + flag, never fabricate).
 """
+import contextlib
+import contextvars
 import decimal as _decimal
 import math
 import re
@@ -253,11 +255,26 @@ def _band(x, bands):
     return bands[-1][1]
 
 
+_ERP_IN_USE = contextvars.ContextVar("erp_in_use", default=None)
+
+
+@contextlib.contextmanager
+def priced_at_erp(erp):
+    """Evaluate at another ERP inside the block. Per thread, so a refresh running at the
+    same time keeps config.ERP."""
+    token = _ERP_IN_USE.set(erp)
+    try:
+        yield
+    finally:
+        _ERP_IN_USE.reset(token)
+
+
 def cost_of_equity(rf, beta, crp=0.0):
     """Ke = Rf + beta x (ERP + CRP). `crp` is the firm's revenue-weighted country risk
     premium over the US (sources/country_risk.py); scaling it by beta is Damodaran's
     simplest exposure measure. config.ERP is read at call time (override aware)."""
-    return rf + beta * (config.ERP + (crp or 0.0))
+    erp = _ERP_IN_USE.get()
+    return rf + beta * ((config.ERP if erp is None else erp) + (crp or 0.0))
 
 
 def synthetic_rating(cov, market_cap=None):

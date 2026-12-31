@@ -74,6 +74,10 @@ class Valuation:
     peer_panel: dict = field(default_factory=dict)
     moat_trend: dict = field(default_factory=dict)
 
+    # {rf, erp, build, split}: what this FV was priced on and why it moved since the last
+    # refresh (pipeline/fv_split.py). Set by the refresh, not by the engine.
+    fv_basis: dict = field(default_factory=dict)
+
     verdict: str = ""                                  # short ifa-style summary line
     flags: list = field(default_factory=list)
 

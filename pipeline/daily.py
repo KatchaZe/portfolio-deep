@@ -235,6 +235,13 @@ def commit_daily(s, fetched):
         performance.record(s, spy_adj=spy_adj)
     except Exception as e:
         log.warning("performance snapshot failed: %s", e)
+    try:                               # nor may the record of what the card said today
+        from pipeline import signal_log
+        signal_log.record(s)
+    except Exception as e:
+        log.warning("signal log failed: %s", e)
+    import store as store_mod
+    store_mod.keep_implied_erp(s)
     return [t for t in fetched if t != MARKET_KEY]
 
 

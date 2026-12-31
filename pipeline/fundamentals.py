@@ -19,7 +19,7 @@ from domain.facts import FinancialFacts, apply_overrides
 from domain.engine import get_engine
 from pipeline import (normalize, rev_track, consensus, surprise_backfill,
                       dataquality, batch)
-from pipeline import finish, lastgood, peers, quarterly, fmp_cache
+from pipeline import finish, fv_split, lastgood, peers, quarterly, fmp_cache
 from pipeline.cik import resolve_cik
 import store as store_mod
 
@@ -949,6 +949,7 @@ def fetch_fundamentals(tickers, fmp_key="", quota_used=0, quota_cap=250, prev_fa
         ff.set("peer_median_growth", round(med, 4), "sector-cohort")
         fetched[t] = (ff, get_engine().evaluate(ff, rf=rf))
     calls += _attach_relative(fetched, fmp_key, spare, prev_results or {})
+    fv_split.attach(fetched, prev_facts, prev_results, rf)
     return fetched, errors, calls, round(rf * 100, 2), rf_live
 
 
@@ -1051,5 +1052,6 @@ def commit_fundamentals(s, fetched, skipped=None, now=None):
     for t, why in (skipped or {}).items():
         if t in s["facts"]:
             skip[t] = {"at": now, "reason": why}
+    store_mod.keep_implied_erp(s)
     store_mod.sync_fmp_usage(s)
     return s
