@@ -269,6 +269,20 @@ def priced_at_erp(erp):
         _ERP_IN_USE.reset(token)
 
 
+_MOAT_READ_AS = contextvars.ContextVar("moat_read_as", default=None)
+
+
+@contextlib.contextmanager
+def moat_read_as(cls):
+    """Evaluate as if the moat were `cls`, at the same cost of capital: what the fair value
+    would be across the line. Per thread, like priced_at_erp."""
+    token = _MOAT_READ_AS.set(cls)
+    try:
+        yield
+    finally:
+        _MOAT_READ_AS.reset(token)
+
+
 def cost_of_equity(rf, beta, crp=0.0):
     """Ke = Rf + beta x (ERP + CRP). `crp` is the firm's revenue-weighted country risk
     premium over the US (sources/country_risk.py); scaling it by beta is Damodaran's
@@ -725,8 +739,8 @@ def earnings_quality(net_income, cfo, total_assets, sbc, revenue,
         if sbc / revenue > 0.10:
             disclosures.append(f"SBC {sbc / revenue * 100:.0f}% of revenue "
                                f"(คิดผ่าน dilution ใน forward EPS แล้ว — ไม่หักคะแนนซ้ำ)")
-    # Prefer the caller's fiscal-year growth: the fallback revenue / revenue_prior is
-    # TTM over FY, overstates growth, and so suppresses the receivables flag.
+    # Prefer the caller's growth rate: the fallback revenue / revenue_prior is TTM over FY,
+    # overstates growth, and so suppresses the receivables flag.
     rev_g = revenue_growth if revenue_growth is not None else (
         (revenue / revenue_prior - 1) if (revenue and revenue_prior) else None)
     if receivables and receivables_prior and rev_g is not None:
@@ -1045,6 +1059,17 @@ def moat_class(roic_map, wacc_val, years=5, asset_light=()):
     return cls, (f"{above}/{n} ปี ROIC > WACC, {wide}/{n} ปี > WACC + {WIDE_SPREAD * 100:.0f}%"
                  + (f" (รวม {nl} ปีที่กำไรบวกบนเงินลงทุนสุทธิ ≤ 0)" if nl else "")
                  + f" → moat {cls}: โต {hi} ปี + fade ถึงปี {tot}")
+
+
+def wide_moat_margin(f, wacc_val):
+    """Points between the weakest of the 5 fiscal years' ROIC and the wide hurdle (today's WACC
+    + WIDE_SPREAD): how far WACC can rise before a wide moat reads narrow. None when a year
+    cannot be measured."""
+    roic_map = _trend_roic_map(f, f.tax_rate) or {}
+    light = trend_mod.asset_light_years(returns_oi_dated(f), getattr(f, "ic_components_dated", None) or {}) or {}
+    win = trend_mod._window(set(roic_map) | set(light), years=5)
+    got = [roic_map[d]["roic"] for d in win if d not in light]
+    return min(got) - (wacc_val + WIDE_SPREAD) * 100 if got and len(win) >= 5 else None
 
 
 def sector_relative(roic_used, sector_roc):
@@ -1833,6 +1858,7 @@ def _capital(f, rf, notes, ctype=CompanyType.STANDARD):
         moat_note = ((moat_note or "").split(" → ")[0] + f" → บริษัทประกัน: ROIC สูงจากเงินลูกค้า "
                      f"(float) จำกัด moat ไว้ที่ narrow: โต {hi} ปี + fade ถึงปี {tot}")
         _add_flag(f, "moat capped at narrow: insurance carrier (SIC 63xx), ROIC is lifted by float")
+    moat = _MOAT_READ_AS.get() or moat
     return _Capital(beta=beta, tax=tax, nopat=nopat, lease=lease, debt_eff=debt_eff, ic=ic,
                     roic=roic, rd=rd, roic_used=roic_used, roic_scored=roic_scored,
                     spread=spread, roic_map=roic_map, mcap=mcap, wacc=w, ke=ke,
@@ -3667,25 +3693,36 @@ def _execution_inputs(f, cap, acq, gr, notes, ctype=CompanyType.STANDARD):
                             roic_delta=_roic_delta(f, cap))
 
 
+def _quarter_growth(f):
+    """The newest quarter's revenue growth on the same quarter a year before, or None."""
+    q = {d: v for d, v in (getattr(f, "revenue_quarters", None) or {}).items() if v}
+    before = trend_mod.year_before(max(q), q) if q else None
+    return q[max(q)] / q[before] - 1 if before and q[before] > 0 else None
+
+
 def _earnings_signals(f, rev_growth_yoy):
     """Earnings-quality verdict and the billings signal; flags both. Tested on core
-    net income: a one-off gain is not an accrual problem of the operating business."""
+    net income: a one-off gain is not an accrual problem of the operating business.
+
+    Receivables and deferred revenue are the newest balance against the one a year before,
+    so they are held against the newest quarter's growth over the same year. The last fiscal
+    year's growth stands in only for a filer with no quarters: ORCL's receivables at
+    November read against its May year, +45% vs +17%, while the quarter itself grew 38%."""
     ann = f.revenue_annuals or []
     rev_1y = ann[1] if len(ann) > 1 else None
+    growth = _quarter_growth(f)
+    growth = rev_growth_yoy if growth is None else growth
     core_ni, _ = core_net_income(f)
     eq_verdict, eq_flags, _ = earnings_quality(
         core_ni, f.cfo, f.total_assets, f.sbc, f.revenue,
         receivables=f.receivables, receivables_prior=getattr(f, "receivables_prior", None),
-        revenue_prior=rev_1y,
-        # FY over FY: a TTM-inflated growth rate would hide the AR signal
-        revenue_growth=rev_growth_yoy)
+        revenue_prior=rev_1y, revenue_growth=growth)
     for fl in eq_flags:
         _add_flag(f, "EQ: " + fl)
-    if f.deferred_revenue and f.deferred_revenue_prior and rev_growth_yoy is not None:
+    if f.deferred_revenue and f.deferred_revenue_prior and growth is not None:
         dr_g = f.deferred_revenue / f.deferred_revenue_prior - 1
-        # deferred revenue is a fiscal-year-end balance: compare FY revenue growth
-        sig = "positive" if dr_g > rev_growth_yoy else "lagging"
-        _add_flag(f, f"billings {sig} (deferred rev {dr_g*100:+.0f}% vs rev {rev_growth_yoy*100:+.0f}%)")
+        sig = "positive" if dr_g > growth else "lagging"
+        _add_flag(f, f"billings {sig} (deferred rev {dr_g*100:+.0f}% vs rev {growth*100:+.0f}%)")
     return eq_verdict
 
 

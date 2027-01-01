@@ -1,7 +1,7 @@
 // The page shell: tabs, build stamp, persistence badge, keep-alive and boot. Loaded last.
 
 // must equal config.BUILD; a browser still running cached JS shows the mismatch banner
-const DASH_BUILD="2027-01-02a";
+const DASH_BUILD="2027-01-02b";
 
 async function checkBuild(){
   const el=document.getElementById('buildStamp'); if(!el)return;
@@ -21,7 +21,7 @@ const TAB_OPENERS={
   2:()=>loadWatchlist(),
   3:()=>{renderCashStance();loadAllocation();loadRisk();loadScreen();},
   6:()=>loadCorr(),
-  7:()=>{loadLedger();loadFvTrack();},
+  7:()=>{loadLedger();loadSigTrack();loadFvTrack();},
   8:()=>loadScout(),
 };
 const TAB_ORDER=[1,2,3,6,7,8,4,5];

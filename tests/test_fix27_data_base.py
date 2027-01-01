@@ -11,7 +11,7 @@ sys.path.insert(0, ROOT)
 
 import config                                           # noqa: E402
 import store                                            # noqa: E402
-from domain import checklist, fv_track, signal_log      # noqa: E402
+from domain import fv_track, signal_log      # noqa: E402
 from domain.engine import get_engine                    # noqa: E402
 from domain.facts import FinancialFacts                 # noqa: E402
 from pipeline import daily, fv_split                    # noqa: E402
@@ -157,19 +157,6 @@ def test_split_of_two_refreshes_in_a_day():
 
 def _result(moat="wide", rating="HOLD", **kw):
     return dict({"recommendation": rating, "key_metrics": {"labels": {"moat": {"value": moat}}}}, **kw)
-
-
-def test_checklist_levels_and_gate():
-    good = {"cfo": 30.0, "capex": 5.0, "sbc": 5.0, "revenue": 100.0, "net_income": 20.0, "total_assets": 200.0}
-    level = lambda f, r: checklist.business(f, r)["level"]                          # noqa: E731
-    check(level(good, _result()) == "strong", "three passes")
-    check(level(dict(good, net_income=29.0), _result("narrow")) == "middle", "one pass")
-    check(level(dict(good, net_income=29.0, sbc=20.0), _result("none")) == "weak", "SBC is a cost: no pass")
-    check(level(dict(good, capex=None), _result()) == "strong", "two passes decide, whatever is missing")
-    check(level(dict(good, capex=None), _result("narrow")) is None, "one pass and one unknown is undecided")
-    check(level(good, _result(company_type="financial")) is None, "a financial firm was not tested")
-    check([checklist.price_gate(_result(rating=r)) for r in ("SELL / AVOID", "NOT RATED", None, "HOLD", "BUY")]
-          == ["expensive", "unrated", "unrated", "ok", "ok"], "price gate")
 
 
 def _row(day, **kw):

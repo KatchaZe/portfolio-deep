@@ -617,6 +617,12 @@ def api_fv_track():
     return perf_pipe.fv_track_view(st.load())
 
 
+@app.get("/api/signal-track")
+def api_signal_track():
+    from pipeline import signal_log
+    return signal_log.view(st.load())
+
+
 @app.post("/api/ledger/start")
 def api_ledger_start():
     try:

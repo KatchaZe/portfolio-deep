@@ -1,3 +1,7 @@
+# v9.0 build 2027-01-02b (earnings quality reads one clock, no fair value moves)
+
+- Receivables and deferred revenue, newest balance against a year ago, are held against the newest quarter's revenue growth over the same year, not the last fiscal year's. ORCL and REGN read CLEAN instead of REVIEW (Execution +1.0).
+
 # v9.0 build 2026-12-29a (growth when analysts' years 3-5 are missing)
 
 - A non-cyclical company whose consensus stops at one or two years closes 40% of the gap to 5% growth each year, then fades to the stable rate (locked test of 2026-12-27). Companies with a third analyst year are valued as before.

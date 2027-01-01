@@ -5,12 +5,6 @@ function chip(text,tok,title){
   return `<span class="tag" style="${tone(tok)}"${title?` title="${title}"`:''}>${text}</span>`;
 }
 
-// D12: a GARP candidate has a moat (wide/narrow) AND a MoS at least what its uncertainty asks
-function garpBadge(x){
-  const g=x.garp; if(!g||!g.candidate)return '';
-  return chip('GARP','--bull',`GARP candidate (Damodaran S13/S19): moat ${g.moat} และ MoS ${g.mos_pct}% ≥ ที่ต้องการ ${g.req_mos_pct}% (เกิน ${g.gap_pp} จุด)`);
-}
-
 // The composite (momentum_v2) is the signal; RSI / MACD / DBBMV only appear in the tooltip.
 function momCell(x){
   const m=x.momentum_v2;
@@ -192,20 +186,15 @@ function adviceLine(x){
   if(!x.advice)return '';
   return `<div class="advice" title="สังเคราะห์จากทุกค่าบน card ตามลำดับ Damodaran: มูลค่า → คุณภาพ → จังหวะ">${esc(pp2pct(x.advice))}</div>`;
 }
-// only the Action clause of the advice, for the collapsed card
-function adviceAction(x){
-  const a=pp2pct(x.advice||''); if(!a)return '';
-  const i=a.lastIndexOf('Action:');
-  return `<div class="advice" title="${esc(a)}">${esc(i>=0?a.slice(i+7).trim():a.split('|').pop().trim())}</div>`;
-}
 // D5: one moat, the engine's class (5-year ROIC vs WACC history), shown everywhere
 function moatClass(x){return (((x.key_metrics||{}).labels||{}).moat||{}).value||null;}
 function moatRank(x){return {wide:3,narrow:2,none:1}[moatClass(x)]||0;}
 const MOAT_SHOW={wide:['Moat กว้าง','--bull'],narrow:['Moat แคบ','--base'],none:['ไม่มี moat','--bear']};
-function moatChip(x){
-  const c=moatClass(x), m=MOAT_SHOW[c]; if(!m)return '';
+// the checklist's moat value: the class and the trend arrow, the evidence in the tooltip
+function moatReading(x){
+  const c=moatClass(x), word={wide:'กว้าง',narrow:'แคบ',none:'ไม่มี'}[c]; if(!word)return 'ไม่มีข้อมูล';
   const km=x.key_metrics||{}, s=km.spread_pct, l=PP_LABEL[moatLabel(x)];
-  return ' '+chip(`${m[0]}${moatArrow(x)}`,m[1],`${esc(pp2pct((km.labels.moat||{}).text||''))}${s!=null?' · ROIC−WACC วันนี้ '+signed(s)+'%':''}${l?' · ลูกศร = แนวโน้ม moat '+l[0]+' (แท็บ คู่แข่ง & Moat)':''}`);
+  return `<span title="${esc(pp2pct((km.labels.moat||{}).text||''))}${s!=null?' · ROIC−WACC วันนี้ '+signed(s)+'%':''}${l?' · ลูกศร = แนวโน้ม moat '+l[0]+' (แท็บ คู่แข่ง & Moat)':''}">${word}${moatArrow(x)}</span>`;
 }
 // The server decides the Action once (domain/advice.py), so the cell and the advice
 // line always agree. In RISK-OFF it never reads BUY (S9 crash guard).

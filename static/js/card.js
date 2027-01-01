@@ -1,5 +1,5 @@
 // The stock card (My Portfolio and Watchlist): a summary that answers "below value? good
-// business? what do I own? what now?", and a <details> that opens five detail tabs.
+// business? may I add? what do I own?", and a <details> that opens five detail tabs.
 // The detail markup is built on first open, from the row kept in CARD_ROWS.
 
 const CARD_ROWS={};   // card id -> display row
@@ -22,14 +22,13 @@ function cardHead(x,watch){
   return `<div class="chead">
     <div style="min-width:0"><h3>${dot(x.confidence_tier)}<span class="tk" id="h-${cardId(x,watch)}">${esc(x.ticker)}</span> ${ac?'':recoPill(x.recommendation)}</h3>
       <div class="co" title="${esc(x.company)} · ${esc(x.sector)}">${esc(x.company)} &middot; ${esc(x.sector)}</div>
-      <div class="badges">${ac?pricingBadge(ac):''}${flagIcon(x)}${skippedBadge(x)}${moatChip(x)}${eqBadge(x)}${garpBadge(x)}</div></div>
+      <div class="badges">${ac?pricingBadge(ac):''}${flagIcon(x)}${skippedBadge(x)}${eqBadge(x)}</div></div>
     <div class="px"><div class="pxrow"><b title="${x.price_date?'ราคาปิด '+esc(x.price_date)+' (T-1)':'ราคาล่าสุด'}">${usd(x.price)}</b><button type="button" class="rm" title="ลบ ${esc(x.ticker)}" aria-label="ลบ ${esc(x.ticker)}" onclick="${rmFn}">&times;</button></div><div class="note">${chg}</div></div></div>`;
 }
-// D26/D27: six separate quality labels (key_metrics.labels) in place of one DEEP score.
+// D26/D27: the quality labels (key_metrics.labels), in the DEEP & ทุน tab. Moat is on the
+// checklist and the value range beside the margin of safety, so neither repeats here.
 // Each label's value picks the tone; its text and whose rule it is go in the tooltip.
-const LABEL_ROWS=[["moat","Moat",{wide:["กว้าง","--bull"],narrow:["แคบ","--base"],none:["ไม่มี","--bear"]}],
-  ["uncertainty","ความไม่แน่นอน",{Low:["ต่ำ","--bull"],Medium:["กลาง","--base"],High:["สูง","--warn"],"Very High":["สูงมาก","--bear"],Extreme:["สุดขีด","--bear"]}],
-  ["capital","จัดสรรทุน",{good:["ดี","--bull"],standard:["ปกติ","--base"],poor:["แย่","--bear"]}],
+const LABEL_ROWS=[["capital","จัดสรรทุน",{good:["ดี","--bull"],standard:["ปกติ","--base"],poor:["แย่","--bear"]}],
   ["health","สุขภาพการเงิน",{strong:["ดี","--bull"],standard:["ปกติ","--base"],weak:["อ่อน","--bear"]}],
   ["growth","การเติบโต",{value_creating:["สร้างมูลค่า","--bull"],flat:["ทรงตัว","--base"],value_destroying:["ทำลายมูลค่า","--bear"]}],
   ["trend","แนวโน้ม",{improving:["ดีขึ้น","--bull"],stable:["ทรงตัว","--base"],declining:["แย่ลง","--bear"]}]];
@@ -63,12 +62,11 @@ function cardDataLine(x){
 function cardPosition(x){
   if(x.shares==null&&x.market_value==null)return '';
   const pl=x.pl==null?'–':`${arrow(x.pl)}${sgn(x.pl_pct,1)}`;
-  return `<div class="pos4">
-    <div class="stat"><span class="cap">ถือ</span><b>${x.shares==null?'–':nf(x.shares,x.shares<10?3:2)}</b></div>
-    <div class="stat"><span class="cap">มูลค่า</span><b>${usd(x.market_value)}</b></div>
-    <div class="stat"><span class="cap">น้ำหนัก</span><b>${x._w==null?'–':nf(x._w,1)+'%'}</b></div>
-    <div class="stat" title="${x.pl==null?'':'P/L '+usd(x.pl)+' จากต้นทุน '+usd(x.cost_basis)}"><span class="cap">กำไร/ขาดทุน</span><b class="${upcls(x.pl)}">${pl}</b></div></div>`;
+  const st=(k,v)=>`<div class="stat"><span class="cap">${k}</span><b>${v}</b></div>`;
+  return `<div class="pos6">${st('ถือ',x.shares==null?'–':nf(x.shares,x.shares<10?3:2))}${st('ต้นทุนเฉลี่ย',x.avg_cost?usd(x.avg_cost):'–')}${st('ราคาล่าสุด',usd(x.price))}
+    ${st('มูลค่า',usd(x.market_value))}${st('น้ำหนัก',x._w==null?'–':nf(x._w,1)+'%')}<div class="stat"><span class="cap">กำไร/ขาดทุน</span><b class="${upcls(x.pl)}">${pl}</b><span class="note">${x.pl==null?'':(x.pl<0?'−':'+')+usd(Math.abs(x.pl))}</span></div></div>`;
 }
+// bonds, gold and crypto only: a stock's Action, Rank and Stage are in the Performance tab
 function cardSignals(x){
   const mc=momCell(x), rc=rankCell(x);
   return `<div class="sig"><span>${dispAction(x)}</span>
@@ -89,7 +87,7 @@ function pcard(x,watch){
   const own=watch?`<div><button type="button" class="btn sm" onclick="promote('${x.ticker}')">+ เพิ่มเข้าพอร์ต</button></div>`:cardPosition(x);
   const body=ac
     ? `<div class="note">${ASSET_CLASS_NOTE[ac==='bond'?'bond':'other']}</div>${own}${cardSignals(x)}${guardBadges(x)}${adviceLine(x)}`
-    : `<div class="box" style="gap:6px">${valueGauge(x)||`<div class="note">ยังไม่มี Fair Value — ${upsideCell(x)}</div>`}</div>${cardPeerStrip(x)}${cardLabels(x)}${cardDataLine(x)}${own}${cardSignals(x)}${earnCircles(x)}${guardBadges(x)}${adviceAction(x)}`;
+    : `<div class="box" style="gap:6px">${valueGauge(x)||`<div class="note">ยังไม่มี Fair Value — ${upsideCell(x)}</div>`}</div>${cardChecklist(x)}${own}${guardBadges(x)}${cardDataLine(x)}`;
   return `<article class="card" id="${id}" data-t="${esc(x.ticker)}" aria-labelledby="h-${id}">
     <div class="csum">${cardHead(x,watch)}${body}</div>
     <details class="cdetail" data-card="${id}"><summary><span class="closed-txt">รายละเอียด</span><span class="open-txt">ซ่อนรายละเอียด</span><span class="sr"> ${esc(x.ticker)}</span></summary><div class="dbody"></div></details>
@@ -109,9 +107,13 @@ const DPANES={
       +(charts.length?`<div class="dgrid" style="margin-top:16px">${charts.join('')}</div>`:'')
       +(vd?`<div style="margin-top:16px">${vd}</div>`:'');
   },
-  deep(x){return deepDrawer(x);},
+  deep(x){
+    const q=cardLabels(x);
+    return (q?`<div class="box" style="margin-bottom:16px"><h3>ป้ายคุณภาพ <span class="note">ไม่ผ่านการทดสอบย้อนหลังว่าช่วยเลือกหุ้น ใช้อ่านประกอบ</span></h3>${q}</div>`:'')+deepDrawer(x);
+  },
   trend(x){return trendStrip(x);},
-  earn(x){
+  earn(x,id){
+    const watch=String(id||'').startsWith('w-');   // a watched name has no row in the Performance tab
     const gw=g=>esc(g||'');
     const none=c=>`<tr><td colspan="${c}" class="l muted">${'ไม่มีข้อมูล'}</td></tr>`;
     const T=(cap,head,body,c,miss)=>`<div class="box"><div class="tw" tabindex="0" role="region" aria-label="${esc(cap)}"><table><caption>${cap}</caption><thead><tr>${head.map((h,i)=>`<th scope="col" class="${i?'n':'l'}">${h}</th>`).join('')}</tr></thead><tbody>${body||none(c)}</tbody></table></div>${body?'':miss}</div>`;
@@ -122,20 +124,20 @@ const DPANES={
     const m=x.momentum_v2||{}, mc=momCell(x), rc=rankCell(x);
     const sp=stagePanel(x);
     const adv=pp2pct(x.advice||'').split('|').map(s=>s.trim()).filter(Boolean);
-    return `<div class="egrid">${eps}${rev}${mgn}</div>
+    return `<div style="margin-bottom:14px">${earnCircles(x)}</div><div class="egrid">${eps}${rev}${mgn}</div>
       <div style="margin:8px 0 14px">${peadRow(x.pead||{})}<p class="note" style="margin:4px 0 0">วันประกาศงบครั้งถัดไป: ยังไม่มีแหล่งข้อมูลในแอป</p></div>
       <div class="dgrid"><div class="box"><h3>Momentum <span class="note">${esc(m.mom_label||'')} ${m.mom_score??''}${m.mom_n?'/'+m.mom_n:''}</span></h3>
-        <div class="sig"><span title="${cellTitle(mc)}">${cellContent(mc)}</span><span title="${cellTitle(rc)}">${cellContent(rc)}</span></div>
+        <div class="sig"><span title="${cellTitle(mc)}">${watch?cellContent(mc):cellContent(mc).replace(/ · rank \w+/,'')}</span>${watch?`<span title="${cellTitle(rc)}">${cellContent(rc)}</span>`:''}</div>
         <ul class="lines">
           <li><span>6 เดือน</span><b class="${upcls(m.roc_6m)}">${ratioPct(m.roc_6m)}</b></li><li><span>12 เดือน</span><b class="${upcls(m.roc_12m)}">${ratioPct(m.roc_12m)}</b></li>
           <li><span>12-1</span><b class="${upcls(m.mom_12_1)}">${ratioPct(m.mom_12_1)}</b></li><li><span>เทียบ SPY (12-1)</span><b class="${upcls(m.excess_12_1)}">${ratioPct(m.excess_12_1)}</b></li>
           <li><span>เส้น 200 วัน</span><b>${m.above_sma200===true?'อยู่เหนือ':m.above_sma200===false?'อยู่ใต้':'–'}</b></li><li><span>ความผันผวนต่อปี</span><b>${m.vol_ann==null?'–':nf(m.vol_ann*100,0)+'%'}</b></li>
           <li><span>RSI / MACD / DBBMV</span><b>${fixed(x.rsi,0)} ${esc(x.rsi_signal||'')} / ${esc(x.macd_signal||'—')} / ${esc(x.dbbmv_signal||'—')}</b></li></ul>${guardBadges(x)}</div>
-        <div class="box"><h3>คำแนะนำ (มูลค่า → คุณภาพ → จังหวะ)</h3>${adv.length?`<ul class="lines" style="gap:6px">${adv.map(a=>{const i=a.indexOf(':');return `<li style="grid-template-columns:1fr"><span>${i>0?`<b style="font-family:var(--f-body)">${esc(a.slice(0,i))}</b> ${esc(a.slice(i+1))}`:esc(a)}</span></li>`;}).join('')}</ul>`:'<p class="note" style="margin:0">ไม่มีคำแนะนำ</p>'}
-          <div><span class="cap">Action</span> ${dispAction(x)}</div></div></div>
-      ${sp?`<div class="dgrid" style="margin-top:16px">${sp}</div>`:''}`;
+        ${watch?`<div class="box"><h3>คำแนะนำ (มูลค่า → คุณภาพ → จังหวะ)</h3>${adv.length?`<ul class="lines" style="gap:6px">${adv.map(a=>{const i=a.indexOf(':');return `<li style="grid-template-columns:1fr"><span>${i>0?`<b style="font-family:var(--f-body)">${esc(a.slice(0,i))}</b> ${esc(a.slice(i+1))}`:esc(a)}</span></li>`;}).join('')}</ul>`:'<p class="note" style="margin:0">ไม่มีคำแนะนำ</p>'}
+          <div><span class="cap">Action</span> ${dispAction(x)}</div></div>`:''}</div>
+      ${watch&&sp?`<div class="dgrid" style="margin-top:16px">${sp}</div>`:''}`;
   },
-  peer(x,id){return peerPane(x,id);},
+  peer(x,id){return `<div class="box" style="margin-bottom:16px"><h3>จุดเทียบคู่แข่ง</h3>${cardPeerStrip(x)}</div>`+peerPane(x,id);},
   data(x){
     const fl=x.flags||[], es=x.earn_status||{};
     return `<div class="dgrid"><div class="box"><h3>ข้อสังเกตจากข้อมูล (${fl.length})</h3>${fl.length?`<ol class="flaglist">${fl.map(f=>`<li>${esc(pp2pct(f))}</li>`).join('')}</ol>`:'<p class="note" style="margin:0">ไม่มี</p>'}</div>

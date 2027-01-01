@@ -164,7 +164,7 @@ function ppReason(s){
   return t!=null?esc(t):`<span class="pp-untr" data-untranslated="1" lang="en">${esc(pp2pct(String(s)))}</span>`;
 }
 
-// the arrow inside the card face's Moat chip; nothing when there is no label
+// the arrow beside the card's moat reading; nothing when there is no label
 function moatArrow(x){
   const l=moatLabel(x); if(!PP_LABEL[l])return '';
   const [w,a]=PP_LABEL[l];

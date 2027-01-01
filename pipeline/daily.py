@@ -21,6 +21,7 @@ MARKET_KEY = "^MARKET"
 # SPY's adjusted series rides in the market payload from fetch to commit only: the NAV
 # log chains its total-return level from it, and the store never keeps it.
 SPY_ADJ_KEY = "_spy_adj"
+ADJ_KEY = "_adj"                # each ticker's own, for the signal log's due returns; same rule
 
 
 def spy_series(fmp_key):
@@ -128,6 +129,9 @@ def _daily_one(t, fmp_key, sp):
                 except Exception as e:
                     log.warning("%s beta_calc failed: %s", t, e)
             m["v2"] = mv
+            if lc.get("dividend_adjusted"):
+                closes, dates = pricing.completed_bars(lc["closes"], lc["dates"], pricing.cut_for(t))[:2]
+                m[ADJ_KEY] = {"dates": [str(d)[:10] for d in dates[-400:]], "closes": list(closes[-400:])}
     except Exception as e:
         log.warning("%s daily momentum_v2 failed: %s", t, e)
     return m
@@ -222,13 +226,15 @@ def fetch_daily(tickers, fmp_key="", prev_market=None):
 def commit_daily(s, fetched):
     """STORE PHASE, merge momentum. Caller must hold store.LOCK.
     Returns the holdings tickers that were updated."""
-    spy_adj = None
+    spy_adj, adj = None, {}
     for t, m in fetched.items():
         if t == MARKET_KEY:
             m = dict(m)
             spy_adj = m.pop(SPY_ADJ_KEY, None)
             s["market"] = m
         else:
+            m = dict(m)
+            adj[t] = m.pop(ADJ_KEY, None)
             s["momentum"][t] = m
     try:                               # the performance log must never break a commit
         from pipeline import performance
@@ -238,6 +244,7 @@ def commit_daily(s, fetched):
     try:                               # nor may the record of what the card said today
         from pipeline import signal_log
         signal_log.record(s)
+        signal_log.settle(s, adj, spy_adj)
     except Exception as e:
         log.warning("signal log failed: %s", e)
     import store as store_mod
