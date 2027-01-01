@@ -2,7 +2,8 @@
 Fair-value tracking: one entry per holding per refresh day, so the app can test its own
 valuations (D16, audit 2026-12-12 P-01).
 
-    entry(result, price, day, build)  the FV, the method, the price and the model inputs
+    entry(result, price, day, build)  the FV, the method, the price, the model inputs and the
+                                      dollar split of the move (pipeline/fv_split.py)
     record(history, e)                append, one entry per day (a same-day refresh replaces)
     explain(prev, cur)                which inputs moved, and whether the FV move is unexplained
     summary(history, today)           latest, the change over 30 / 90 days, the gap trend
@@ -85,12 +86,14 @@ def entry(result, price, day, build=None, shares=None, revenue=None):
                       wacc=yi.get("wacc_pct", inputs["wacc"]),
                       roic_stable=yi.get("roic_stable_pct", inputs["roic_stable"]),
                       p_survival=_pct(yd.get("p_survival")))
+    basis = v.get("fv_basis") or {}
     if fv is None and not any(x is not None for x in inputs.values()):
         return None
     return {"date": str(day)[:10], "fv": _r(fv, 2), "fv_scored": _r(km.get("fv_scored"), 2),
             "price": _r(price, 2), "method": v.get("anchor_method"),
             "rating": v.get("recommendation"), "company_type": v.get("company_type"),
-            "build": build, "inputs": inputs, "picks": driver_picks(dcf)}
+            "build": build, "inputs": inputs, "picks": driver_picks(dcf),
+            "rf": _pct(basis.get("rf")), "erp": _pct(basis.get("erp")), "split": basis.get("split")}
 
 
 DRIVER_NAME = {"growth": "growth", "margin": "margin", "s2c": "sales-to-capital", "roic": "terminal ROIC",
@@ -104,11 +107,23 @@ def driver_picks(dcf):
     return {d: x["used"] for d, x in drv.items() if x.get("used") and x.get("used") != x.get("default")}
 
 
+def _same_day_split(first, second):
+    """The day's split when a second refresh replaces the first: measured from the FV before
+    the day, so the parts add up. None when either refresh has none."""
+    if not first or not second:
+        return None
+    return {"from_fv": first["from_fv"],
+            **{k: round(first[k] + second[k], 2) for k in ("model", "market", "company")}}
+
+
 def record(history, e, max_entries=MAX_ENTRIES):
     """history + e, oldest first, one entry per date (a same-day refresh replaces), at most
     max_entries. Returns a new list; the input is not changed."""
     if not e:
         return list(history or [])
+    today = next((h for h in (history or []) if h.get("date") == e["date"]), None)
+    if today:
+        e = dict(e, split=_same_day_split(today.get("split"), e.get("split")))
     out = [h for h in (history or []) if h.get("date") != e["date"]]
     out.append(e)
     out.sort(key=lambda h: h.get("date") or "")
@@ -180,7 +195,8 @@ def explain(prev, cur):
     unexplained = bool(chg is not None and abs(chg) >= JUMP_PCT and not drivers)
     return {"from": prev.get("date"), "to": cur.get("date"),
             "fv_change_pct": None if chg is None else round(chg, 1),
-            "drivers": drivers, "method_changed": method_changed, "unexplained": unexplained}
+            "drivers": drivers, "method_changed": method_changed, "unexplained": unexplained,
+            "split": cur.get("split")}
 
 
 def _gap(e):

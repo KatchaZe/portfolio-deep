@@ -623,3 +623,104 @@ Utility (Water)|14|4.43|21.16%|7.16|33.65%
 Total Market|5994|3.07|9.74%|3.97|12.75%
 Total Market (without financials)|4822|3.03|8.56%|3.46|13.06%
 """
+
+# wacc.html, January 2026, as the app read it on 2026-12-27: normalized industry | D/(D+E) in
+# percent | cost of debt less the page's own riskfree rate (4.18%), in percentage points.
+WACC_DETAIL = """
+advertising|28.67|1.11
+aerospace/defense|13.47|1.11
+air transport|47.69|1.11
+apparel|23.83|1.11
+auto & truck|16.45|1.11
+auto parts|29.31|1.11
+bank (money center)|62.15|0.55
+banks (regional)|34.25|0.55
+beverage (alcoholic)|30.24|1.11
+beverage (soft)|17.07|1.11
+broadcasting|46.19|1.11
+brokerage & investment banking|57.55|0.89
+building materials|20.63|0.89
+business & consumer services|16.47|0.89
+cable tv|59.5|0.89
+chemical (basic)|49.84|1.11
+chemical (diversified)|63.78|0.89
+chemical (specialty)|23.01|0.89
+coal & related energy|6.67|1.11
+computer services|20.06|1.11
+computers/peripherals|4.42|1.11
+construction supplies|14.98|0.89
+diversified|13.46|0.55
+drugs (biotechnology)|11.54|1.84
+drugs (pharmaceutical)|12.69|1.84
+education|19.6|1.11
+electrical equipment|10.72|1.84
+electronics (consumer & office)|5.49|1.84
+electronics (general)|9.92|1.11
+engineering/construction|12.29|1.11
+entertainment|13.73|1.11
+environmental & waste services|17.66|1.11
+farming/agriculture|34.14|1.11
+financial svcs. (non-bank & insurance)|73.13|0.89
+food processing|30.43|0.89
+food wholesalers|31.96|0.89
+furn/home furnishings|29.74|1.11
+green & renewable energy|53.08|1.84
+healthcare products|11.34|1.11
+healthcare support services|26.16|1.11
+heathcare information and technology|13.6|1.11
+homebuilding|17.59|0.89
+hospitals/healthcare facilities|37.47|1.11
+hotel/gaming|28.44|0.89
+household products|15.36|1.11
+information services|24.91|0.89
+insurance (general)|20.4|1.11
+insurance (life)|40.42|0.89
+insurance (prop/cas.)|12.91|0.55
+investments & asset management|24.64|0.89
+machinery|12.81|1.11
+metals & mining|9.9|1.84
+office equipment & services|32.48|0.89
+oil/gas (integrated)|12.16|0.55
+oil/gas (production and exploration)|27.32|0.89
+oil/gas distribution|36.92|0.89
+oilfield svcs/equip.|27.2|1.11
+packaging & container|35.53|0.55
+paper/forest products|30.4|1.11
+power|42.58|0.55
+precious metals|6.79|1.84
+publishing & newspapers|19.32|0.89
+r.e.i.t.|45.79|0.55
+real estate (development)|50.45|1.11
+real estate (general/diversified)|34.88|0.89
+real estate (operations & services)|19.77|1.11
+recreation|38.65|1.11
+reinsurance|30.3|0.55
+restaurant/dining|21.4|0.89
+retail (automotive)|31.2|0.89
+retail (building supply)|18.89|1.11
+retail (distributors)|22.02|0.89
+retail (general)|7.36|0.89
+retail (grocery and food)|34.19|1.11
+retail (reits)|36.07|0.55
+retail (special lines)|16.5|1.11
+rubber& tires|78.19|1.11
+semiconductor|2.53|1.11
+semiconductor equip|4.64|1.11
+shipbuilding & marine|18.4|1.11
+shoe|10.67|1.11
+software (entertainment)|2.0|1.11
+software (internet)|10.95|1.11
+software (system & application)|5.28|1.11
+steel|19.04|0.89
+telecom (wireless)|34.19|0.89
+telecom. equipment|8.44|1.11
+telecom. services|49.0|1.11
+tobacco|18.68|1.84
+transportation|26.71|0.89
+transportation (railroads)|21.75|0.55
+trucking|20.15|0.89
+utility (general)|44.9|0.55
+utility (water)|38.41|0.55
+total market|26.02|1.11
+total market (without financials)|14.74|1.11
+"""

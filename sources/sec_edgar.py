@@ -379,6 +379,12 @@ NI = ["NetIncomeLoss", "ProfitLoss", "NetIncomeLossAvailableToCommonStockholders
 PRETAX = ["IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
           "IncomeLossFromContinuingOperationsBeforeIncomeTaxesMinorityInterestAndIncomeLossFromEquityMethodInvestments",
           "ProfitLossBeforeTax"]
+DA_TOTALS = ("DepreciationAndAmortization", "DepreciationDepletionAndAmortization",
+             "DepreciationAmortizationAndAccretionNet",           # ELV, CEG
+             "DepreciationAndAmortisationExpense")
+# IFRS total that also holds impairments (NVO 2025: 21,982 against 14,666 without them)
+DA_WITH_IMPAIRMENT = (
+    "DepreciationAmortisationAndImpairmentLossReversalOfImpairmentLossRecognisedInProfitOrLoss",)
 PRETAX_LEGS = ("IncomeLossFromContinuingOperationsBeforeIncomeTaxesDomestic",
                "IncomeLossFromContinuingOperationsBeforeIncomeTaxesForeign")
 INT_EXP = ["InterestExpense", "InterestAndDebtExpense", "InterestExpenseDebt", "InterestExpenseNonoperating"]
@@ -1606,6 +1612,19 @@ def _total_else_legs(rule):
     return read
 
 
+def _depreciation_amortization(x, ladders, at):
+    """The largest filed total, unless none is live or it is below depreciation alone (MCD's
+    DepreciationDepletionAndAmortization is one segment line): then depreciation plus
+    intangible amortization. ABBV, AVGO, ORCL and MSFT tag only those two legs."""
+    totals, dep_tags, amort_tags, last_resort = ladders
+    total, dep = _ttm_max(x, totals, at), _ttm(x, dep_tags, at)
+    if total and total >= (dep or 0):
+        return total
+    if dep:
+        return dep + (_ttm(x, amort_tags, at) or 0)
+    return _ttm(x, last_resort, at)
+
+
 def _ltd_relations(by_date):
     """[(date, is_total)] on the dates where this filer tagged LongTermDebt, a
     noncurrent figure and a current one together and LongTermDebt equals either
@@ -1902,10 +1921,9 @@ FIELD_LADDERS = {
     "gross_profit_annuals_dated": (_trend_series, GROSS_PROFIT_TAGS),
     "cost_of_revenue_annuals_dated": (_trend_series, COST_OF_REV_TAGS),
     "ic_components_dated": (_ic_components, (EQUITY_TAGS, CASH_TAGS, STI_TAGS)),
-    "dep_amort": (_ttm, ("DepreciationAndAmortization", "Depreciation",
-                         "DepreciationDepletionAndAmortization",
-                         "DepreciationAndAmortisationExpense",
-                         "DepreciationAmortisationAndImpairmentLossReversalOfImpairmentLossRecognisedInProfitOrLoss")),
+    "dep_amort": (_depreciation_amortization, (DA_TOTALS, ("Depreciation",),
+                                               ("AmortizationOfIntangibleAssets",),
+                                               DA_WITH_IMPAIRMENT)),
     # ORCL stopped filing the total in 2018 and tags only the domestic and foreign legs
     "income_before_tax": (_total_else_legs(_ttm), (tuple(PRETAX), PRETAX_LEGS[:1], PRETAX_LEGS[1:])),
     "tax_expense": (_ttm, ("IncomeTaxExpenseBenefit", "IncomeTaxExpenseContinuingOperations")),

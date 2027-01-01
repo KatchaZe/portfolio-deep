@@ -266,7 +266,7 @@ def _fetch_table(url, cache_file, parse, fallback, label, cache_dir=None, ttl_da
                 with open(path, encoding="utf-8") as fh:
                     cached = json.load(fh)
                 if cached.get("table"):
-                    return {k: float(v) for k, v in cached["table"].items()}
+                    return cached["table"]
         except Exception as e:
             log.warning("damodaran %s cache read failed: %s", label, e)
     table = {}
@@ -285,9 +285,9 @@ def _fetch_table(url, cache_file, parse, fallback, label, cache_dir=None, ttl_da
                 with open(path, encoding="utf-8") as fh:
                     cached = json.load(fh)
                 if cached.get("table"):
-                    return {k: float(v) for k, v in cached["table"].items()}
-            except Exception:
-                pass
+                    return cached["table"]
+            except Exception as e:
+                log.warning("damodaran %s stale cache read failed: %s", label, e)
         return dict(fallback)
     if path:
         try:
@@ -471,10 +471,16 @@ def parse_wacc_detail_html(html):
             for ind in d if ind in k}
 
 
+WACC_DETAIL_FALLBACK = {
+    ind: {"debt_ratio": float(d) / 100.0, "kd_spread": float(k) / 100.0}
+    for ind, d, k in (line.split("|") for line in _snap.WACC_DETAIL.strip().splitlines())}
+
+
 def fetch_wacc_detail_table(cache_dir=None, ttl_days=TTL_DAYS, requests_mod=None, timeout=12,
                             user_agent="PortfolioDeepApp"):
-    """{industry: {debt_ratio, kd_spread}}. Disk cache -> network -> stale cache -> {}."""
-    return _fetch_table(WACC_URL, WACC_DETAIL_CACHE_FILE, parse_wacc_detail_html, {}, "wacc-detail",
+    """{industry: {debt_ratio, kd_spread}}. Disk cache -> network -> stale cache -> snapshot."""
+    return _fetch_table(WACC_URL, WACC_DETAIL_CACHE_FILE, parse_wacc_detail_html,
+                        WACC_DETAIL_FALLBACK, "wacc-detail",
                         cache_dir, ttl_days, requests_mod, timeout, user_agent)
 
 
@@ -633,17 +639,24 @@ def parse_implied_erp(html):
             "rf": round(float(rf.group(1)) / 100.0, 5) if rf else None}
 
 
+def valid_implied_erp(v):
+    """`v` when it is a stored implied ERP with a sane figure and a YYYY-MM month, else None."""
+    try:
+        if ERP_SANE[0] <= float(v["erp"]) <= ERP_SANE[1] and re.match(r"\d{4}-\d{2}$", v["as_of"]):
+            return v
+    except (KeyError, TypeError, ValueError):
+        pass
+    return None
+
+
 def cached_implied_erp(cache_dir):
     """The last implied ERP read from his page, from disk only (no network)."""
     path = os.path.join(cache_dir, ERP_CACHE_FILE) if cache_dir else None
     try:
         with open(path, encoding="utf-8") as fh:
-            v = json.load(fh)
-        if ERP_SANE[0] <= float(v["erp"]) <= ERP_SANE[1] and re.match(r"\d{4}-\d{2}$", v["as_of"]):
-            return v
+            return valid_implied_erp(json.load(fh))
     except Exception:
-        pass
-    return None
+        return None
 
 
 def fetch_implied_erp(cache_dir=None, ttl_days=ERP_TTL_DAYS, requests_mod=None, timeout=12,

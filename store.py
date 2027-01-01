@@ -34,6 +34,11 @@ _DEFAULT = {"holdings": {}, "watchlist": [], "facts": {}, "results": {},
             "rev_snapshots": {}, "rev_surprises": {},
             # manual monthly ERP / MARKET_PE from the dashboard form
             "assumptions": {},
+            # the last implied ERP read from Damodaran's page (A12): the disk cache is lost on
+            # a Render restart, this copy is on Drive
+            "implied_erp": {},
+            # the card's advice per ticker over time (pipeline/signal_log.py)
+            "signal_log": {},
             # uninvested cash in USD, entered by hand (the Risk Desk's whole-portfolio view)
             "cash": {},
             # NAV log + flows not yet booked (pipeline/performance.py)
@@ -123,7 +128,9 @@ def _apply_assumptions(s):
         # newest dated ERP wins: a manual value saved this month beats last month's
         # page, and the page beats a manual value it has since superseded
         from sources import damodaran
-        live = damodaran.cached_implied_erp(config.CACHE_DIR)
+        live = max((v for v in (damodaran.cached_implied_erp(config.CACHE_DIR),
+                                damodaran.valid_implied_erp(s.get("implied_erp"))) if v),
+                   key=lambda v: v["as_of"], default=None)
         manual_as_of = (a.get("erp_as_of") or "") if a.get("erp") else None
         if live and (manual_as_of is None or live["as_of"] > manual_as_of):
             config.ERP, config.ERP_AS_OF = float(live["erp"]), live["as_of"]
@@ -145,6 +152,14 @@ def _apply_assumptions(s):
 def reapply_assumptions():
     """Re-run the overlay after a fresh implied ERP was cached (network paths)."""
     _apply_assumptions(load())
+
+
+def keep_implied_erp(s):
+    """Copy the disk cache's implied ERP into the store when it is at least as new."""
+    from sources import damodaran
+    live, kept = damodaran.cached_implied_erp(config.CACHE_DIR), s.get("implied_erp") or {}
+    if live and live["as_of"] >= (kept.get("as_of") or ""):
+        s["implied_erp"] = {k: live[k] for k in ("erp", "as_of", "date", "rf") if k in live}
 
 
 def set_assumptions(s, erp_pct=None, market_pe=None):
