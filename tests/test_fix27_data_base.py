@@ -16,6 +16,7 @@ from domain.engine import get_engine                    # noqa: E402
 from domain.facts import FinancialFacts                 # noqa: E402
 from pipeline import daily, fv_split                    # noqa: E402
 from sources import damodaran, sec_edgar                # noqa: E402
+from sources.industries import industry_for            # noqa: E402
 from tests._harness import check, run_suite             # noqa: E402
 
 DETAIL = {"semiconductor": {"debt_ratio": 0.03, "kd_spread": 0.01}}
@@ -198,6 +199,15 @@ def test_daily_commit_writes_the_log():
           == ("2026-12-30", 101.0, 700.0, "Weak", 4, config.BUILD) and row["rating"] and row["action"],
           "a daily run records each holding's signals", str(row))
     json.dumps(s["signal_log"], allow_nan=False)
+
+
+def test_google_and_meta_sit_in_damodarans_own_group():
+    with open(os.path.join(os.path.dirname(__file__), "fixtures", "universe", "universe_2026-10-24.json")) as fh:
+        listed = json.load(fh)["rows"]
+    for t in ("GOOGL", "META"):
+        check(industry_for(t, "Internet Content & Information", "Communication Services")
+              == (listed[t][0], "override"), f"{t}: the app's group is the one in Damodaran's company list")
+    check(industry_for("GOOG", "", "")[0] == industry_for("GOOGL", "", "")[0], "both share classes, one group")
 
 
 if __name__ == "__main__":

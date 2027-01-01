@@ -28,7 +28,10 @@ FINANCIAL_INDUSTRIES = frozenset({
 
 INDUSTRY_BY_TICKER = {
     "MSFT": "Software (System & Application)", "ORCL": "Software (System & Application)",
-    "GOOGL": "Advertising", "GOOG": "Advertising", "META": "Advertising",
+    # Damodaran's own company list puts both here. His Advertising group is mostly ad
+    # agencies: 3.85 of sales per dollar of capital, against about 1.1 at GOOGL.
+    "GOOGL": "Software (Entertainment)", "GOOG": "Software (Entertainment)",
+    "META": "Software (Entertainment)",
     "NVDA": "Semiconductor", "AVGO": "Semiconductor", "TSM": "Semiconductor",
     "AMD": "Semiconductor", "MU": "Semiconductor", "INTC": "Semiconductor",
     "ASML": "Semiconductor Equip", "AMAT": "Semiconductor Equip", "LRCX": "Semiconductor Equip",
