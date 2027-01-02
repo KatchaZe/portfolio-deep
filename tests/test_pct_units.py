@@ -41,7 +41,7 @@ def _drawer_rows():
 
 RUN = r"""
 const out={};
-for(const k in PEER)out['peer '+k]=peerPane(PEER[k],'c-'+k)+moatChip(PEER[k]);
+for(const k in PEER)out['peer '+k]=peerPane(PEER[k],'c-'+k)+moatReading(PEER[k]);
 for(const k in DRAWER)out['drawer '+k]=deepDrawer(DRAWER[k])+trendStrip(DRAWER[k]);
 // an engine note in the English the engine writes must still read as %
 out['notes']=ppNotes({flags:['gross margin 18pp above the peer median (FY0)']},{flags:['S3: +2.5 pp']});

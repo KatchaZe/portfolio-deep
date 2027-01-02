@@ -57,6 +57,27 @@ def _pairs(dated):
     return out
 
 
+def year_before(end, ends, tol_days=25):
+    """The quarter-end ~365 days before `end` (within ±tol_days), or None.
+    Matches by date (not position) so a gap in the quarterly series can't pair
+    the wrong quarters."""
+    try:
+        target = dt.date.fromisoformat(end) - dt.timedelta(days=365)
+    except Exception:
+        return None
+    best, gap = None, tol_days + 1
+    for e in ends:
+        if e == end:
+            continue
+        try:
+            g = abs((dt.date.fromisoformat(e) - target).days)
+        except Exception:
+            continue
+        if g <= tol_days and g < gap:
+            gap, best = g, e
+    return best
+
+
 def _window(dates, years=MAX_YEARS):
     """The most recent CONSECUTIVE run of fiscal-year ends, at most `years` long,
     OLDEST first (left-to-right on a chart).

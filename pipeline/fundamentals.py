@@ -19,7 +19,7 @@ from domain.facts import FinancialFacts, apply_overrides
 from domain.engine import get_engine
 from pipeline import (normalize, rev_track, consensus, surprise_backfill,
                       dataquality, batch)
-from pipeline import finish, fv_split, lastgood, peers, quarterly, fmp_cache
+from pipeline import finish, fv_split, lastgood, moat_edge, peers, quarterly, fmp_cache
 from pipeline.cik import resolve_cik
 import store as store_mod
 
@@ -103,6 +103,7 @@ def analyze(ticker, rf, fmp_key="", rf_live=True, roc_table=None, quota_left=Non
     finish.finish(ff, t, rf, roc_table, filing_mix=lambda: _auto_revenue_mix(ff, t, cik))
     apply_overrides(ff, overrides)
     val = get_engine().evaluate(ff, rf=rf)
+    moat_edge.attach(ff, val, rf)
     return ff, val, fmp_calls
 
 
@@ -948,6 +949,7 @@ def fetch_fundamentals(tickers, fmp_key="", quota_used=0, quota_cap=250, prev_fa
         ff, _val = fetched[t]
         ff.set("peer_median_growth", round(med, 4), "sector-cohort")
         fetched[t] = (ff, get_engine().evaluate(ff, rf=rf))
+        moat_edge.attach(*fetched[t], rf)
     calls += _attach_relative(fetched, fmp_key, spare, prev_results or {})
     fv_split.attach(fetched, prev_facts, prev_results, rf)
     return fetched, errors, calls, round(rf * 100, 2), rf_live
@@ -992,17 +994,22 @@ def attach_panel(ff, val, block, universe, today):
         log.warning("%s peer panel failed: %s", ff.ticker, e)
         panel_failed(val, e)
         return
-    _tam_check(ff, val)
+    _tam_check(ff, val, universe)
 
 
-def _tam_check(ff, val):
-    """D37: the DCF's last-year revenue against the industry's market (display only)."""
+def _tam_check(ff, val, universe):
+    """D37: the DCF's last-year revenue against the industry's market (display only). Only a
+    story that warns on calendar years costs the requests for its rivals' last twelve months."""
     from domain import tam_check
     try:
-        res = tam_check.check(val.dcf, (val.peer_panel or {}).get("industry_share"),
-                              ff.revenue_annuals_dated,
-                              ((val.dcf or {}).get("inputs") or {}).get("g_stable"),
-                              getattr(ff, "damodaran_industry", None))
+        share = (val.peer_panel or {}).get("industry_share")
+        args = (val.dcf, share, ff.revenue_annuals_dated, ((val.dcf or {}).get("inputs") or {}).get("g_stable"),
+                getattr(ff, "damodaran_industry", None))
+        res = tam_check.check(*args)
+        if res and res["warn"]:
+            rivals = universe.rivals_ttm(tam_check.big_rivals(share, int(resolve_cik(ff.ticker)[0] or 0)))
+            if rivals:
+                res = tam_check.check(*args, revenue_ttm=ff.revenue, rivals_ttm=rivals)
     except Exception as e:
         log.warning("%s TAM check failed: %s", ff.ticker, e)
         return

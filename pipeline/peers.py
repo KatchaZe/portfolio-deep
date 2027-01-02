@@ -269,7 +269,8 @@ class Universe:
     def __init__(self, rows=None, revenue_by_cik=None, psdata=None, notes=(), as_of=None, loader=None,
                  frames=None, frames_loader=None, assets=None, global_rows=None, global_loader=None,
                  frame_names=None, ifrs_other=None, us_names=None, names_loader=None, sec_map=None,
-                 sec_map_loader=None, ifrs_unread=None, ifrs_revenue=None, ifrs_loader=None):
+                 sec_map_loader=None, ifrs_unread=None, ifrs_revenue=None, ifrs_loader=None,
+                 ttm_loader=None):
         self._data = None if loader else (rows or {}, revenue_by_cik or {}, psdata or {},
                                           [n for n in notes if n], as_of)
         self._loader, self._lock = loader, threading.Lock()
@@ -294,6 +295,8 @@ class Universe:
         # Universe from parts reads `ifrs_revenue` (the cache file's content) and fetches nothing
         self._ifrs = {int(k): v for k, v in (ifrs_revenue or {}).items()}
         self._ifrs_failed, self._ifrs_loader, self.ifrs_requests = set(), ifrs_loader, 0
+        # {cik: concept} -> {cik: revenue of the last twelve months}, for the story check
+        self._ttm_loader = ttm_loader
 
     def _get(self):
         with self._lock:
@@ -304,6 +307,13 @@ class Universe:
                     log.warning("peer universe failed to load: %s", e)
                     self._data = ({}, {}, {}, [f"peer universe unavailable ({type(e).__name__})"], None)
             return self._data
+
+    def rivals_ttm(self, ciks):
+        """{cik: revenue of the last twelve months}, each on the concept its newest frame used
+        (None when that is not on file). Empty without a loader (a Universe built from parts)."""
+        newest = self.frames.get(max(self.frames, default=None)) or {}
+        want = {c: (list(newest[c]) + [None] * 3)[2] for c in ciks if c in newest}
+        return self._ttm_loader(want) if self._ttm_loader and want else {}
 
     def _get_frames(self):
         with self._lock:
@@ -442,8 +452,12 @@ class Universe:
             from sources import damodaran_companies as dc
             return dc.load_ifrs_member_revenue(cache_dir or config.CACHE_DIR, ciks,
                                                user_agent or config.SEC_USER_AGENT, today.isoformat())
+        def load_ttm(want):
+            from sources import sec_concept
+            return sec_concept.load_ttm(cache_dir or config.CACHE_DIR, want,
+                                        user_agent or config.SEC_USER_AGENT, today.isoformat())
         return cls(loader=load, frames_loader=load_frames, global_loader=load_global, names_loader=load_names,
-                   sec_map_loader=load_sec_map, ifrs_loader=load_ifrs)
+                   sec_map_loader=load_sec_map, ifrs_loader=load_ifrs, ttm_loader=load_ttm)
 
     def target_sic(self, f):
         """{code, source, reason} for the target (R25, R29): the US rows of Damodaran's list,

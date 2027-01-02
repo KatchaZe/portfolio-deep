@@ -8,7 +8,7 @@ the other.
 import datetime as dt
 
 import config
-from domain import advice, costs, fiscal_quarter, pead, trend
+from domain import advice, checklist, costs, fiscal_quarter, pead, trend
 from pipeline import margin_track
 from pipeline import screen as screen_mod
 
@@ -201,4 +201,5 @@ def valuation_row(t, f, v, mom, v2, *, rev_surprises, has_new_schema, fmp_on, to
     row["flags"] = price_flags(row["flags"], price, row["price_date"], src, today)
     # one decision feeds both the Action cell and the advice line, so they agree
     row["action"] = advice.action(row)
+    row["checklist"] = checklist.card(f, v, row["net_upside_pct"])
     return row

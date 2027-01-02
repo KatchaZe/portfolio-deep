@@ -1,7 +1,7 @@
 """test_peer_panel_render: RENDER the คู่แข่ง & Moat tab in node.
 
 Loads format.js, card_signals.js and card_peer.js as index.html ships them and runs
-peerPane / moatChip / ppTable on display rows built by pipeline/rows from the real
+peerPane / moatReading / ppTable on display rows built by pipeline/rows from the real
 store (data/portfolio.json, when present: NVDA improving with a full table, UNH eroding,
 ASML foreign with no share, ABBV with no table, SPCX with no label), the same rows with
 moat_trend rebuilt by the current engine (tools/moat_replay: measures, trends, watch),
@@ -169,7 +169,7 @@ def _cases():
 RUN = r"""
 const out={};
 for(const k in CASES){const x=CASES[k];
-  out[k]={pane:peerPane(x,'c-'+k),chip:moatChip(x),arrow:moatArrow(x),
+  out[k]={pane:peerPane(x,'c-'+k),chip:moatReading(x),arrow:moatArrow(x),
           asc:ppTable((x.peer_panel||{}),{k:'pe',dir:1}),sym:ppTable((x.peer_panel||{}),{k:'symbol',dir:1}),
           sub:ppTable((x.peer_panel||{}),null,'sub',x)};}
 // the sort button toggles the same column and redraws only the table
@@ -227,7 +227,7 @@ def test_tab_renders_every_shape():
     e = out["EMPTY"]["pane"]
     assert "ข้อมูลไม่พอ" in e and "หุ้นนี้ไม่มีกลุ่มอุตสาหกรรมของ Damodaran" in e
     assert "ข้อมูลคู่แข่งยังไม่ถูกสร้างในรอบ refresh นี้" in e
-    assert out["EMPTY"]["arrow"] == "" and out["EMPTY"]["chip"] == ""
+    assert out["EMPTY"]["arrow"] == "" and out["EMPTY"]["chip"] == "ไม่มีข้อมูล"
     syn = out["SYN"]["pane"]
     for need in ("ขนาดตลาดที่พอดี (efficient scale)", "ความได้เปรียบด้านต้นทุน", "93%", "↘</span> อ่อนลง",
                  "แนวโน้มยังไม่ทราบ", "ติดตามไตรมาสหน้า:",

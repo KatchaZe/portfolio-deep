@@ -14,7 +14,7 @@ Item shape (oldest->newest, <=limit):
   {quarter, op_margin, op_margin_yoy, delta_pp, trend, grade}
 `grade` mirrors `trend` so the frontend's shared circle renderer colours it.
 """
-import datetime as dt
+from domain.trend import year_before as _yoy_match
 
 THRESHOLD_PP = 0.5   # percentage points; |Δ| <= 0.5pp counts as "flat"
 
@@ -28,27 +28,6 @@ def grade(delta_pp):
     if delta_pp < -THRESHOLD_PP:
         return "contract"
     return "flat"
-
-
-def _yoy_match(end, ends, tol_days=25):
-    """The quarter-end ~365 days before `end` (within ±tol_days), or None.
-    Matches by date (not position) so a gap in the quarterly series can't pair
-    the wrong quarters."""
-    try:
-        target = dt.date.fromisoformat(end) - dt.timedelta(days=365)
-    except Exception:
-        return None
-    best, gap = None, tol_days + 1
-    for e in ends:
-        if e == end:
-            continue
-        try:
-            g = abs((dt.date.fromisoformat(e) - target).days)
-        except Exception:
-            continue
-        if g <= tol_days and g < gap:
-            gap, best = g, e
-    return best
 
 
 def build(op_quarters, rev_quarters, limit=5):
